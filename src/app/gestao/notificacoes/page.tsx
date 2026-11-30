@@ -65,6 +65,7 @@ const ICONE_ORIGEM: Record<OrigemPush, typeof Send> = {
   comite: ShieldCheck,
   acesso: KeyRound,
   evento_vespera: CalendarClock,
+  evento_resposta: CalendarClock,
   lembrete_treino: HeartHandshake,
 };
 
