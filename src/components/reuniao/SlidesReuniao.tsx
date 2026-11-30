@@ -20,14 +20,16 @@ import "@fontsource/dm-sans/latin-900.css";
 import "@fontsource/merriweather/latin-400.css";
 import "@fontsource/merriweather/latin-700.css";
 import "@fontsource/merriweather/latin-900.css";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { iniciais } from "@/lib/fotoRegras";
 import { formatDistancia, formatNumero, formatPontos } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
 import { percentuais } from "@/lib/enquete";
 import { useQrDataUrl } from "@/lib/useQrDataUrl";
 import { SlideFala, SlideRetrospectiva } from "@/components/reuniao/SlidesFalaRetrospectiva";
-import { ESCALA_TAMANHO, FONTES_SLIDE, fundoEscuro, textoDoSlide, type ChaveTexto, type EstiloLivre, type TemaReuniao, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
+import { ContextoSlide, Linha, T, kmInteiro, nomeCurto } from "@/components/reuniao/slideComum";
+import { slideEsportivo, type MolduraSlide } from "@/components/reuniao/SlidesEsportivos";
+import { ESCALA_TAMANHO, FONTES_SLIDE, fundoEscuro, type EstiloLivre, type TemaReuniao, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
 
 /** Tamanho nativo de cada slide; a tela escala para caber. */
 export const SLIDE_L = 1920;
@@ -70,60 +72,8 @@ const laranja: CSSProperties = {
 /** Título azul-marinho com contorno claro (legível sobre o céu do fundo). */
 const marinho: CSSProperties = { color: COR.navy, textShadow: "0 3px 0 rgba(255,255,255,.75), 0 10px 30px rgba(7,29,64,.18)" };
 
-/**
- * Uma linha de título que nunca sai do espaço: mede o texto e, se passar da
- * largura disponível (fonte mais larga, nome comprido), diminui o tamanho até
- * caber. Ocupa a largura do container; o alinhamento vem do text-align.
- */
-function Linha({
-  style,
-  children,
-  as: Tag = "div",
-  className,
-  minimo = 0.45,
-}: {
-  style: CSSProperties;
-  children: ReactNode;
-  as?: "div" | "h2" | "span";
-  className?: string;
-  /** Até quanto pode diminuir (fração do tamanho). Abaixo disso, corta com reticências. */
-  minimo?: number;
-}) {
-  const ref = useRef<HTMLElement>(null);
-  const { familia } = useContext(ContextoSlide);
-  const base = typeof style.fontSize === "number" ? style.fontSize : 0;
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || !base) return;
-    let vivo = true;
-    const ajustar = () => {
-      if (!vivo) return;
-      el.style.fontSize = `${base}px`;
-      const disponivel = el.clientWidth;
-      const natural = el.scrollWidth;
-      if (disponivel > 0 && natural > disponivel + 1) el.style.fontSize = `${Math.max(12, Math.floor(base * Math.max(minimo, disponivel / natural)))}px`;
-    };
-    ajustar();
-    // A fonte da apresentação pode chegar depois: mede de novo quando carregar.
-    void document.fonts?.ready.then(ajustar);
-    return () => {
-      vivo = false;
-    };
-  }, [base, children, familia, minimo]);
-  return (
-    <Tag ref={ref as never} className={className} style={{ ...style, display: "block", width: style.width ?? "100%", maxWidth: "100%", whiteSpace: "nowrap", ...(minimo > 0.45 ? { overflow: "hidden", textOverflow: "ellipsis" } : {}) }}>
-      {children}
-    </Tag>
-  );
-}
 
-/** Fonte da apresentação e se os elementos entram animados (só ao vivo). */
-const ContextoSlide = createContext<{ familia?: string; animar: boolean; textos?: Record<string, string> }>({ animar: false });
 
-/** Texto fixo do slide, trocável pelo comitê no roteiro. */
-function T({ k }: { k: ChaveTexto }) {
-  return <>{textoDoSlide(useContext(ContextoSlide).textos, k)}</>;
-}
 
 function Base({ fundo, children, familia, corSolida }: { fundo: keyof typeof FUNDO; children: ReactNode; familia?: string; corSolida?: string }) {
   const ctx = useContext(ContextoSlide);
@@ -208,17 +158,7 @@ function Avatar({ nome, foto, tamanho, anel }: { nome: string; foto?: string; ta
 
 const formatarDataCurta = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
-/** Km inteiro com milhar ("1.370"): o mesmo formato em pódio, tabela e totais. */
-const kmInteiro = (km: number) => formatPontos(Math.round(km));
 
-const PARTICULAS = new Set(["de", "da", "do", "das", "dos", "e"]);
-/** "Amanda Cristina de Almeida Prado" → "Amanda Prado"; nomes curtos ficam inteiros. */
-export function nomeCurto(nome: string, limite = 22) {
-  const limpo = nome.trim().replace(/\s+/g, " ");
-  if (limpo.length <= limite) return limpo;
-  const partes = limpo.split(" ").filter((p) => !PARTICULAS.has(p.toLowerCase()));
-  return partes.length >= 2 ? `${partes[0]} ${partes[partes.length - 1]}` : limpo;
-}
 
 const juntarExtra = (...partes: (string | undefined)[]) => partes.filter(Boolean).join("  ·  ") || undefined;
 
@@ -1277,6 +1217,7 @@ export function SlideReuniao({
   textos,
   aoVivo = false,
   enquetes,
+  moldura,
 }: {
   slide: SlideDef;
   fotos: Record<string, string>;
@@ -1288,8 +1229,10 @@ export function SlideReuniao({
   /** Presenças registradas até agora (apresentação ao vivo); sem isso, o contador não aparece. */
   presentes?: number | null;
   sorteio?: EstadoSorteio;
-  /** Fonte da apresentação inteira. */
-  tema?: Pick<TemaReuniao, "fonte">;
+  /** Estilo e fonte da apresentação inteira. */
+  tema?: Pick<TemaReuniao, "fonte" | "estilo">;
+  /** Posição na apresentação (rodapé e número da seção no estilo Esportivo). */
+  moldura?: MolduraSlide;
   /** Cliques já dados neste slide (pódio revelado aos poucos). Sem isso, tudo à vista. */
   passo?: number;
   /** Ao vivo: os elementos entram um a um. */
@@ -1301,6 +1244,11 @@ export function SlideReuniao({
   /** Votos ao vivo das enquetes, por id da pesquisa. */
   enquetes?: Record<string, EstadoEnquete>;
 }) {
+  if (tema?.estilo === "esportivo") {
+    // Tipos ainda sem desenho próprio caem no Clássico logo abaixo.
+    const esportivo = slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemPermissao, qrApp, urlApp, presentes, passo, moldura });
+    if (esportivo) return <ContextoSlide.Provider value={{ animar, textos }}>{esportivo}</ContextoSlide.Provider>;
+  }
   const familia = tema && tema.fonte !== "barlow" ? FONTES_SLIDE[tema.fonte].familia : undefined;
   return (
     <ContextoSlide.Provider value={{ familia, animar, textos }}>

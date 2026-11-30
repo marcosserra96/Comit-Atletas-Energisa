@@ -164,7 +164,12 @@ export function estiloSalvo(layout: SlideLivre["layout"], estilo: Partial<Estilo
 
 export type TransicaoSlide = "nenhuma" | "esmaecer" | "deslizar" | "zoom";
 
+/** Visual da apresentação inteira: o original (fundos ilustrados) ou o esportivo (layout editorial, movimento). */
+export type EstiloApresentacao = "classico" | "esportivo";
+
 export interface TemaReuniao {
+  estilo: EstiloApresentacao;
+  /** Fonte dos slides no estilo Clássico (o Esportivo tem a tipografia dele). */
   fonte: FonteSlide;
   transicao: TransicaoSlide;
   /** Os elementos de cada slide entram um a um. */
@@ -182,6 +187,7 @@ export const FATOR_VELOCIDADE: Record<VelocidadeAnimacao, number> = { lenta: 1.7
 export function temaDaReuniao(tema: Partial<TemaReuniao> | undefined): TemaReuniao {
   const t = tema ?? {};
   return {
+    estilo: t.estilo === "esportivo" ? "esportivo" : "classico",
     fonte: (["barlow", "condensada", "montserrat", "dmsans", "segoe", "serifada"] as const).includes(t.fonte as FonteSlide) ? (t.fonte as FonteSlide) : "barlow",
     transicao: (["nenhuma", "esmaecer", "deslizar", "zoom"] as const).includes(t.transicao as TransicaoSlide) ? (t.transicao as TransicaoSlide) : "esmaecer",
     animacoes: t.animacoes !== false,
