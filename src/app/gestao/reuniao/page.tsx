@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, Timestamp, updateDoc } from "firebase/firestore";
-import { AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, MonitorPlay, Palette, Pencil, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, UserPlus, X } from "lucide-react";
+import { AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, Palette, Pencil, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, UserMinus, UserPlus, X } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useActiveSession } from "@/lib/session/SessionProvider";
 import { useToast } from "@/components/ui/Toast";
@@ -27,20 +27,22 @@ import { DURACAO_ENQUETE_MS, pesquisaDaEnquete } from "@/lib/enquete";
 import { TemaNaFaixa } from "@/components/reuniao/TemaApresentacao";
 import { NoticiaModal } from "@/app/gestao/noticias/NoticiaModal";
 import { AvatarAtleta } from "@/components/atletas/AvatarAtleta";
-import { separarPorModalidade } from "@/lib/modalidade";
+import { idDoAtleta, separarPorModalidade } from "@/lib/modalidade";
+import { diaDoFechamento, lancamentosAte, mensaisAte, mudancasDesde, quandoFechou, textoDasMudancas } from "@/lib/numerosFechados";
 import { temPermissao } from "@/lib/permissoes";
-import { carregarTodosLancamentos } from "@/lib/lancamentosCache";
+import { carregarTodosLancamentos, invalidarLancamentos } from "@/lib/lancamentosCache";
 import { useRegrasDeTreino } from "@/lib/useRegrasDeTreino";
 import { useDiasTreino } from "@/lib/useDiasTreino";
 import { calcularPremio, type ResultadoPremio } from "@/lib/premiacaoPersonalizada";
 import { useFotosAtletas } from "@/lib/fotos";
 import { useQrDataUrl } from "@/lib/useQrDataUrl";
+import { itensCarregados, useRetrospectivasGuardadas } from "@/lib/retrospectivaFotos";
 import { buscaCombina } from "@/lib/semelhancaNome";
 import { horarioDoEvento } from "@/lib/eventos";
 import { formatShortDate, plural } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
 import { hojeBrasil, normalizarCalendario, ordenarTrimestres, trimestreVigente, type CalendarioPremiacaoDoc } from "@/lib/calendarioPremiacao";
-import { apagarReuniao, listarReunioes, salvarReuniao, useImagensReuniao, usePresentesNaReuniao, useQrPresenca } from "@/lib/reuniaoCliente";
+import { apagarReuniao, buscarReuniao, listarReunioes, ReuniaoAlteradaError, salvarReuniao, type ConflitoDeEdicao, useImagensReuniao, usePresentesNaReuniao, useQrPresenca } from "@/lib/reuniaoCliente";
 import { listarDesafios } from "@/lib/desafiosCliente";
 import { agruparPorAtleta, participacaoNoDesafio, type DesafioDoc } from "@/lib/desafios";
 import { calcularSequencia } from "@/lib/conquistas";
@@ -69,10 +71,12 @@ import {
   duplicarReuniao,
   FATOR_VELOCIDADE,
   passosDoSlide,
+  pessoasNosSlides,
   type ModeloDeReuniao,
   type ReuniaoResultadosDoc,
 } from "@/lib/reuniaoResultados";
 import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReuniao";
+import { CopiaDeSeguranca, ForaDaApresentacao, NumerosDaReuniao, PessoasDaSecao } from "@/components/reuniao/AjustesDaReuniao";
 import type { AtletaDoc, EventoDoc, HistoricoMensalDoc, HistoricoPontoDoc, RegraPontuacaoDoc } from "@/lib/types";
 
 type Rascunho = Omit<ReuniaoResultadosDoc, "id"> & { id?: string };
@@ -105,8 +109,16 @@ function useDadosReuniao() {
     return unsub;
   }, []);
 
+  /** Relê lançamentos e resumos mensais do servidor (para fechar os números com tudo em dia). */
+  const recarregar = useCallback(async () => {
+    invalidarLancamentos();
+    const [l, m] = await Promise.all([carregarTodosLancamentos(), getDocs(collection(db, "historico_mensal"))]);
+    setLancamentos(l);
+    setMensais(m.docs.map((d) => ({ ...(d.data() as HistoricoMensalDoc), id: d.id })));
+  }, []);
+
   const pronto = !!(atletas && lancamentos && mensais && regras && eventos && calendario && regrasTreino);
-  return { atletas, lancamentos, mensais, regras, eventos, calendario, regrasTreino, pronto, erro };
+  return { atletas, lancamentos, mensais, regras, eventos, calendario, regrasTreino, pronto, erro, recarregar };
 }
 
 /**
@@ -273,6 +285,7 @@ export default function ReuniaoResultadosPage() {
   // Agenda de treinos: só a aderência das premiações com critérios usa.
   const diasTreino = useDiasTreino();
   const hoje = hojeBrasil();
+  const hojeReal = hoje;
 
   const [salvas, setSalvas] = useState<ReuniaoResultadosDoc[] | null>(null);
   const [desafios, setDesafios] = useState<DesafioDoc[]>([]);
@@ -285,7 +298,10 @@ export default function ReuniaoResultadosPage() {
   const [selecao, setSelecao] = useState<{ secao: string | null; chave: string | null }>({ secao: null, chave: null });
   const [galeria, setGaleria] = useState(false);
   // Janelas da aba Reunião e o painel de edição do slide (à direita, como o "Formatar" do PowerPoint).
-  const [janela, setJanela] = useState<null | "periodo" | "novos" | "revisar">(null);
+  const [janela, setJanela] = useState<null | "periodo" | "novos" | "revisar" | "numeros" | "fora">(null);
+  const [fechandoNumeros, setFechandoNumeros] = useState(false);
+  // O aviso "entraram lançamentos depois do fechamento" pode ser dispensado nesta visita.
+  const [avisoMudancasVisto, setAvisoMudancasVisto] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
   const [assistente, setAssistente] = useState({ aberto: false, versao: 0 });
   // Antes de apresentar com pontos de atenção: pergunta uma vez por reunião aberta.
@@ -403,16 +419,24 @@ export default function ReuniaoResultadosPage() {
     if (!dados.pronto || !rascunho) return null;
     const { periodo } = rascunho;
     const atletas = dados.atletas!;
-    const novos = novosAtletas({ atletas, inicio: periodo.inicio, ate: hoje, incluir: rascunho.novosIncluir, excluir: rascunho.novosExcluir });
+    // Números fechados: só o que estava lançado até o fechamento, e o "hoje" para nele.
+    const fechado = rascunho.numerosAte ?? null;
+    const hoje = fechado ? [hojeReal, diaDoFechamento(fechado)].sort()[0] : hojeReal;
+    const lancamentos = fechado ? lancamentosAte(dados.lancamentos!, fechado) : dados.lancamentos!;
+    const mensais = fechado ? mensaisAte(dados.mensais!, fechado) : dados.mensais!;
+    // Tirados pelo comitê: saem de pódio, destaques, prêmios, novos e aniversariantes (o próximo sobe).
+    const excluir = new Set(rascunho.excluidos ?? []);
+    const fora = (id: string) => excluir.has(idDoAtleta(id));
+    const novos = novosAtletas({ atletas, inicio: periodo.inicio, ate: hoje, incluir: rascunho.novosIncluir, excluir: [...rascunho.novosExcluir, ...excluir] });
     const idsNovos = new Set(novos.map((a) => a.id));
     // Números por equipe: quem trocou de modalidade conta cada ponto onde estava no dia.
-    const sep = separarPorModalidade({ atletas, lancamentos: dados.lancamentos!, resumos: dados.mensais! });
+    const sep = separarPorModalidade({ atletas, lancamentos, resumos: mensais });
     /**
      * Números de um período: resultados das equipes, o anterior para comparar,
      * destaques e desafios. Vale para o período da reunião e para o "ano até agora".
      */
     const calcularBloco = (p: { nome: string; inicio: string; fim: string }, antFixo?: { nome: string; inicio: string; fim: string }) => {
-      const comum = { atletas: sep.atletas, lancamentos: sep.lancamentos, resumosMensais: sep.resumos, inicio: p.inicio, fim: p.fim, regrasTreino: dados.regrasTreino!, novos: idsNovos };
+      const comum = { atletas: sep.atletas, lancamentos: sep.lancamentos, resumosMensais: sep.resumos, inicio: p.inicio, fim: p.fim, regrasTreino: dados.regrasTreino!, novos: idsNovos, excluir };
       const corrida = resultadosDaEquipe({ modalidade: "corrida", ...comum });
       const bicicleta = resultadosDaEquipe({ modalidade: "bicicleta", ...comum });
       // Período anterior (trimestre de antes ou a mesma duração), para a variação e "quem mais evoluiu".
@@ -424,18 +448,18 @@ export default function ReuniaoResultadosPage() {
       const temAnterior = anterior.corrida.totais.treinos + anterior.bicicleta.totais.treinos > 0;
       // Semanas seguidas treinando até o fim do período.
       const ate = p.fim < hoje ? p.fim : hoje;
-      const porAtleta = agruparPorAtleta(dados.lancamentos!.filter((l) => !l.estornado && l.dataTreino <= ate));
+      const porAtleta = agruparPorAtleta(lancamentos.filter((l) => !l.estornado && l.dataTreino <= ate));
       const porFatia = agruparPorAtleta(sep.lancamentos.filter((l) => !l.estornado && l.dataTreino <= ate));
       const sequencias = new Map<string, number>();
       for (const a of sep.atletas) {
-        if (!membroAtivoDaEquipe(a, "corrida") && !membroAtivoDaEquipe(a, "bicicleta")) continue;
+        if ((!membroAtivoDaEquipe(a, "corrida") && !membroAtivoDaEquipe(a, "bicicleta")) || fora(a.id)) continue;
         sequencias.set(a.id, calcularSequencia(porFatia.get(a.id) ?? [], dados.regrasTreino!, ate).atual);
       }
       const atividades = consolidarAtividades(
-        sep.lancamentos.filter((l) => !l.estornado && l.dataTreino >= p.inicio && l.dataTreino <= ate),
+        sep.lancamentos.filter((l) => !l.estornado && l.dataTreino >= p.inicio && l.dataTreino <= ate && !fora(l.atletaId)),
         dados.regrasTreino!,
       );
-      const itensDestaque = destaquesDoPeriodo({ atletas: sep.atletas, atual: { corrida, bicicleta }, anterior: temAnterior ? anterior : null, sequencias, sequenciaAte: ate, atividades });
+      const itensDestaque = destaquesDoPeriodo({ atletas: sep.atletas.filter((a) => !fora(a.id)), atual: { corrida, bicicleta }, anterior: temAnterior ? anterior : null, sequencias, sequenciaAte: ate, atividades });
       const desafiosDoPeriodo = desafios
         .filter((d) => d.inicio <= p.fim && d.fim >= p.inicio && d.inicio <= hoje)
         .map((d) => {
@@ -462,13 +486,13 @@ export default function ReuniaoResultadosPage() {
       };
     })();
     // Premiações com critérios: mesmo motor das Análises, no período da reunião ou no ano até o fim dele.
-    const dadosAnalise = { atletas, lancamentos: dados.lancamentos!, resumos: dados.mensais!, regrasTreino: dados.regrasTreino!, diasTreino, hoje };
+    const dadosAnalise = { atletas, lancamentos, resumos: mensais, regrasTreino: dados.regrasTreino!, diasTreino, hoje };
     const premios: Record<string, ResultadoPremio> = {};
     for (const p of rascunho.premios ?? []) {
       if (!rascunho.secoes.some((x) => x.tipo === "premio" && x.id === p.id)) continue;
-      premios[p.id] = calcularPremio(p, dadosAnalise, p.periodo === "ano" ? periodoDoAnoAte(dados.calendario!.trimestres, periodo.fim) : periodo);
+      premios[p.id] = calcularPremio(p, dadosAnalise, p.periodo === "ano" ? periodoDoAnoAte(dados.calendario!.trimestres, periodo.fim) : periodo, { excluir });
     }
-    const aniversariantes = aniversariantesDoPeriodo(atletas, periodo.inicio, periodo.fim);
+    const aniversariantes = aniversariantesDoPeriodo(atletas, periodo.inicio, periodo.fim).filter((a) => !fora(a.id));
     const pontosReuniao = Math.max(0, ...dados.regras!.filter((r) => r.tiposLancamento?.includes("reuniao")).map((r) => r.pontos)) || null;
     const slides = montarRoteiro({
       reuniao: rascunho,
@@ -504,7 +528,7 @@ export default function ReuniaoResultadosPage() {
       ...slides.flatMap((sl) => (sl.tipo === "premio" ? sl.colocados.map((c) => c.atleta) : [])),
     ];
     return { slides, novos, corrida, bicicleta, comFoto, itensDestaque, desafiosDoPeriodo, premios };
-  }, [dados, rascunho, evento, hoje, desafios, diasTreino]);
+  }, [dados, rascunho, evento, hojeReal, desafios, diasTreino]);
 
   const presentes = usePresentesNaReuniao(evento?.id ?? null);
   const presentesSorteio = useMemo(() => presentes?.map((p) => ({ id: p.atletaId, nome: p.nome, equipe: p.equipe })) ?? null, [presentes]);
@@ -554,24 +578,45 @@ export default function ReuniaoResultadosPage() {
   const passosNaApresentacao = useCallback((i: number) => passosDoSlide(calculo?.slides[i], tema), [calculo, tema]);
 
   const rascunhoAtual = useRef(rascunho);
+  const alteradoRef = useRef(alterado);
+  const salvandoRef = useRef(salvando);
   useEffect(() => {
     rascunhoAtual.current = rascunho;
-  }, [rascunho]);
+    alteradoRef.current = alterado;
+    salvandoRef.current = salvando;
+  }, [rascunho, alterado, salvando]);
+
+  /**
+   * Versão do servidor que esta tela tem por base (id → atualizadoEm). Ao
+   * salvar, se alguém salvou depois dela, o servidor recusa e a tela pergunta
+   * o que fazer, em vez de apagar o trabalho da outra pessoa.
+   */
+  const baseDoServidor = useRef(new Map<string, string | null>());
+  const [conflito, setConflito] = useState<ConflitoDeEdicao | null>(null);
+  const baseDe = (r: Rascunho) => (r.id ? (baseDoServidor.current.has(r.id) ? baseDoServidor.current.get(r.id)! : (r.atualizadoEm ?? null)) : null);
 
   const salvar = useCallback(
-    async (silencioso: boolean) => {
+    async (silencioso: boolean, forcar = false) => {
       const atual = rascunhoAtual.current;
       if (!atual) return;
       const v = versao.current;
       setSalvando(true);
       try {
-        const id = await salvarReuniao(atual);
-        setRascunho((r) => (r ? { ...r, id } : { ...atual, id }));
+        const { id, atualizadoEm } = await salvarReuniao(atual, { base: baseDe(atual), forcar });
+        baseDoServidor.current.set(id, atualizadoEm);
+        setRascunho((r) => (r ? { ...r, id, atualizadoEm } : { ...atual, id, atualizadoEm }));
         if (versao.current === v) setAlterado(false);
         setErroSalvar(null);
+        setConflito(null);
         setSalvas((await listarReunioes()).map(completarSecoes));
         if (!silencioso) show("success", "Reunião salva.");
       } catch (e) {
+        if (e instanceof ReuniaoAlteradaError) {
+          // Para o salvamento automático até a pessoa escolher.
+          setConflito(e.conflito);
+          setErroSalvar(e.message);
+          return;
+        }
         const msg = e instanceof Error ? e.message : "Não foi possível salvar.";
         setErroSalvar(msg);
         if (!silencioso) show("error", msg);
@@ -581,6 +626,42 @@ export default function ReuniaoResultadosPage() {
     },
     [show],
   );
+
+  /** Troca o que está na tela pela versão do servidor (a da outra pessoa). */
+  const abrirVersaoDoServidor = useCallback(
+    async (id: string, aviso?: string) => {
+      try {
+        const r = completarSecoes(await buscarReuniao(id));
+        baseDoServidor.current.set(id, r.atualizadoEm ?? null);
+        setRascunho(r);
+        setAlterado(false);
+        setErroSalvar(null);
+        setConflito(null);
+        limparHistorico();
+        if (aviso) show("info", aviso);
+      } catch {
+        show("error", "Não foi possível abrir a versão salva agora. Tente novamente.");
+      }
+    },
+    [show],
+  );
+
+  // Voltando para esta aba: se alguém salvou a reunião nesse meio-tempo, traz a versão nova
+  // (sem nada por salvar aqui) ou avisa do conflito (com mudanças aqui).
+  useEffect(() => {
+    const conferir = async () => {
+      const atual = rascunhoAtual.current;
+      if (document.visibilityState !== "visible" || !atual?.id || salvandoRef.current) return;
+      const base = baseDe(atual);
+      const doServidor = await buscarReuniao(atual.id).catch(() => null);
+      if (!doServidor?.atualizadoEm || !base || doServidor.atualizadoEm === base || rascunhoAtual.current?.id !== atual.id) return;
+      const quem = doServidor.atualizadoPorNome?.split(" ")[0] ?? "Alguém";
+      if (!alteradoRef.current) void abrirVersaoDoServidor(atual.id, `${quem} mudou esta reunião. A tela já mostra a versão nova.`);
+      else setConflito({ porNome: doServidor.atualizadoPorNome ?? null, porUid: null, em: doServidor.atualizadoEm });
+    };
+    document.addEventListener("visibilitychange", conferir);
+    return () => document.removeEventListener("visibilitychange", conferir);
+  }, [abrirVersaoDoServidor]);
 
   // Salva sozinho 2 s depois da última mudança (sem toast; o estado aparece no topo).
   useEffect(() => {
@@ -708,6 +789,13 @@ export default function ReuniaoResultadosPage() {
     return () => window.removeEventListener("keydown", tecla);
   }, [apresentando]);
 
+  // Retrospectivas ligadas no roteiro: as fotos ficam guardadas neste computador (nunca vão ao portal).
+  const retrospectivas = useMemo(
+    () => (rascunho?.livres ?? []).filter((l) => l.layout === "retrospectiva" && rascunho?.secoes.some((x) => x.id === l.id && x.ativo)).map((l) => ({ id: l.id, titulo: l.titulo })),
+    [rascunho?.livres, rascunho?.secoes],
+  );
+  const versaoRetro = useRetrospectivasGuardadas(useMemo(() => retrospectivas.map((x) => x.id), [retrospectivas]));
+
   const verificacoes = useMemo(() => {
     if (!calculo || !rascunho || !dados.eventos || !dados.lancamentos) return null;
     // Quem aparece com foto nos slides que vão ao telão (pódio, novos, destaques, aniversariantes).
@@ -725,8 +813,55 @@ export default function ReuniaoResultadosPage() {
     );
     const vistos = new Set<string>();
     const semFoto = naTela.filter((a) => !a.fotoVersao && !vistos.has(a.id) && vistos.add(a.id)).map((a) => ({ id: a.id, nome: a.nome }));
-    return verificarAntesDeApresentar({ reuniao: rascunho, eventos: dados.eventos, lancamentos: dados.lancamentos, semFoto, hoje, podeEnquete });
-  }, [calculo, rascunho, dados.eventos, dados.lancamentos, hoje, podeEnquete]);
+    const lista = verificarAntesDeApresentar({ reuniao: rascunho, eventos: dados.eventos, lancamentos: dados.lancamentos, semFoto, hoje, podeEnquete });
+    // Retrospectiva sem fotos neste computador: o slide abre vazio no telão.
+    for (const x of retrospectivas) {
+      if (itensCarregados(x.id) > 0) continue;
+      lista.push({
+        id: `retro-${x.id}`,
+        nivel: "atencao",
+        texto: `A retrospectiva${x.titulo ? ` “${x.titulo}”` : ""} está sem fotos neste computador`,
+        detalhe: "As fotos não vão para o portal: escolha a pasta no slide, neste computador, antes de apresentar. Depois disso elas ficam guardadas aqui, mesmo recarregando a página.",
+      });
+    }
+    // Números fechados não mudam até o comitê atualizar: o aviso de "período correndo" não vale.
+    return rascunho.numerosAte ? lista.filter((v) => v.id !== "periodo") : lista;
+    // versaoRetro: recalcula quando as fotos da retrospectiva chegam ou saem.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calculo, rascunho, dados.eventos, dados.lancamentos, hoje, podeEnquete, retrospectivas, versaoRetro]);
+
+  /** O que entrou depois do fechamento dos números (null = números ao vivo). */
+  const mudancas = useMemo(
+    () => (rascunho?.numerosAte && dados.lancamentos && dados.mensais ? mudancasDesde(dados.lancamentos, dados.mensais, rascunho.numerosAte, rascunho.periodo.fim) : null),
+    [rascunho?.numerosAte, rascunho?.periodo.fim, dados.lancamentos, dados.mensais],
+  );
+
+  /** Fecha (ou atualiza) os números: relê tudo do servidor e guarda o instante. */
+  async function fecharNumeros() {
+    setFechandoNumeros(true);
+    const instante = new Date().toISOString();
+    try {
+      await dados.recarregar();
+      atualizar({ numerosAte: instante, numerosFechadosPorNome: eu.nome });
+      setAvisoMudancasVisto(null);
+      show("success", rascunho?.numerosAte ? "Números atualizados até agora e fechados de novo." : "Números fechados. Os slides ficam assim até você atualizar.");
+    } catch {
+      show("error", "Não foi possível reler os lançamentos agora. Tente novamente.");
+    } finally {
+      setFechandoNumeros(false);
+    }
+  }
+  function reabrirNumeros() {
+    atualizar({ numerosAte: null, numerosFechadosPorNome: null });
+    show("info", "Números ao vivo de novo: cada lançamento muda os slides.");
+  }
+
+  /** Tira alguém desta apresentação (o próximo sobe). Ctrl+Z desfaz. */
+  function tirarDaApresentacao(p: { id: string; nome: string }) {
+    if (!rascunho) return;
+    atualizar({ excluidos: [...new Set([...(rascunho.excluidos ?? []), p.id])] });
+    show("success", `${p.nome.split(" ")[0]} saiu desta apresentação. Para desfazer, Ctrl+Z ou "Fora da apresentação".`);
+  }
 
   async function baixarPptx() {
     if (!calculo || !rascunho) return;
@@ -874,6 +1009,17 @@ export default function ReuniaoResultadosPage() {
   const nomeSecaoAtual = secaoAtual && rascunho ? nomeDaSecao(secaoAtual, acoes.livres.get(secaoAtual.id), acoes.premios.get(secaoAtual.id)) : "";
   const slideAtual = calculo?.slides[indiceAtual];
   const avisos = verificacoes?.filter((v) => v.nivel === "atencao").length ?? 0;
+  const numerosDaReuniao = rascunho ? (
+    <NumerosDaReuniao
+      fechadoEm={rascunho.numerosAte ?? null}
+      porNome={rascunho.numerosFechadosPorNome ?? null}
+      mudancas={mudancas}
+      periodoTerminou={hoje > rascunho.periodo.fim}
+      onFechar={() => void fecharNumeros()}
+      onReabrir={reabrirNumeros}
+      ocupado={fechandoNumeros}
+    />
+  ) : null;
 
   return (
     // No computador, a tela inteira cabe na janela (como o PowerPoint): o slide se ajusta ao espaço que sobra.
@@ -884,8 +1030,17 @@ export default function ReuniaoResultadosPage() {
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-text-light">
             <span>{rascunho ? `${rascunho.periodo.nome} · ${formatShortDate(rascunho.periodo.inicio)} a ${formatShortDate(rascunho.periodo.fim)}` : "Carregando…"}</span>
             {calculo ? <span>· {plural(total, "slide")}</span> : null}
+            {rascunho?.numerosAte ? (
+              <button type="button" onClick={() => setJanela("numeros")} className="inline-flex items-center gap-1 font-medium text-text-secondary hover:text-text hover:underline" title="Os slides usam os lançamentos até este momento">
+                · <Lock className="size-3.5" aria-hidden="true" /> Números de {quandoFechou(rascunho.numerosAte)}
+              </button>
+            ) : null}
             {/* Salva sozinho: aqui só aparece o estado (e o botão quando precisa). */}
-            {erroSalvar ? (
+            {conflito ? (
+              <span className="inline-flex items-center gap-1 font-semibold text-warning">
+                · <CloudOff className="size-3.5" aria-hidden="true" /> Não salvo
+              </span>
+            ) : erroSalvar ? (
               <button type="button" onClick={() => void salvar(false)} className="inline-flex items-center gap-1 font-semibold text-danger hover:underline">
                 <CloudOff className="size-3.5" aria-hidden="true" />
                 Não salvou. Tentar de novo
@@ -925,6 +1080,38 @@ export default function ReuniaoResultadosPage() {
       </div>
 
       {dados.erro ? <InlineAlert tone="danger">Não foi possível carregar todos os dados. Atualize a página.</InlineAlert> : null}
+      {conflito && rascunho?.id ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius)] border border-warning/40 bg-[var(--color-warning-subtle)] px-3 py-2 text-sm" role="alert">
+          <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
+          <p className="min-w-0 flex-1 text-text [text-wrap:pretty]">
+            {conflito.porUid === uid ? "Você mesmo salvou esta reunião em outra aba ou aparelho" : `${conflito.porNome?.split(" ")[0] ?? "Outra pessoa"} salvou esta reunião`} às {quandoFechou(conflito.em).split(" às ")[1]}, enquanto você editava aqui. Para não apagar o trabalho de ninguém, suas mudanças ainda não foram salvas.
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="secondary" onClick={() => void abrirVersaoDoServidor(rascunho.id!, "Aberta a versão salva. Suas mudanças daqui foram descartadas.")}>
+              Abrir a versão salva
+            </Button>
+            <Button size="sm" onClick={() => void salvar(false, true)} loading={salvando}>
+              Salvar a minha por cima
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {rascunho?.numerosAte && mudancas && mudancas.total > 0 && avisoMudancasVisto !== rascunho.numerosAte ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius)] border border-warning/40 bg-[var(--color-warning-subtle)] px-3 py-2 text-sm" role="status">
+          <Lock className="size-4 shrink-0 text-warning" aria-hidden="true" />
+          <p className="min-w-0 flex-1 text-text [text-wrap:pretty]">
+            Depois que os números foram fechados ({quandoFechou(rascunho.numerosAte)}) entraram {textoDasMudancas(mudancas)}. Os slides ainda não mostram.
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" onClick={() => void fecharNumeros()} loading={fechandoNumeros}>
+              Atualizar os números
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setAvisoMudancasVisto(rascunho.numerosAte ?? null)}>
+              Manter como está
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <FaixaDeOpcoes
         abas={[
@@ -982,6 +1169,20 @@ export default function ReuniaoResultadosPage() {
             <GrupoDaFaixa nome="Dados da reunião">
               <BotaoDaFaixa icone={<CalendarRange />} rotulo="Período e agenda" onClick={() => setJanela("periodo")} title={`${rascunho.periodo.nome} · ${formatShortDate(rascunho.periodo.inicio)} a ${formatShortDate(rascunho.periodo.fim)}`} />
               <BotaoDaFaixa icone={<Star />} rotulo={calculo ? `Novos atletas · ${calculo.novos.length}` : "Novos atletas"} onClick={() => setJanela("novos")} disabled={!calculo || !dados.atletas} />
+              <BotaoDaFaixa
+                icone={rascunho.numerosAte ? <Lock /> : <LockOpen />}
+                rotulo={rascunho.numerosAte ? "Números fechados" : "Fechar números"}
+                onClick={() => setJanela("numeros")}
+                disabled={!calculo}
+                title={rascunho.numerosAte ? `Os slides usam os lançamentos até ${quandoFechou(rascunho.numerosAte)}` : "Os números estão ao vivo: cada lançamento muda os slides"}
+              />
+              <BotaoDaFaixa
+                icone={<UserMinus />}
+                rotulo={(rascunho.excluidos?.length ?? 0) > 0 ? `Fora da apresentação · ${rascunho.excluidos!.length}` : "Tirar alguém"}
+                onClick={() => setJanela("fora")}
+                disabled={!dados.atletas}
+                title="Tirar alguém do pódio, dos destaques e das premiações só desta apresentação"
+              />
             </GrupoDaFaixa>
             <SeparadorDaFaixa />
             <GrupoDaFaixa nome="Conferir">
@@ -998,6 +1199,9 @@ export default function ReuniaoResultadosPage() {
                       onChange={(e) => {
                         const r = salvas.find((x) => x.id === e.target.value);
                         if (r) {
+                          if (r.id) baseDoServidor.current.set(r.id, r.atualizadoEm ?? null);
+                          setConflito(null);
+                          setErroSalvar(null);
                           setRascunho(r);
                           setAlterado(false);
                           limparHistorico();
@@ -1164,6 +1368,16 @@ export default function ReuniaoResultadosPage() {
             <div className="min-h-0 flex-1 overflow-y-auto p-3">
               {!secaoAtual.ativo ? <p className="mb-3 rounded-[var(--radius-sm)] bg-bg-inset px-2.5 py-2 text-xs text-text-light">Oculto na apresentação. Use Início → Mostrar para incluir.</p> : null}
               <EditorDoSlide key={secaoAtual.id} secao={secaoAtual} roteiro={rascunho} imagens={imagens} resultados={calculo?.premios} onChange={(r) => atualizar(r)} />
+              {calculo && ["novos", "aniversariantes", "destaques", "premiacao", "premio"].includes(secaoAtual.tipo) ? (
+                <div className="mt-4">
+                  <PessoasDaSecao
+                    pessoas={pessoasNosSlides(calculo.slides.filter((sl) => sl.secaoId === secaoAtual.id))}
+                    quantosFora={rascunho.excluidos?.length ?? 0}
+                    onTirar={tirarDaApresentacao}
+                    onVerFora={() => setJanela("fora")}
+                  />
+                </div>
+              ) : null}
             </div>
           </section>
         ) : null}
@@ -1279,7 +1493,25 @@ export default function ReuniaoResultadosPage() {
         {calculo && dados.atletas && rascunho ? <EditorNovos atletas={dados.atletas} novos={calculo.novos} rascunho={rascunho} onChange={atualizar} /> : null}
       </Modal>
       <Modal open={janela === "revisar"} onClose={() => setJanela(null)} title="Antes de apresentar" description="O que pode sair errado no telão." size="md" mobileSheet footer={<Button onClick={() => setJanela(null)}>Fechar</Button>}>
-        {verificacoes ? <AntesDeApresentar itens={verificacoes} /> : null}
+        <div className="flex flex-col gap-3">
+          {verificacoes ? <AntesDeApresentar itens={verificacoes} /> : null}
+          {rascunho ? numerosDaReuniao : null}
+          <CopiaDeSeguranca gerando={exportando !== null && formato === "pdf" ? exportando : null} total={total} onBaixar={() => void baixarPdf()} />
+        </div>
+      </Modal>
+      <Modal open={janela === "numeros"} onClose={() => setJanela(null)} title="Números da reunião" description="Fechados, os slides não mudam com lançamentos novos até você atualizar." size="md" mobileSheet footer={<Button onClick={() => setJanela(null)}>Pronto</Button>}>
+        {rascunho ? numerosDaReuniao : null}
+      </Modal>
+      <Modal
+        open={janela === "fora"}
+        onClose={() => setJanela(null)}
+        title={`Fora da apresentação${rascunho?.excluidos?.length ? ` · ${rascunho.excluidos.length}` : ""}`}
+        description="Quem não deve aparecer nos slides desta reunião. O próximo da lista sobe."
+        size="md"
+        mobileSheet
+        footer={<Button onClick={() => setJanela(null)}>Pronto</Button>}
+      >
+        {dados.atletas && rascunho ? <ForaDaApresentacao atletas={dados.atletas} excluidos={rascunho.excluidos ?? []} onChange={(excluidos) => atualizar({ excluidos })} /> : null}
       </Modal>
 
       {dados.calendario ? (
@@ -1331,7 +1563,10 @@ export default function ReuniaoResultadosPage() {
           </div>
         }
       >
-        {verificacoes ? <ListaDeVerificacoes itens={verificacoes.filter((v) => v.nivel === "atencao")} /> : null}
+        <div className="flex flex-col gap-3">
+          {verificacoes ? <ListaDeVerificacoes itens={verificacoes.filter((v) => v.nivel === "atencao")} /> : null}
+          <CopiaDeSeguranca gerando={exportando !== null && formato === "pdf" ? exportando : null} total={total} onBaixar={() => void baixarPdf()} />
+        </div>
       </Modal>
 
       {podeEnviar && resumoAtletas ? (

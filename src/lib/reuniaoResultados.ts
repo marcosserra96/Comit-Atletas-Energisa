@@ -6,7 +6,7 @@
  * Tudo aqui é puro: a tela carrega os dados e chama estas funções.
  */
 import { calcularResultadosRanking } from "@/lib/rankingPeriods";
-import { valeNoPeriodo, type AtletaNaModalidade } from "@/lib/modalidade";
+import { idDoAtleta, valeNoPeriodo, type AtletaNaModalidade } from "@/lib/modalidade";
 import { calcularPosicoesRanking, montarPodio, type DegrauDoPodio } from "@/lib/rankingPosition";
 import type { AtividadeConsolidada, RegrasDeTreino } from "@/lib/activityConsolidation";
 import { formatKmTotal, formatNumero, formatPontos, plural } from "@/lib/format";
@@ -221,6 +221,19 @@ export interface ReuniaoResultadosDoc {
   /** Ajustes manuais na lista de novos atletas. */
   novosIncluir: string[];
   novosExcluir: string[];
+  /**
+   * Quem o comitê tirou desta apresentação (pódio, classificação, destaques,
+   * premiações, novos e aniversariantes). O próximo sobe; os totais das
+   * equipes continuam contando os treinos dessas pessoas.
+   */
+  excluidos?: string[];
+  /**
+   * Números fechados: os cálculos usam só os lançamentos até este instante
+   * (ISO). O que entrar ou for estornado depois não muda os slides até o
+   * comitê atualizar. Sem valor, os números são ao vivo.
+   */
+  numerosAte?: string | null;
+  numerosFechadosPorNome?: string | null;
   /** Anotações do apresentador por seção (aparecem só na tela do apresentador). */
   notas?: Record<string, string>;
   /** Aparência da apresentação inteira: fonte, transição e animações. */
@@ -545,6 +558,11 @@ export function validarReuniao(entrada: unknown): { erro: string } | { dados: Om
       premios: premios.filter((p) => secoes.some((s) => s.tipo === "premio" && s.id === p.id)),
       novosIncluir: ids(e.novosIncluir),
       novosExcluir: ids(e.novosExcluir),
+      excluidos: ids(e.excluidos),
+      ...(() => {
+        const ate = typeof e.numerosAte === "string" && !Number.isNaN(Date.parse(e.numerosAte)) ? new Date(e.numerosAte).toISOString() : null;
+        return { numerosAte: ate, numerosFechadosPorNome: ate && typeof e.numerosFechadosPorNome === "string" ? e.numerosFechadosPorNome.slice(0, 80) : null };
+      })(),
       tema: temaDaReuniao(e.tema && typeof e.tema === "object" ? e.tema : undefined),
       textos: Object.fromEntries(
         Object.entries(e.textos && typeof e.textos === "object" ? e.textos : {})
@@ -622,6 +640,8 @@ export function resultadosDaEquipe(params: {
   fim: string;
   regrasTreino?: RegrasDeTreino;
   novos?: ReadonlySet<string>;
+  /** Tirados da apresentação pelo comitê: saem da classificação (o próximo sobe), mas os totais contam. */
+  excluir?: ReadonlySet<string>;
 }): ResultadoEquipe {
   const { modalidade } = params;
   // Quem trocou de modalidade só conta na equipe em que estava no período.
@@ -636,8 +656,9 @@ export function resultadosDaEquipe(params: {
     params.resumosMensais,
     params.regrasTreino,
   ).sort((a, b) => b.pontuacaoTotal - a.pontuacaoTotal || a.nome.localeCompare(b.nome, "pt-BR"));
-  const posicoes = calcularPosicoesRanking(calculados.map((r) => r.pontuacaoTotal));
-  const ranking: LinhaResultado[] = calculados.map((r, i) => ({
+  const classificados = params.excluir?.size ? calculados.filter((r) => !params.excluir!.has(idDoAtleta(r.atletaId))) : calculados;
+  const posicoes = calcularPosicoesRanking(classificados.map((r) => r.pontuacaoTotal));
+  const ranking: LinhaResultado[] = classificados.map((r, i) => ({
     id: r.atletaId,
     nome: r.nome,
     posicao: posicoes[i],
@@ -647,8 +668,8 @@ export function resultadosDaEquipe(params: {
     fotoVersao: porId.get(r.atletaId)?.fotoVersao,
     novo: params.novos?.has(r.atletaId) ?? false,
   }));
-  const treinos = ranking.reduce((s, r) => s + r.treinos, 0);
-  const km = ranking.reduce((s, r) => s + r.km, 0);
+  const treinos = calculados.reduce((s, r) => s + r.treinos, 0);
+  const km = calculados.reduce((s, r) => s + r.km, 0);
   return {
     modalidade,
     ranking,
@@ -656,7 +677,7 @@ export function resultadosDaEquipe(params: {
     totais: {
       atletas: daEquipe.length,
       treinos,
-      pontos: ranking.reduce((s, r) => s + r.pontos, 0),
+      pontos: calculados.reduce((s, r) => s + r.pontuacaoTotal, 0),
       km,
       kmPorTreino: treinos > 0 ? km / treinos : 0,
     },
@@ -1428,6 +1449,39 @@ function rotuloDoSlide(slide: SlideDef, base: string) {
 }
 
 // ---------- antes de apresentar ----------
+
+export interface PessoaNoSlide {
+  /** Id do atleta de verdade (a parte de outra modalidade vem pelo id dele). */
+  id: string;
+  nome: string;
+  /** Onde aparece: "1º lugar · Corrida", "Mais km · Bike", "Aniversariante". */
+  onde: string;
+}
+
+/**
+ * Quem aparece com destaque nos slides (pódio, destaques, prêmios, novos e
+ * aniversariantes), para o comitê poder tirar alguém. A classificação
+ * completa fica de fora: é longa, e quem sai do pódio sai dela junto.
+ */
+export function pessoasNosSlides(slides: readonly SlideDef[]): PessoaNoSlide[] {
+  const mod = (m: Modalidade) => (m === "bicicleta" ? "Bike" : "Corrida");
+  const out: PessoaNoSlide[] = [];
+  const vistos = new Set<string>();
+  const add = (id: string, nome: string, onde: string) => {
+    const real = idDoAtleta(id);
+    if (vistos.has(real)) return;
+    vistos.add(real);
+    out.push({ id: real, nome, onde });
+  };
+  for (const sl of slides) {
+    if (sl.tipo === "podio") sl.podio.forEach((d) => d.atletas.forEach((a) => add(a.id, a.nome, `${d.posicao}º lugar · ${mod(sl.modalidade)}`)));
+    else if (sl.tipo === "destaques") sl.itens.forEach((d) => add(d.atleta.id, d.atleta.nome, `${d.titulo} · ${mod(d.atleta.modalidade)}`));
+    else if (sl.tipo === "premio") sl.colocados.forEach((c) => add(c.atleta.id, c.atleta.nome, `${c.posicao}º · ${sl.titulo}`));
+    else if (sl.tipo === "novos") sl.atletas.forEach((a) => add(a.id, a.nome, `Novo atleta · ${mod(a.modalidade)}`));
+    else if (sl.tipo === "aniversariantes") sl.atletas.forEach((a) => add(a.id, a.nome, `Aniversário em ${a.dia}`));
+  }
+  return out;
+}
 
 export interface Verificacao {
   id: string;

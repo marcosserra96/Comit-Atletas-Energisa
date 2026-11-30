@@ -108,7 +108,7 @@ function RevisarFotos({ livreId, itens, aberto, onFechar }: { livreId: string; i
   );
 }
 
-/** Retrospectiva: textos, tempo, música e opções; para ensaiar, a pasta (fica só nesta aba). */
+/** Retrospectiva: textos, tempo, música e opções; a pasta fica guardada neste computador. */
 export function EditorRetrospectiva({ livre, onChange }: { livre: SlideLivre; onChange: (l: SlideLivre) => void }) {
   const { itens, musica, preparando, ignorados } = useRetrospectiva(livre.id);
   const pasta = useRef<HTMLInputElement>(null);
@@ -183,7 +183,7 @@ export function EditorRetrospectiva({ livre, onChange }: { livre: SlideLivre; on
 
       <div className="flex flex-col gap-3 rounded-[var(--radius)] bg-bg-inset/60 p-3">
         <p className="text-sm text-text [text-wrap:pretty]">
-          Fotos, vídeos e música <b>não são enviados ao portal</b>: na hora de apresentar, o slide pede a pasta. Escolha agora para ensaiar (vale até fechar esta página). Subpastas viram capítulos; numere (01, 02…) para mandar na ordem.
+          Fotos, vídeos e música <b>não são enviados ao portal</b>: ficam guardados só neste computador, mesmo recarregando a página. Escolha a pasta no computador em que vai apresentar. Subpastas viram capítulos; numere (01, 02…) para mandar na ordem.
         </p>
         <input ref={pasta} type="file" multiple accept={ACEITA} className="sr-only" aria-label="Escolher a pasta" onChange={(e) => void receber(e.target.files).finally(() => (e.target.value = ""))} {...({ webkitdirectory: "", directory: "" } as Record<string, string>)} />
         <input

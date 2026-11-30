@@ -208,7 +208,13 @@ export function mesesParaMedia(periodo: { inicio: string; fim: string }, hoje: s
   return Math.max(1, mesesDoPeriodo({ de: periodo.inicio, ate }).length);
 }
 
-export function calcularPremio(premio: PremioPersonalizado, dados: DadosAnalise, periodo: { nome: string; inicio: string; fim: string }): ResultadoPremio {
+export function calcularPremio(
+  premio: PremioPersonalizado,
+  dados: DadosAnalise,
+  periodo: { nome: string; inicio: string; fim: string },
+  /** Tirados da apresentação pelo comitê: não concorrem (a nota é contra quem fica). */
+  opcoes: { excluir?: ReadonlySet<string> } = {},
+): ResultadoPremio {
   const meses = mesesParaMedia(periodo, dados.hoje);
   const equipes: GrupoDoPremio["equipe"][] = premio.equipe === "separadas" ? ["corrida", "bicicleta"] : [premio.equipe];
   const pesos = pesosNormalizados(premio.criterios);
@@ -232,6 +238,7 @@ export function calcularPremio(premio: PremioPersonalizado, dados: DadosAnalise,
         top: null,
       };
       for (const l of executarAnalise(cfg, dados).linhas) {
+        if (opcoes.excluir?.has(idDoAtleta(l.chave))) continue;
         const v = l.valor ?? 0;
         if (!valores.has(l.chave)) valores.set(l.chave, premio.criterios.map(() => 0));
         valores.get(l.chave)![i] = c.exibir === "mediaMensal" && MEDIDAS_COM_MEDIA.includes(c.medida) ? Math.round((v / meses) * 10) / 10 : v;
