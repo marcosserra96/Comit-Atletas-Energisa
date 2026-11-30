@@ -73,7 +73,9 @@ export const SECOES_COM_PERIODO: readonly TipoSecao[] = ["resultados", "destaque
 export interface SlideLivre {
   id: string;
   /**
-   * "fala": foto, nome (título), cargo (linha de cima) e uma frase (texto).
+   * "fala" (Com a palavra): chama quem vai falar ao vivo. Foto, nome (título),
+   * cargo (linha de cima) e uma linha de apoio opcional (texto), como
+   * "Participou do programa de 2021 a 2024".
    * "retrospectiva": fotos de uma pasta do computador, escolhidas na hora de
    * apresentar e nunca enviadas ao portal; título e subtítulo abrem o slide.
    */
@@ -162,7 +164,8 @@ export function estiloSalvo(layout: SlideLivre["layout"], estilo: Partial<Estilo
   return Object.keys(out).length ? out : undefined;
 }
 
-export type TransicaoSlide = "nenhuma" | "esmaecer" | "deslizar" | "zoom";
+/** "transformar": elementos com o mesmo papel (título, foto, painel) deslizam de um slide para o outro. */
+export type TransicaoSlide = "nenhuma" | "esmaecer" | "deslizar" | "zoom" | "transformar";
 
 /** Visual da apresentação inteira: o original (fundos ilustrados) ou o esportivo (layout editorial, movimento). */
 export type EstiloApresentacao = "classico" | "esportivo";
@@ -189,7 +192,7 @@ export function temaDaReuniao(tema: Partial<TemaReuniao> | undefined): TemaReuni
   return {
     estilo: t.estilo === "esportivo" ? "esportivo" : "classico",
     fonte: (["barlow", "condensada", "montserrat", "dmsans", "segoe", "serifada"] as const).includes(t.fonte as FonteSlide) ? (t.fonte as FonteSlide) : "barlow",
-    transicao: (["nenhuma", "esmaecer", "deslizar", "zoom"] as const).includes(t.transicao as TransicaoSlide) ? (t.transicao as TransicaoSlide) : "esmaecer",
+    transicao: (["nenhuma", "esmaecer", "deslizar", "zoom", "transformar"] as const).includes(t.transicao as TransicaoSlide) ? (t.transicao as TransicaoSlide) : "esmaecer",
     animacoes: t.animacoes !== false,
     revelarPodio: t.revelarPodio !== false,
     velocidade: (["lenta", "normal", "rapida"] as const).includes(t.velocidade as VelocidadeAnimacao) ? (t.velocidade as VelocidadeAnimacao) : "normal",
@@ -1426,7 +1429,7 @@ export function nomeDaSecao(
 ) {
   if (secao.tipo === "premio") return premio?.titulo || "Premiação";
   if (secao.tipo === "livre") {
-    if (livre?.layout === "fala") return `Fala · ${livre.titulo || "Pessoa"}`;
+    if (livre?.layout === "fala") return `Com a palavra · ${livre.titulo || "Pessoa"}`;
     if (livre?.layout === "retrospectiva") return livre.titulo || "Retrospectiva";
     return [livre?.sobretitulo, livre?.titulo].filter(Boolean).join(" ") || "Slide livre";
   }
@@ -1589,7 +1592,7 @@ export function verificarAntesDeApresentar(params: {
   }
   const falasSemNome = reuniao.livres.filter((l) => ligados.has(l.id) && l.layout === "fala" && !l.titulo.trim());
   if (falasSemNome.length > 0) {
-    out.push({ id: "fala", nivel: "atencao", texto: "Slide de fala sem o nome da pessoa", detalhe: "Escreva o nome (e, se quiser, a foto e uma frase) no roteiro." });
+    out.push({ id: "fala", nivel: "atencao", texto: "Slide \"Com a palavra\" sem o nome da pessoa", detalhe: "Escreva o nome (e, se quiser, a foto e uma linha de apoio) no roteiro." });
   }
   if (reuniao.livres.some((l) => ligados.has(l.id) && l.layout === "retrospectiva")) {
     out.push({

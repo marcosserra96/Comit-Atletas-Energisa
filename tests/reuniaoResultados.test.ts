@@ -332,6 +332,7 @@ test("tema da apresentação: padrão, validação e cliques do pódio", () => {
   assert.deepEqual(temaDaReuniao({ fonte: "xx" as never, transicao: "zoom", animacoes: false }), { estilo: "classico", fonte: "barlow", transicao: "zoom", animacoes: false, revelarPodio: true, velocidade: "normal" });
   assert.equal(temaDaReuniao({ estilo: "esportivo" }).estilo, "esportivo");
   assert.equal(temaDaReuniao({ estilo: "neon" as never }).estilo, "classico");
+  assert.equal(temaDaReuniao({ transicao: "transformar" }).transicao, "transformar");
   const podio = { chave: "p", tipo: "podio" as const, modalidade: "corrida" as const, periodo: "", podio: [1, 2, 3].map((posicao) => ({ posicao, atletas: [], total: 1 })) };
   assert.equal(passosDoSlide(podio, temaDaReuniao(undefined)), 3);
   assert.equal(passosDoSlide(podio, temaDaReuniao({ revelarPodio: false })), 0);

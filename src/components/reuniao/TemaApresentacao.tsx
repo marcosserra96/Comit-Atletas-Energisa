@@ -9,7 +9,10 @@ const TRANSICOES: { valor: TransicaoSlide; nome: string }[] = [
   { valor: "esmaecer", nome: "Esmaecer" },
   { valor: "deslizar", nome: "Deslizar" },
   { valor: "zoom", nome: "Aproximar" },
+  { valor: "transformar", nome: "Transformar" },
 ];
+
+const DICA_TRANSFORMAR = "Título, fotos e painéis deslizam de um slide para o outro, como o Transformar do PowerPoint. Feito para o estilo Esportivo.";
 
 const VELOCIDADES: { valor: VelocidadeAnimacao; nome: string }[] = [
   { valor: "lenta", nome: "Lenta" },
@@ -119,9 +122,9 @@ export function TemaApresentacao({ tema: salvo, onChange }: { tema: Partial<Tema
 
       <div className="flex flex-col gap-1.5">
         <p className="text-xs font-semibold text-text-light">Transição entre slides</p>
-        <div className={cn(grupo, "grid-cols-4")} role="radiogroup" aria-label="Transição entre slides">
+        <div className={cn(grupo, "grid-cols-3")} role="radiogroup" aria-label="Transição entre slides">
           {TRANSICOES.map((t) => (
-            <button key={t.valor} type="button" role="radio" aria-checked={tema.transicao === t.valor} onClick={() => mudar({ transicao: t.valor })} className={opcao(tema.transicao === t.valor)}>
+            <button key={t.valor} type="button" role="radio" aria-checked={tema.transicao === t.valor} onClick={() => mudar({ transicao: t.valor })} className={opcao(tema.transicao === t.valor)} title={t.valor === "transformar" ? DICA_TRANSFORMAR : undefined}>
               {t.nome}
             </button>
           ))}
@@ -210,9 +213,9 @@ export function TemaNaFaixa({ tema: salvo, onChange }: { tema: Partial<TemaReuni
       <div className={cn("w-px shrink-0 self-stretch bg-border", tema.estilo === "esportivo" && "hidden")} aria-hidden="true" />
       <section className="flex shrink-0 flex-col justify-between gap-1">
         <div className="flex flex-col gap-1.5">
-          <div className={cn(grupo, "grid-cols-4")} role="radiogroup" aria-label="Transição entre slides">
+          <div className={cn(grupo, "grid-cols-5")} role="radiogroup" aria-label="Transição entre slides">
             {TRANSICOES.map((t) => (
-              <button key={t.valor} type="button" role="radio" aria-checked={tema.transicao === t.valor} onClick={() => mudar({ transicao: t.valor })} className={cn(opcao(tema.transicao === t.valor), "min-h-7 px-2.5")}>
+              <button key={t.valor} type="button" role="radio" aria-checked={tema.transicao === t.valor} onClick={() => mudar({ transicao: t.valor })} className={cn(opcao(tema.transicao === t.valor), "min-h-7 px-2.5")} title={t.valor === "transformar" ? DICA_TRANSFORMAR : undefined}>
                 {t.nome}
               </button>
             ))}
