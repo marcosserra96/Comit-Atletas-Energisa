@@ -135,7 +135,22 @@ function CabecalhoOrdenavel({ rotulo, campo, ordem, setOrdem, alinhar = "right" 
   );
 }
 
-export function TabelaResultado({ resultado, medida, rotuloLinha, comparando, porVariacao, mostrarPosicao }: { resultado: ResultadoAnalise; medida: Medida; rotuloLinha: string; comparando: boolean; porVariacao: boolean; mostrarPosicao: boolean }) {
+/** Nome da linha que abre o detalhe ("de onde veio esse número"). */
+function RotuloAbrivel({ l, onAbrir, className }: { l: LinhaResultado; onAbrir?: (l: LinhaResultado) => void; className?: string }) {
+  if (!onAbrir) return <span className={cn("font-medium text-text", className)}>{l.rotulo}</span>;
+  return (
+    <button
+      type="button"
+      onClick={() => onAbrir(l)}
+      title="Ver de onde veio esse número"
+      className={cn("rounded-sm text-left font-medium text-text decoration-primary/40 underline-offset-2 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", className)}
+    >
+      {l.rotulo}
+    </button>
+  );
+}
+
+export function TabelaResultado({ resultado, medida, rotuloLinha, comparando, porVariacao, mostrarPosicao, onAbrirLinha }: { resultado: ResultadoAnalise; medida: Medida; rotuloLinha: string; comparando: boolean; porVariacao: boolean; mostrarPosicao: boolean; onAbrirLinha?: (l: LinhaResultado) => void }) {
   const [ordem, setOrdem] = useState<{ campo: Ordem; desc: boolean }>({ campo: "padrao", desc: true });
   const linhas = useMemo(() => {
     if (ordem.campo === "padrao") return resultado.linhas;
@@ -171,10 +186,10 @@ export function TabelaResultado({ resultado, medida, rotuloLinha, comparando, po
         </thead>
         <tbody className="divide-y divide-border-subtle">
           {linhas.map((l) => (
-            <tr key={l.chave} className="hover:bg-bg-inset/50">
+            <tr key={l.chave} className={cn("hover:bg-bg-inset/50", onAbrirLinha && "cursor-pointer")} onClick={onAbrirLinha ? (e) => !(e.target as HTMLElement).closest("button") && onAbrirLinha(l) : undefined}>
               {mostrarPosicao ? <td className="px-3 py-2.5 tabular-nums text-text-light">{l.valor || porVariacao ? `${posicoes.get(l.chave)}º` : ""}</td> : null}
               <td className="px-3 py-2.5">
-                <span className="font-medium text-text">{l.rotulo}</span>
+                <RotuloAbrivel l={l} onAbrir={onAbrirLinha} />
                 {l.detalhe ? <span className="ml-2 text-xs text-text-light">{l.detalhe}</span> : null}
               </td>
               <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-text">{formatValor(medida, l.valor)}</td>
@@ -194,7 +209,7 @@ export function TabelaResultado({ resultado, medida, rotuloLinha, comparando, po
 
 /* ---------- Tabela cruzada (linhas × colunas) ---------- */
 
-export function TabelaCruzada({ resultado, medida, rotuloLinha }: { resultado: ResultadoAnalise; medida: Medida; rotuloLinha: string }) {
+export function TabelaCruzada({ resultado, medida, rotuloLinha, onAbrirLinha }: { resultado: ResultadoAnalise; medida: Medida; rotuloLinha: string; onAbrirLinha?: (l: LinhaResultado) => void }) {
   const colunas = resultado.colunas ?? [];
   const maximo = Math.max(1, ...resultado.linhas.flatMap((l) => Object.values(l.celulas ?? {}).map((v) => v ?? 0)));
   const totalLabel = MEDIDAS[medida].agregacao === "soma" ? "Total" : MEDIDAS[medida].agregacao === "maximo" ? "Maior" : MEDIDAS[medida].agregacao === "contagem" ? "Total" : "Média";
@@ -220,7 +235,7 @@ export function TabelaCruzada({ resultado, medida, rotuloLinha }: { resultado: R
           {resultado.linhas.map((l) => (
             <tr key={l.chave}>
               <th scope="row" className="sticky left-0 z-10 max-w-[12rem] truncate bg-bg-card px-3 py-2 text-left font-medium text-text" title={l.rotulo}>
-                {l.rotulo}
+                <RotuloAbrivel l={l} onAbrir={onAbrirLinha} className="max-w-full truncate" />
               </th>
               {colunas.map((c) => {
                 const v = l.celulas?.[c.chave] ?? null;
