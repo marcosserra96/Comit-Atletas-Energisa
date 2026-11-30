@@ -1,5 +1,7 @@
 "use client";
 
+import { msDoCarimbo } from "@/lib/numerosFechados";
+import { dataHora } from "@/lib/historicoAcesso";
 import { useState } from "react";
 import {
   deleteField,
@@ -74,6 +76,14 @@ export function RejectedRequestCard({
         <div>
           <p className="font-semibold text-text">{solicitacao.nome}</p>
           <p className="text-xs text-text-light">{solicitacao.email}</p>
+          <p className="mt-0.5 text-xs text-text-muted">
+            {[
+              msDoCarimbo(solicitacao.criadoEm) ? `Pediu em ${dataHora(msDoCarimbo(solicitacao.criadoEm)!)}` : "",
+              msDoCarimbo(solicitacao.recusadoEm ?? solicitacao.atualizadoEm) ? `recusado em ${dataHora(msDoCarimbo(solicitacao.recusadoEm ?? solicitacao.atualizadoEm)!)}${solicitacao.recusadoPorNome ? ` por ${solicitacao.recusadoPorNome.split(" ")[0]}` : ""}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
           {solicitacao.motivoRecusa && (
             <p className="mt-1 text-xs text-danger">Motivo: {solicitacao.motivoRecusa}</p>
           )}
