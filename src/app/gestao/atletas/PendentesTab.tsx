@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { perfilAtletaVisivel } from "@/lib/athleteVisibility";
 import { RequestCard } from "./RequestCard";
 import { RejectedRequestCard } from "./RejectedRequestCard";
+import { HistoricoAcessos } from "./HistoricoAcessos";
 import type { AtletaDoc, SolicitacaoAcessoDoc } from "@/lib/types";
 
 export function PendentesTab() {
@@ -114,6 +115,8 @@ export function PendentesTab() {
           ))}
         </section>
       )}
+
+      <HistoricoAcessos />
     </div>
   );
 }

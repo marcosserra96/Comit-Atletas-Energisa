@@ -1,5 +1,7 @@
 "use client";
 
+import { msDoCarimbo } from "@/lib/numerosFechados";
+import { dataHora } from "@/lib/historicoAcesso";
 import { useState } from "react";
 import {
   collection,
@@ -122,6 +124,10 @@ export function RequestCard({
       batch.update(doc(db, "solicitacoes_acesso", solicitacao.uid), {
         status: "vinculado",
         atualizadoEm: serverTimestamp(),
+        liberadoEm: serverTimestamp(),
+        liberadoPor: adminUid,
+        liberadoPorNome: adminAtleta.nome,
+        atletaId: atletaSelecionado,
       });
       addAuditToBatch(batch, {
         acao: loginAntigo ? "substituir_login" : "vincular_acesso",
@@ -193,6 +199,10 @@ export function RequestCard({
       batch.update(doc(db, "solicitacoes_acesso", solicitacao.uid), {
         status: "vinculado",
         atualizadoEm: serverTimestamp(),
+        liberadoEm: serverTimestamp(),
+        liberadoPor: adminUid,
+        liberadoPorNome: adminAtleta.nome,
+        atletaId: novoAtleta.id,
       });
       addAuditToBatch(batch, {
         acao: "criar_perfil_acesso",
@@ -219,6 +229,8 @@ export function RequestCard({
         status: "recusado",
         motivoRecusa: motivo,
         atualizadoEm: serverTimestamp(),
+        recusadoEm: serverTimestamp(),
+        recusadoPorNome: adminAtleta.nome,
       });
       addAuditToBatch(batch, {
         acao: "recusar_acesso",
@@ -251,6 +263,7 @@ export function RequestCard({
           <p className="flex items-center gap-1.5 text-xs text-text-muted">
             <Clock className="size-3.5" />
             Solicitado {formatRelativeTime(solicitacao.criadoEm)}
+            {msDoCarimbo(solicitacao.criadoEm) ? ` · ${dataHora(msDoCarimbo(solicitacao.criadoEm)!)}` : ""}
           </p>
         </div>
       </div>

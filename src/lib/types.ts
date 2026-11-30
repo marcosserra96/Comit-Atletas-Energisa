@@ -80,6 +80,13 @@ export interface SolicitacaoAcessoDoc {
   motivoRecusa?: string;
   criadoEm: unknown;
   atualizadoEm?: unknown;
+  /** Liberação do acesso (gravados desde nov/2026; antes, ver lib/historicoAcesso). */
+  liberadoEm?: unknown;
+  liberadoPor?: string;
+  liberadoPorNome?: string;
+  atletaId?: string;
+  recusadoEm?: unknown;
+  recusadoPorNome?: string;
 }
 
 /** "reuniao": só presença; soma pontos, nunca conta como treino nem entra na aderência. */

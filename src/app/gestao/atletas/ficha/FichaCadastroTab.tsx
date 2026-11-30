@@ -18,6 +18,7 @@ import { ehModalidade, trocasDoAtleta } from "@/lib/modalidade";
 import { modalidadeLabel } from "@/lib/labels";
 import { atualizarRankingAutomaticamente } from "@/lib/rankingAutoUpdate";
 import { TrocasModalidade } from "./TrocasModalidade";
+import { AcessoAoPortal } from "./AcessoAoPortal";
 import type { AtletaDoc, Equipe } from "@/lib/types";
 
 const equipeOptions: Equipe[] = ["corrida", "bicicleta", "fila_corrida", "fila_bicicleta"];
@@ -136,6 +137,7 @@ export function FichaCadastroTab({ atleta, onSaved }: { atleta: AtletaDoc; onSav
 
   return (
     <Fragment>
+      <AcessoAoPortal atleta={atleta} />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField label="Nome completo" value={nome} onChange={(e) => setNome(e.target.value)} required />
