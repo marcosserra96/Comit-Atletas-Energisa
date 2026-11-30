@@ -425,6 +425,23 @@ input[type="number"]::-webkit-inner-spin-button {
 .transicao-esmaecer { animation-name: transicao-esmaecer; }
 .transicao-deslizar { animation-name: transicao-deslizar; }
 .transicao-zoom { animation-name: transicao-zoom; }
+/* Estilo Esportivo: faixas que se desenham, degrau do pódio que sobe, medalha que cai e brilho do campeão. */
+@keyframes esp-traco { from { stroke-dashoffset: 2600; } to { stroke-dashoffset: 0; } }
+@keyframes esp-degrau { from { scale: 1 0; } to { scale: 1 1; } }
+@keyframes esp-medalha {
+  0% { opacity: 0; translate: 0 -160px; }
+  60% { opacity: 1; translate: 0 10px; }
+  80% { translate: 0 -6px; }
+  100% { opacity: 1; translate: 0 0; }
+}
+@keyframes esp-brilho { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
+.esp-traco { stroke-dasharray: 2600; animation-name: esp-traco; animation-duration: var(--t-traco, 1200ms); animation-timing-function: cubic-bezier(0.3, 0.6, 0.2, 1); animation-fill-mode: both; }
+.esp-degrau { transform-origin: bottom; animation-name: esp-degrau; animation-duration: var(--t-podio, 750ms); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1); animation-fill-mode: both; }
+.esp-medalha { animation-name: esp-medalha; animation-duration: var(--t-podio, 750ms); animation-delay: var(--t-podio-atraso, 250ms); animation-timing-function: cubic-bezier(0.3, 0.7, 0.3, 1); animation-fill-mode: both; }
+.esp-brilho { animation-name: esp-brilho; animation-duration: var(--t-podio, 750ms); animation-delay: var(--t-podio-atraso, 250ms); animation-timing-function: ease-out; animation-fill-mode: both; }
+@media (prefers-reduced-motion: reduce) {
+  .esp-traco, .esp-degrau, .esp-medalha, .esp-brilho { animation: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .pulso-ao-vivo, .numero-sobe, .slide-animado > *, .podio-revela, .podio-revela-texto,
   .transicao-esmaecer, .transicao-deslizar, .transicao-zoom { animation: none; }

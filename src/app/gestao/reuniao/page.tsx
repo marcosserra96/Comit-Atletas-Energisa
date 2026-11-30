@@ -551,6 +551,15 @@ export default function ReuniaoResultadosPage() {
 
   const tema = useMemo(() => temaDaReuniao(rascunho?.tema), [rascunho?.tema]);
   const textos = rascunho?.textos;
+  // Rodapé e número da seção (estilo Esportivo): "Reunião de resultados · 3º Trimestre 2026", "02".
+  const molduras = useMemo(() => {
+    const slides = calculo?.slides ?? [];
+    const nome = rascunho?.periodo.nome ?? "";
+    const ano = rascunho?.periodo.inicio.slice(0, 4) ?? "";
+    const rodape = `Reunião de resultados · ${nome}${ano && !nome.includes(ano) ? ` ${ano}` : ""}`;
+    let secao = 0;
+    return slides.map((sl, i) => ({ atual: i + 1, total: slides.length, rodape, secao: sl.tipo === "divisoria" ? ++secao : undefined }));
+  }, [calculo, rascunho?.periodo.nome, rascunho?.periodo.inicio]);
   const renderSlide = useCallback(
     (i: number, paraPdf = false, aoVivo?: { passo?: number; aoVivo?: boolean }) =>
       calculo?.slides[i] ? (
@@ -565,6 +574,7 @@ export default function ReuniaoResultadosPage() {
           presentes={paraPdf ? null : (presentes?.length ?? null)}
           sorteio={paraPdf ? undefined : sorteio.estado}
           tema={tema}
+          moldura={molduras[i]}
           passo={aoVivo && (tema.revelarPodio || calculo.slides[i].tipo === "destaques") ? aoVivo.passo : undefined}
           animar={!!aoVivo?.aoVivo && tema.animacoes}
           aoVivo={!!aoVivo?.aoVivo}
@@ -572,7 +582,7 @@ export default function ReuniaoResultadosPage() {
           enquetes={enquetes}
         />
       ) : null,
-    [calculo, fotos, imagens, qrPresenca, semPermissao, qrApp, urlApp, presentes, sorteio.estado, tema, textos, enquetes],
+    [calculo, fotos, imagens, qrPresenca, semPermissao, qrApp, urlApp, presentes, sorteio.estado, tema, textos, enquetes, molduras],
   );
   const renderNaApresentacao = useCallback((i: number, opcoes?: { passo?: number; aoVivo?: boolean }) => renderSlide(i, false, opcoes ?? {}), [renderSlide]);
   const passosNaApresentacao = useCallback((i: number) => passosDoSlide(calculo?.slides[i], tema), [calculo, tema]);
@@ -877,11 +887,12 @@ export default function ReuniaoResultadosPage() {
         notas: notaDoSlide,
         imagens,
         temaFonte: tema.fonte,
+        soImagem: tema.estilo === "esportivo",
         titulo: rascunho.titulo,
         nomeArquivo: `reuniao-resultados-${slug(rascunho.periodo.nome)}-${rascunho.periodo.inicio.slice(0, 4)}.pptx`,
         onProgresso: setExportando,
       });
-      show("success", "PowerPoint gerado. Os slides escritos pelo comitê vêm com texto editável.");
+      show("success", tema.estilo === "esportivo" ? "PowerPoint gerado." : "PowerPoint gerado. Os slides escritos pelo comitê vêm com texto editável.");
     } catch {
       show("error", "Não foi possível gerar o PowerPoint agora. Tente novamente.");
     } finally {

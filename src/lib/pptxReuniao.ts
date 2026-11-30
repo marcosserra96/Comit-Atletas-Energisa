@@ -64,6 +64,8 @@ export async function gerarPptxDosSlides(params: {
   notas: (indice: number) => string;
   imagens: Record<string, string>;
   temaFonte: FonteSlide;
+  /** No estilo Esportivo, todo slide vai como imagem (o texto editável recria o layout Clássico). */
+  soImagem?: boolean;
   nomeArquivo: string;
   titulo: string;
   onProgresso?: (feitos: number) => void;
@@ -84,7 +86,7 @@ export async function gerarPptxDosSlides(params: {
 
   for (const [i, sl] of params.slides.entries()) {
     const s = pptx.addSlide();
-    const editavel = (sl.tipo === "divisoria" || sl.tipo === "conteudo") && sl.estilo;
+    const editavel = !params.soImagem && (sl.tipo === "divisoria" || sl.tipo === "conteudo") && sl.estilo;
     if (editavel) {
       const estilo = sl.estilo as EstiloLivre;
       const solido = estilo.fundo === "cor";
