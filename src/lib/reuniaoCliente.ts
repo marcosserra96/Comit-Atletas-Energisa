@@ -15,16 +15,44 @@ async function api<T>(caminho: string, init: RequestInit = {}): Promise<T> {
     ...init,
     headers: { Authorization: `Bearer ${await user.getIdToken()}`, "Content-Type": "application/json", ...init.headers },
   });
-  const corpo = (await resposta.json().catch(() => ({}))) as T & { error?: string };
+  const corpo = (await resposta.json().catch(() => ({}))) as T & { error?: string; conflito?: ConflitoDeEdicao };
+  if (resposta.status === 409 && corpo.conflito) throw new ReuniaoAlteradaError(corpo.conflito);
   if (!resposta.ok) throw new Error(corpo.error || "Não foi possível concluir agora.");
   return corpo;
+}
+
+/** Quem salvou a reunião por último, quando outra pessoa (ou outra aba) salvou no meio da edição. */
+export interface ConflitoDeEdicao {
+  porNome: string | null;
+  porUid: string | null;
+  /** ISO. */
+  em: string;
+}
+
+export class ReuniaoAlteradaError extends Error {
+  constructor(readonly conflito: ConflitoDeEdicao) {
+    super("Outra pessoa salvou esta reunião enquanto você editava.");
+    this.name = "ReuniaoAlteradaError";
+  }
 }
 
 export const listarReunioes = () =>
   api<{ reunioes: ReuniaoResultadosDoc[] }>("/api/reunioes-resultados").then((r) => r.reunioes);
 
-export const salvarReuniao = (reuniao: Omit<ReuniaoResultadosDoc, "id"> & { id?: string }) =>
-  api<{ id: string }>("/api/reunioes-resultados", { method: "POST", body: JSON.stringify(reuniao) }).then((r) => r.id);
+/**
+ * Salva e devolve o id e a nova versão (atualizadoEm). `base` é a versão que
+ * esta tela abriu: se alguém salvou depois, dá ReuniaoAlteradaError em vez de
+ * sobrescrever (com `forcar`, sobrescreve).
+ */
+export const salvarReuniao = (reuniao: Omit<ReuniaoResultadosDoc, "id"> & { id?: string }, opcoes: { base?: string | null; forcar?: boolean } = {}) =>
+  api<{ id: string; atualizadoEm: string }>("/api/reunioes-resultados", {
+    method: "POST",
+    body: JSON.stringify({ ...reuniao, ...(opcoes.base ? { base: opcoes.base } : {}), ...(opcoes.forcar ? { forcar: true } : {}) }),
+  });
+
+/** Uma reunião, como está agora no servidor. */
+export const buscarReuniao = (id: string) =>
+  api<{ reuniao: ReuniaoResultadosDoc }>(`/api/reunioes-resultados?id=${encodeURIComponent(id)}`).then((r) => r.reuniao);
 
 export const apagarReuniao = (id: string) =>
   api("/api/reunioes-resultados", { method: "DELETE", body: JSON.stringify({ id }) });

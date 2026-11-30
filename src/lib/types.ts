@@ -109,6 +109,8 @@ export interface HistoricoPontoDoc {
   estornado: boolean;
   estornadoEm?: unknown;
   estornadoPor?: string;
+  /** Última edição do lançamento (valor, data ou regra). */
+  editadoEm?: unknown;
   motivoEstorno?: string;
   /** Observação vinculada ao lançamento para não depender apenas da ficha do atleta. */
   observacao?: string;

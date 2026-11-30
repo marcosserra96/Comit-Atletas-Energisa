@@ -1,4 +1,4 @@
-import { FieldValue, type Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from "firebase-admin/firestore";
 import { ApiAuthError, apiErrorResponse, authenticatedPermissionRequest } from "@/lib/server/firebaseRequest";
 import { validarReuniao, type ReuniaoResultadosDoc } from "@/lib/reuniaoResultados";
 
@@ -18,6 +18,11 @@ function paraApi(id: string, d: FirebaseFirestore.DocumentData): ReuniaoResultad
     livres: d.livres ?? [],
     novosIncluir: d.novosIncluir ?? [],
     novosExcluir: d.novosExcluir ?? [],
+    // Sem os prêmios, as seções de "Premiação com critérios" sumiam no salvamento seguinte.
+    premios: d.premios ?? [],
+    excluidos: d.excluidos ?? [],
+    numerosAte: d.numerosAte ?? null,
+    numerosFechadosPorNome: d.numerosFechadosPorNome ?? null,
     notas: d.notas ?? {},
     tema: d.tema ?? {},
     textos: d.textos ?? {},
@@ -45,24 +50,34 @@ export async function GET(request: Request) {
   }
 }
 
-/** POST { id?, ...reunião } → cria ou atualiza. */
+/**
+ * POST { id?, base?, forcar?, ...reunião } → cria ou atualiza.
+ * `base`: o atualizadoEm da versão que a pessoa abriu. Se alguém salvou
+ * depois disso, responde 409 com quem e quando (nada é sobrescrito), a não
+ * ser com `forcar`.
+ */
 export async function POST(request: Request) {
   try {
     const { db, decodedToken, usuario } = await authenticatedPermissionRequest(request, "informativo");
-    const corpo = (await request.json().catch(() => ({}))) as { id?: unknown };
+    const corpo = (await request.json().catch(() => ({}))) as { id?: unknown; base?: unknown; forcar?: unknown };
     const r = validarReuniao(corpo);
     if ("erro" in r) throw new ApiAuthError(r.erro, 400);
     const ref = typeof corpo.id === "string" && corpo.id ? db.collection(COLECAO).doc(corpo.id.slice(0, 60)) : db.collection(COLECAO).doc();
-    await ref.set(
-      {
-        ...r.dados,
-        atualizadoEm: FieldValue.serverTimestamp(),
-        atualizadoPor: decodedToken.uid,
-        atualizadoPorNome: usuario.nome ?? null,
-      },
-      { merge: false },
-    );
-    return Response.json({ id: ref.id });
+    const agora = Timestamp.now();
+    const conflito = await db.runTransaction(async (t) => {
+      const atual = await t.get(ref);
+      if (atual.exists && typeof corpo.base === "string" && corpo.forcar !== true) {
+        const em = atual.data()?.atualizadoEm as Timestamp | undefined;
+        const naBase = em?.toDate ? em.toDate().toISOString() : null;
+        if (naBase && naBase !== corpo.base) {
+          return { porNome: (atual.data()?.atualizadoPorNome as string | null) ?? null, porUid: (atual.data()?.atualizadoPor as string | null) ?? null, em: naBase };
+        }
+      }
+      t.set(ref, { ...r.dados, atualizadoEm: agora, atualizadoPor: decodedToken.uid, atualizadoPorNome: usuario.nome ?? null }, { merge: false });
+      return null;
+    });
+    if (conflito) return Response.json({ error: "Outra pessoa salvou esta reunião enquanto você editava.", conflito }, { status: 409 });
+    return Response.json({ id: ref.id, atualizadoEm: agora.toDate().toISOString() });
   } catch (error) {
     return apiErrorResponse(error, "Não foi possível salvar a reunião agora.");
   }

@@ -1,12 +1,14 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { capituloDoCaminho, ehMusica, ordenarItens, tamanhoReduzido, tipoDoArquivo, type ItemRetro } from "@/lib/retrospectiva";
 
 /**
- * Fotos, vídeos e música da retrospectiva: escolhidos no computador e
- * mantidos só na memória desta aba (endereços blob:). Nada é enviado ao
- * portal; ao fechar ou recarregar a página, é preciso escolher de novo.
+ * Fotos, vídeos e música da retrospectiva: escolhidos no computador e nunca
+ * enviados ao portal. Depois de preparados, ficam guardados no próprio
+ * navegador deste computador (IndexedDB), junto com as estrelas e as fotos
+ * tiradas: recarregar a página ou reabrir o navegador não perde nada. Em
+ * outro computador, é preciso escolher a pasta de novo.
  *
  * Cada foto é preparada uma vez: data em que foi tirada (EXIF), HEIC do
  * iPhone convertido, girada certo e reduzida ao tamanho da tela, para o
@@ -31,13 +33,137 @@ export interface EstadoRetro {
 const VAZIO: EstadoRetro = { itens: [], musica: null, preparando: null, ignorados: 0 };
 const estados = new Map<string, EstadoRetro>();
 const ouvintes = new Set<() => void>();
+/** Sobe a cada mudança (a revisão antes de apresentar acompanha sem assinar cada slide). */
+let versaoDosEstados = 0;
 /** Cada nova escolha cancela a preparação anterior do mesmo slide. */
 const geracao = new Map<string, number>();
 
 function mudar(livreId: string, campos: Partial<EstadoRetro>) {
   estados.set(livreId, { ...(estados.get(livreId) ?? VAZIO), ...campos });
+  versaoDosEstados += 1;
   ouvintes.forEach((o) => o());
 }
+
+// ---------- guardado neste computador ----------
+
+const BANCO = "atletas-retrospectiva";
+const LOJA = "pastas";
+
+interface ItemGuardado extends Omit<ItemRetro, "url"> {
+  blob: Blob;
+}
+interface PastaGuardada {
+  itens: ItemGuardado[];
+  musica: { nome: string; duracao: number; blob: Blob } | null;
+  ignorados: number;
+  salvoEm: number;
+}
+
+function abrirBanco(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  return new Promise((ok) => {
+    try {
+      const pedido = indexedDB.open(BANCO, 1);
+      pedido.onupgradeneeded = () => pedido.result.createObjectStore(LOJA);
+      pedido.onsuccess = () => ok(pedido.result);
+      pedido.onerror = () => ok(null);
+      pedido.onblocked = () => ok(null);
+    } catch {
+      ok(null);
+    }
+  });
+}
+
+async function naLoja<T>(modo: IDBTransactionMode, acao: (loja: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {
+  const banco = await abrirBanco();
+  if (!banco) return null;
+  return new Promise((ok, falha) => {
+    try {
+      const t = banco.transaction(LOJA, modo);
+      const pedido = acao(t.objectStore(LOJA));
+      t.oncomplete = () => {
+        banco.close();
+        ok(pedido.result ?? null);
+      };
+      t.onerror = t.onabort = () => {
+        banco.close();
+        falha(t.error ?? new Error("IndexedDB"));
+      };
+    } catch (e) {
+      banco.close();
+      falha(e);
+    }
+  });
+}
+
+const blobDe = (url: string) => fetch(url).then((r) => r.blob());
+
+/** Guarda a pasta preparada; sem espaço, tenta sem os vídeos. */
+async function guardar(livreId: string) {
+  const e = estados.get(livreId);
+  if (!e || e.preparando || e.itens.length === 0) return;
+  try {
+    const itens = await Promise.all(e.itens.map(async ({ url, ...resto }) => ({ ...resto, blob: await blobDe(url) })));
+    const musica = e.musica ? { nome: e.musica.nome, duracao: e.musica.duracao, blob: await blobDe(e.musica.url) } : null;
+    const pasta: PastaGuardada = { itens, musica, ignorados: e.ignorados, salvoEm: Date.now() };
+    try {
+      await naLoja("readwrite", (l) => l.put(pasta, livreId));
+    } catch {
+      await naLoja("readwrite", (l) => l.put({ ...pasta, itens: itens.filter((i) => i.tipo === "foto") }, livreId));
+    }
+  } catch {
+    /* sem espaço ou navegador sem IndexedDB: continua só na memória */
+  }
+}
+
+/** Só as estrelas e as fotos tiradas mudaram: atualiza sem regravar as imagens. */
+async function guardarMarcas(livreId: string) {
+  const e = estados.get(livreId);
+  if (!e) return;
+  try {
+    const pasta = await naLoja<PastaGuardada | undefined>("readonly", (l) => l.get(livreId) as IDBRequest<PastaGuardada | undefined>);
+    if (!pasta) return void guardar(livreId);
+    const marcas = new Map(e.itens.map((i) => [i.id, i]));
+    pasta.itens = pasta.itens.map((i) => ({ ...i, favorita: marcas.get(i.id)?.favorita, oculta: marcas.get(i.id)?.oculta }));
+    await naLoja("readwrite", (l) => l.put(pasta, livreId));
+  } catch {
+    /* fica só na memória */
+  }
+}
+
+const apagarGuardada = (livreId: string) => naLoja("readwrite", (l) => l.delete(livreId)).catch(() => null);
+
+const tentados = new Set<string>();
+
+/** Na primeira vez que a retrospectiva aparece nesta aba, traz o que estava guardado. */
+async function restaurar(livreId: string) {
+  if (tentados.has(livreId) || estados.get(livreId)?.itens.length || estados.get(livreId)?.preparando) return;
+  tentados.add(livreId);
+  const pasta = await naLoja<PastaGuardada | undefined>("readonly", (l) => l.get(livreId) as IDBRequest<PastaGuardada | undefined>).catch(() => null);
+  if (!pasta?.itens?.length || estados.get(livreId)?.itens.length || estados.get(livreId)?.preparando) return;
+  mudar(livreId, {
+    itens: pasta.itens.map(({ blob, ...resto }) => ({ ...resto, url: URL.createObjectURL(blob) })),
+    musica: pasta.musica ? { nome: pasta.musica.nome, duracao: pasta.musica.duracao, url: URL.createObjectURL(pasta.musica.blob) } : null,
+    ignorados: pasta.ignorados ?? 0,
+    preparando: null,
+  });
+}
+
+/** Traz as retrospectivas guardadas neste computador (para a tela e a revisão antes de apresentar). */
+export function useRetrospectivasGuardadas(livreIds: readonly string[]) {
+  const chave = livreIds.join(",");
+  useEffect(() => {
+    for (const id of chave.split(",")) if (id) void restaurar(id);
+  }, [chave]);
+  return useSyncExternalStore(
+    assinar,
+    () => versaoDosEstados,
+    () => 0,
+  );
+}
+
+/** Quantas fotos e vídeos a retrospectiva tem neste computador agora. */
+export const itensCarregados = (livreId: string) => estados.get(livreId)?.itens.length ?? 0;
 
 function liberar(itens: readonly ItemRetro[]) {
   itens.forEach((i) => URL.revokeObjectURL(i.url));
@@ -223,6 +349,8 @@ export async function carregarPasta(livreId: string, lista: FileList | File[]) {
   }
   const itens = ordem.flatMap((k) => (prontos[k] ? [prontos[k]!] : []));
   mudar(livreId, { itens, preparando: null, ignorados });
+  tentados.add(livreId);
+  void guardar(livreId);
   return { aceitas: itens.length, ignoradas: ignorados, musica: !!musica };
 }
 
@@ -235,6 +363,8 @@ export function definirMusica(livreId: string, arquivo: File) {
     a.preload = "metadata";
     a.onloadedmetadata = () => {
       mudar(livreId, { musica: { url, nome: arquivo.name, duracao: Number.isFinite(a.duration) ? a.duration : 0 } });
+      // Música trocada depois da pasta pronta: guarda de novo (durante a preparação, guarda no fim).
+      if (!estados.get(livreId)?.preparando) void guardar(livreId);
       ok(true);
     };
     a.onerror = () => {
@@ -249,6 +379,7 @@ export function tirarMusica(livreId: string) {
   const m = estados.get(livreId)?.musica;
   if (m) URL.revokeObjectURL(m.url);
   mudar(livreId, { musica: null });
+  void guardar(livreId);
 }
 
 /** Favorita (fica mais tempo) ou oculta (sai da retrospectiva). */
@@ -256,6 +387,7 @@ export function marcarItem(livreId: string, id: string, campo: "favorita" | "ocu
   const e = estados.get(livreId);
   if (!e) return;
   mudar(livreId, { itens: e.itens.map((i) => (i.id === id ? { ...i, [campo]: !i[campo] } : i)) });
+  void guardarMarcas(livreId);
 }
 
 export function limparFotos(livreId: string) {
@@ -266,7 +398,9 @@ export function limparFotos(livreId: string) {
     if (e.musica) URL.revokeObjectURL(e.musica.url);
   }
   estados.delete(livreId);
+  versaoDosEstados += 1;
   ouvintes.forEach((o) => o());
+  void apagarGuardada(livreId);
 }
 
 function assinar(o: () => void) {
@@ -275,6 +409,9 @@ function assinar(o: () => void) {
 }
 
 export function useRetrospectiva(livreId: string): EstadoRetro {
+  useEffect(() => {
+    void restaurar(livreId);
+  }, [livreId]);
   return useSyncExternalStore(
     assinar,
     () => estados.get(livreId) ?? VAZIO,
