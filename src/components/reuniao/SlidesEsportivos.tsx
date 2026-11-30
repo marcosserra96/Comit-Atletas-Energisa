@@ -62,7 +62,12 @@ const MEDALHA: Record<number, { cor: string; escura: string; nome: string }> = {
  */
 const ARTE: { capa: string | null; secao: Partial<Record<FundoDivisoria, string>>; medalha: Partial<Record<1 | 2 | 3, string>> } = {
   capa: "/reuniao/esportivo/capa.webp",
-  secao: {},
+  secao: {
+    resultados: "/reuniao/esportivo/secao-resultados.webp",
+    premiacao: "/reuniao/esportivo/secao-premiacao.webp",
+    agenda: "/reuniao/esportivo/secao-agenda.webp",
+    divisoria: "/reuniao/esportivo/secao-divisoria.webp",
+  },
   medalha: { 1: "/reuniao/esportivo/medalha-ouro.webp", 2: "/reuniao/esportivo/medalha-prata.webp", 3: "/reuniao/esportivo/medalha-bronze.webp" },
 };
 
@@ -386,6 +391,7 @@ function Capa({ ano, meses }: { ano: string; meses: string }) {
 function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura }: { sobretitulo: string; titulo: string; subtitulo: string; fundo: FundoDivisoria; moldura?: MolduraSlide }) {
   const e = useEntrada();
   const morph = useMorph();
+  const { animar } = useContext(ContextoSlide);
   const arte = ARTE.secao[fundo];
   const numero = moldura?.secao ? String(moldura.secao).padStart(2, "0") : null;
   return (
@@ -398,8 +404,17 @@ function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura }: { sobreti
           <div aria-hidden="true" style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(rgba(255,255,255,.12) 2.4px, transparent 2.6px)", backgroundSize: "30px 30px" }} />
         )}
       </div>
-      <Faixas tom="escuro" grandes />
-      <div style={{ position: "absolute", left: M, top: 0, bottom: 0, width: 960, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+      {arte ? (
+        // Com foto, as faixas não passam por cima das pessoas: viram o traço da borda, como na capa.
+        <svg width={L} height={A} viewBox={`0 0 ${L} ${A}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }} aria-hidden="true">
+          <line x1={1040 + (L - 1040) * 0.18 - 4} y1={-10} x2={1036} y2={A + 10} stroke={E.lime} strokeWidth={14} className={animar ? "esp-traco" : undefined} />
+          <line x1={1040 + (L - 1040) * 0.18 - 30} y1={-10} x2={1010} y2={A + 10} stroke={E.laranja} strokeWidth={6} className={animar ? "esp-traco" : undefined} style={{ animationDelay: "160ms" }} />
+        </svg>
+      ) : (
+        <Faixas tom="escuro" grandes />
+      )}
+      {/* Largura até antes da borda diagonal da foto (que entra mais à esquerda embaixo). */}
+      <div style={{ position: "absolute", left: M, top: 0, bottom: 0, width: 860, display: "flex", flexDirection: "column", justifyContent: "center" }}>
         {numero ? <div {...e("impacto", 1, { ...morph("esp-numero"), fontFamily: DISPLAY, fontSize: 230, fontWeight: 900, lineHeight: 0.8, color: E.lime, fontVariantNumeric: "tabular-nums", transformOrigin: "left bottom" })}>{numero}</div> : null}
         {sobretitulo ? <div {...e("esquerda", 3, { ...morph("esp-rotulo"), marginTop: numero ? 36 : 0, fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{sobretitulo}</div> : null}
         <div {...e("esquerda", 4, morph("esp-titulo"))}>
@@ -1214,7 +1229,8 @@ export function slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemP
     case "capa":
       return <Capa ano={slide.ano} meses={slide.meses} />;
     case "divisoria":
-      return <Divisoria sobretitulo={slide.sobretitulo} titulo={slide.titulo} subtitulo={slide.subtitulo} fundo={slide.fundo} moldura={moldura} />;
+      // Divisória escrita pelo comitê: o fundo escolhido no "Formatar" decide qual foto entra.
+      return <Divisoria sobretitulo={slide.sobretitulo} titulo={slide.titulo} subtitulo={slide.subtitulo} fundo={slide.estilo && slide.estilo.fundo in ARTE.secao ? (slide.estilo.fundo as FundoDivisoria) : slide.fundo} moldura={moldura} />;
     case "totais":
       return <Totais {...slide} moldura={moldura} />;
     case "podio": {
