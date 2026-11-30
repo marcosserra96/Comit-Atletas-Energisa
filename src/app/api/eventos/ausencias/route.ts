@@ -25,6 +25,7 @@ function paraApi(dados: FirebaseFirestore.DocumentData): AusenciaEvento {
     motivo: dados.motivo,
     detalhe: String(dados.detalhe || ""),
     em: em?.toDate ? em.toDate().toISOString() : null,
+    registradoPorNome: typeof dados.registradoPorNome === "string" ? dados.registradoPorNome : null,
   };
 }
 

@@ -253,6 +253,11 @@ export interface EventoDoc {
   atualizadoEm?: unknown;
   /** IDs de atletas confirmados. Cada atleta só pode adicionar/remover o próprio id. */
   inscritos?: string[];
+  /** Respostas que o comitê registrou no lugar do atleta (id do atleta → quem e quando). */
+  respostasDoComite?: Record<string, import("@/lib/respostasEvento").RegistroDoComite>;
+  /** Último "lembrar quem não respondeu" (ISO) e quem mandou. */
+  ultimoLembreteEm?: string;
+  ultimoLembretePorNome?: string;
 }
 
 export interface NoticiaDoc {

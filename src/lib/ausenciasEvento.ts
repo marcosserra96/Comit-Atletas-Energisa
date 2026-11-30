@@ -27,6 +27,8 @@ export interface AusenciaEvento {
   detalhe: string;
   /** ISO de quando avisou. */
   em: string | null;
+  /** O comitê registrou no lugar do atleta (ele avisou fora do portal). */
+  registradoPorNome?: string | null;
 }
 
 /** Id do documento: um aviso por atleta e evento. */
