@@ -28,7 +28,8 @@ import { percentuais } from "@/lib/enquete";
 import { useQrDataUrl } from "@/lib/useQrDataUrl";
 import { SlideFala, SlideRetrospectiva } from "@/components/reuniao/SlidesFalaRetrospectiva";
 import { ContextoSlide, Linha, T, kmInteiro, nomeCurto } from "@/components/reuniao/slideComum";
-import { slideEsportivo, type MolduraSlide } from "@/components/reuniao/SlidesEsportivos";
+import { ContagemEsportiva, EnqueteEsportiva, SorteioEsportivo, TITULOS_ESPORTIVOS, slideEsportivo } from "@/components/reuniao/SlidesEsportivos";
+import type { MolduraSlide } from "@/components/reuniao/slideComum";
 import { ESCALA_TAMANHO, FONTES_SLIDE, fundoEscuro, type EstiloLivre, type TemaReuniao, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
 
 /** Tamanho nativo de cada slide; a tela escala para caber. */
@@ -188,6 +189,8 @@ function Contagem({ minutos, inicioEm, evento, qr, aoVivo }: Extract<SlideDef, {
   const mm = Math.floor(ms / 60_000);
   const ss = Math.floor((ms % 60_000) / 1000);
   const acabou = restante === 0;
+  const ctx = useContext(ContextoSlide);
+  if (ctx.esportivo) return <ContagemEsportiva relogio={`${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`} acabou={acabou} evento={evento} qr={qr} moldura={ctx.moldura} />;
   return (
     <Base fundo="divisoria">
       <div style={{ position: "absolute", left: 700, right: 60, top: 0, bottom: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
@@ -1091,6 +1094,9 @@ function Sorteio({ estado, fotos }: { estado?: EstadoSorteio; fotos: Record<stri
   const revelado = estado?.revelado ? porId.get(estado.revelado) : undefined;
   const anteriores = (estado?.ganhadores ?? []).filter((id) => id !== estado?.revelado).map((id) => porId.get(id)).filter((p): p is NonNullable<typeof p> => !!p);
   const modalidade = (e: string) => (e === "bicicleta" ? "Bike" : e === "corrida" ? "Corrida" : "");
+  const ctx = useContext(ContextoSlide);
+  if (ctx.esportivo)
+    return <SorteioEsportivo presentes={presentes.length} girando={estado?.girando ?? null} revelado={revelado ? { ...revelado, modalidade: modalidade(revelado.equipe) } : undefined} anteriores={anteriores} fotos={fotos} moldura={ctx.moldura} />;
   return (
     <Base fundo="premiacao">
       <div style={{ position: "absolute", left: 700, right: 60, top: 70, textAlign: "center" }}>
@@ -1152,6 +1158,8 @@ function Enquete({ pergunta, opcoes, pesquisaId, estado }: Extract<SlideDef, { t
   const maior = Math.max(0, ...votos);
   const situacao = estado?.situacao ?? (pesquisaId ? "encerrada" : "nova");
   const altura = opcoes.length > 4 ? 92 : 112;
+  const ctx = useContext(ContextoSlide);
+  if (ctx.esportivo) return <EnqueteEsportiva pergunta={pergunta} opcoes={opcoes} votos={votos} pct={pct} total={total} maior={maior} situacao={situacao} qr={qr} moldura={ctx.moldura} />;
   return (
     <Base fundo="conteudo">
       <div style={{ position: "absolute", left: 72, top: 52, right: 640 }}>
@@ -1247,11 +1255,12 @@ export function SlideReuniao({
   if (tema?.estilo === "esportivo") {
     // Tipos ainda sem desenho próprio caem no Clássico logo abaixo.
     const esportivo = slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemPermissao, qrApp, urlApp, presentes, passo, moldura });
-    if (esportivo) return <ContextoSlide.Provider value={{ animar, textos }}>{esportivo}</ContextoSlide.Provider>;
+    if (esportivo) return <ContextoSlide.Provider value={{ animar, textos, esportivo: true, moldura }}>{esportivo}</ContextoSlide.Provider>;
   }
-  const familia = tema && tema.fonte !== "barlow" ? FONTES_SLIDE[tema.fonte].familia : undefined;
+  // No Esportivo, o que fica com o desenho Clássico (retrospectiva) usa a tipografia dele.
+  const familia = tema?.estilo === "esportivo" ? TITULOS_ESPORTIVOS : tema && tema.fonte !== "barlow" ? FONTES_SLIDE[tema.fonte].familia : undefined;
   return (
-    <ContextoSlide.Provider value={{ familia, animar, textos }}>
+    <ContextoSlide.Provider value={{ familia, animar, textos, esportivo: tema?.estilo === "esportivo", moldura }}>
       <ConteudoDoSlide slide={slide} fotos={fotos} imagens={imagens} qrPresenca={qrPresenca} presencaSemPermissao={presencaSemPermissao} qrApp={qrApp} urlApp={urlApp} presentes={presentes} sorteio={sorteio} passo={passo} aoVivo={aoVivo} enquetes={enquetes} />
     </ContextoSlide.Provider>
   );
