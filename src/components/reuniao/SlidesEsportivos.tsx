@@ -15,7 +15,7 @@ import { iniciais } from "@/lib/fotoRegras";
 import { formatNumero, formatPontos } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
 import { textoDoSlide, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
-import { ContextoSlide, Linha, T, kmInteiro, nomeCurto } from "@/components/reuniao/slideComum";
+import { ContextoSlide, Linha, T, kmInteiro, nomeCurto, type MolduraSlide } from "@/components/reuniao/slideComum";
 
 /**
  * Estilo "Esportivo" da apresentação: layout editorial (título condensado à
@@ -50,9 +50,9 @@ const E = {
 };
 
 const MEDALHA: Record<number, { cor: string; escura: string; nome: string }> = {
-  1: { cor: E.ouro, escura: "#9c6f00", nome: "ouro" },
-  2: { cor: E.prata, escura: "#6c7a8c", nome: "prata" },
-  3: { cor: E.bronze, escura: "#7d4116", nome: "bronze" },
+  1: { cor: E.ouro, escura: "#7a5600", nome: "ouro" },
+  2: { cor: E.prata, escura: "#4f5b6b", nome: "prata" },
+  3: { cor: E.bronze, escura: "#6a3510", nome: "bronze" },
 };
 
 /**
@@ -61,9 +61,9 @@ const MEDALHA: Record<number, { cor: string; escura: string; nome: string }> = {
  * quebra: basta colocar o arquivo em /public/reuniao/esportivo e o caminho aqui.
  */
 const ARTE: { capa: string | null; secao: Partial<Record<FundoDivisoria, string>>; medalha: Partial<Record<1 | 2 | 3, string>> } = {
-  capa: null,
+  capa: "/reuniao/esportivo/capa.webp",
   secao: {},
-  medalha: {},
+  medalha: { 1: "/reuniao/esportivo/medalha-ouro.webp", 2: "/reuniao/esportivo/medalha-prata.webp", 3: "/reuniao/esportivo/medalha-bronze.webp" },
 };
 
 type Tom = "escuro" | "azul" | "claro" | "lime";
@@ -75,14 +75,22 @@ const TOM: Record<Tom, { fundo: string; texto: string; suave: string; acento: st
   lime: { fundo: E.lime, texto: E.navy, suave: "rgba(7,27,54,.74)", acento: E.navy, logo: "/reuniao/esportivo/logo-atletas-escuro.webp", energisa: "/reuniao/esportivo/logo-energisa-escuro.webp" },
 };
 
-/** Onde o slide está na apresentação: vai no rodapé. */
-export interface MolduraSlide {
-  atual: number;
-  total: number;
-  /** "Reunião de resultados · 3º trimestre 2026". */
-  rodape: string;
-  /** Número da seção, nas aberturas de seção (1, 2, 3…). */
-  secao?: number;
+export type { MolduraSlide };
+
+/** Família dos títulos do Esportivo (também usada pela retrospectiva, que segue o desenho Clássico). */
+export const TITULOS_ESPORTIVOS = DISPLAY;
+
+type Entrada = "esquerda" | "direita" | "subir" | "cresce" | "impacto" | "linha" | "painel" | "barra" | "aparece";
+
+/**
+ * Entrada animada de um elemento (só ao vivo). Cada slide escolhe a sua
+ * combinação: o título vem da esquerda, números crescem, linhas de tabela
+ * descem em cascata, painéis de foto deslizam. `ordem` atrasa em passos.
+ */
+function useEntrada() {
+  const { animar } = useContext(ContextoSlide);
+  return (tipo: Entrada, ordem = 0, style?: CSSProperties, passo = 1): { className?: string; style?: CSSProperties } =>
+    animar ? { className: `esp-anim esp-${tipo}`, style: { ...style, animationDelay: `calc(var(--t-d2, 120ms) * ${Math.round(ordem * passo * 100) / 100})` } } : { style };
 }
 
 // ---------------- peças ----------------
@@ -160,14 +168,11 @@ function Quadro({
   rodapeEsquerda?: number;
   fundo?: string;
 }) {
-  const { animar } = useContext(ContextoSlide);
   return (
     <div style={{ position: "relative", width: L, height: A, overflow: "hidden", background: fundo ?? TOM[tom].fundo, color: TOM[tom].texto, fontFamily: TEXTO }}>
       {pontos ? <Pontos tom={tom} /> : null}
       {faixas !== "nenhuma" ? <Faixas tom={tom} grandes={faixas === "grandes"} /> : null}
-      <div className={animar ? "slide-animado" : undefined} style={{ position: "absolute", inset: 0 }}>
-        {children}
-      </div>
+      <div style={{ position: "absolute", inset: 0 }}>{children}</div>
       {rodape ? <Rodape tom={tom} moldura={moldura} esquerda={rodapeEsquerda} /> : null}
     </div>
   );
@@ -176,9 +181,10 @@ function Quadro({
 /** Rótulo curto colorido + título condensado, sempre na margem esquerda. */
 function Cabecalho({ tom, rotulo, titulo, extra, largura = L - 2 * M, tamanho = 104 }: { tom: Tom; rotulo?: ReactNode; titulo: ReactNode; extra?: ReactNode; largura?: number; tamanho?: number }) {
   const t = TOM[tom];
+  const e = useEntrada();
   return (
     <div style={{ position: "absolute", left: M, top: 76, width: largura, display: "flex", alignItems: "flex-end", gap: 32 }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div {...e("esquerda", 0, { flex: 1, minWidth: 0 })}>
         {rotulo ? (
           <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 26, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: t.acento }}>
             <span style={{ width: 44, height: 6, borderRadius: 3, background: tom === "claro" ? E.lime : t.acento, flexShrink: 0 }} />
@@ -189,7 +195,7 @@ function Cabecalho({ tom, rotulo, titulo, extra, largura = L - 2 * M, tamanho = 
           {titulo}
         </Linha>
       </div>
-      {extra ? <div style={{ flexShrink: 0, paddingBottom: 10, fontSize: 28, fontWeight: 600, color: t.suave, whiteSpace: "nowrap" }}>{extra}</div> : null}
+      {extra ? <div {...e("aparece", 3, { flexShrink: 0, paddingBottom: 10, fontSize: 28, fontWeight: 600, color: t.suave, whiteSpace: "nowrap" })}>{extra}</div> : null}
     </div>
   );
 }
@@ -251,8 +257,14 @@ function Medalha({ posicao, tamanho, className, style }: { posicao: number; tama
   const m = MEDALHA[posicao] ?? MEDALHA[3];
   const arte = ARTE.medalha[posicao as 1 | 2 | 3];
   if (arte) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={arte} alt="" className={className} style={{ width: tamanho, height: tamanho, objectFit: "contain", filter: "drop-shadow(0 10px 18px rgba(0,0,0,.35))", ...style }} />;
+    // A arte tem o centro liso: a posição vai gravada ali.
+    return (
+      <span className={className} style={{ position: "relative", width: tamanho, height: tamanho, display: "flex", alignItems: "center", justifyContent: "center", filter: "drop-shadow(0 10px 18px rgba(0,0,0,.4))", ...style }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={arte} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }} />
+        <span style={{ position: "relative", marginTop: -tamanho * 0.05, fontFamily: DISPLAY, fontSize: tamanho * 0.52, fontWeight: 900, lineHeight: 1, color: m.escura, textShadow: "0 1px 0 rgba(255,255,255,.6), 0 -1px 0 rgba(0,0,0,.25)" }}>{posicao}</span>
+      </span>
+    );
   }
   return (
     <span
@@ -304,13 +316,17 @@ const SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 // ---------------- slides ----------------
 
 function Capa({ ano, meses }: { ano: string; meses: string }) {
+  const e = useEntrada();
+  const { animar } = useContext(ContextoSlide);
+  // Com foto, o corte diagonal é mais aberto (a foto pede espaço) e as faixas viram um traço na borda.
+  const corte = ARTE.capa ? 0.36 : 0.16;
+  const x0 = 1000;
   return (
     <Quadro tom="escuro" rodape={false} faixas="nenhuma" pontos={false}>
-      {/* Área da imagem: arte gerada ou, sem ela, uma composição de faixas. */}
-      <div style={{ position: "absolute", left: 1000, top: 0, width: L - 1000, height: A, clipPath: "polygon(16% 0, 100% 0, 100% 100%, 0 100%)", background: `linear-gradient(150deg, ${E.azulClaro}, ${E.azul} 55%, ${E.navy2})` }}>
+      <div {...e("painel", 0, { position: "absolute", left: x0, top: 0, width: L - x0, height: A, clipPath: `polygon(${corte * 100}% 0, 100% 0, 100% 100%, 0 100%)`, background: `linear-gradient(150deg, ${E.azulClaro}, ${E.azul} 55%, ${E.navy2})` })}>
         {ARTE.capa ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={ARTE.capa} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <img src={ARTE.capa} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "60% 40%" }} />
         ) : (
           <>
             <div aria-hidden="true" style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(rgba(255,255,255,.14) 2.4px, transparent 2.6px)", backgroundSize: "30px 30px" }} />
@@ -320,31 +336,43 @@ function Capa({ ano, meses }: { ano: string; meses: string }) {
           </>
         )}
       </div>
-      <Faixas tom="escuro" grandes />
-      <div style={{ position: "absolute", left: M, top: 96 }}>
+      {ARTE.capa ? (
+        <svg width={L} height={A} viewBox={`0 0 ${L} ${A}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }} aria-hidden="true">
+          <line x1={x0 + (L - x0) * corte - 4} y1={-10} x2={x0 - 4} y2={A + 10} stroke={E.lime} strokeWidth={14} className={animar ? "esp-traco" : undefined} />
+          <line x1={x0 + (L - x0) * corte - 30} y1={-10} x2={x0 - 30} y2={A + 10} stroke={E.laranja} strokeWidth={6} className={animar ? "esp-traco" : undefined} style={{ animationDelay: "160ms" }} />
+        </svg>
+      ) : (
+        <Faixas tom="escuro" grandes />
+      )}
+      <div {...e("aparece", 1, { position: "absolute", left: M, top: 96 })}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/reuniao/logo-atletas.webp" alt="" style={{ width: 300, display: "block" }} />
       </div>
-      <div style={{ position: "absolute", left: M, top: 330, width: 860 }}>
-        <div style={{ fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime }}>Reunião do comitê</div>
-        <Linha as="h1" style={{ margin: "18px 0 0", fontFamily: DISPLAY, fontSize: 210, fontWeight: 900, lineHeight: 0.86, textTransform: "uppercase", color: "#fff" }}>
-          <T k="capa.titulo" />
-        </Linha>
-        <Linha style={{ fontFamily: DISPLAY, fontSize: 210, fontWeight: 900, lineHeight: 0.9, color: E.lime }}>{ano}</Linha>
-        <div style={{ marginTop: 34, display: "inline-flex", alignItems: "center", padding: "14px 30px", borderRadius: 999, background: E.lime, color: E.navy, fontSize: 34, fontWeight: 700 }}>{meses}</div>
+      <div style={{ position: "absolute", left: M, top: 330, width: 800 }}>
+        <div {...e("esquerda", 2, { fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>Reunião do comitê</div>
+        <div {...e("esquerda", 3)}>
+          <Linha as="h1" style={{ margin: "18px 0 0", fontFamily: DISPLAY, fontSize: 210, fontWeight: 900, lineHeight: 0.86, textTransform: "uppercase", color: "#fff" }}>
+            <T k="capa.titulo" />
+          </Linha>
+        </div>
+        <div {...e("esquerda", 4)}>
+          <Linha style={{ fontFamily: DISPLAY, fontSize: 210, fontWeight: 900, lineHeight: 0.9, color: E.lime }}>{ano}</Linha>
+        </div>
+        <div {...e("cresce", 6, { marginTop: 34, display: "inline-flex", alignItems: "center", padding: "14px 30px", borderRadius: 999, background: E.lime, color: E.navy, fontSize: 34, fontWeight: 700 })}>{meses}</div>
       </div>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/reuniao/logo-energisa.webp" alt="" style={{ position: "absolute", left: M, bottom: 64, width: 210 }} />
+      <img src="/reuniao/logo-energisa.webp" alt="" {...e("aparece", 7, { position: "absolute", left: M, bottom: 64, width: 210 })} />
     </Quadro>
   );
 }
 
 function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura }: { sobretitulo: string; titulo: string; subtitulo: string; fundo: FundoDivisoria; moldura?: MolduraSlide }) {
+  const e = useEntrada();
   const arte = ARTE.secao[fundo];
   const numero = moldura?.secao ? String(moldura.secao).padStart(2, "0") : null;
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="nenhuma" pontos={false}>
-      <div style={{ position: "absolute", left: 1040, top: 0, width: L - 1040, height: A, clipPath: "polygon(18% 0, 100% 0, 100% 100%, 0 100%)", background: `linear-gradient(160deg, ${E.azul}, ${E.navy2})` }}>
+      <div {...e("painel", 0, { position: "absolute", left: 1040, top: 0, width: L - 1040, height: A, clipPath: "polygon(18% 0, 100% 0, 100% 100%, 0 100%)", background: `linear-gradient(160deg, ${E.azul}, ${E.navy2})` })}>
         {arte ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={arte} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
@@ -354,13 +382,15 @@ function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura }: { sobreti
       </div>
       <Faixas tom="escuro" grandes />
       <div style={{ position: "absolute", left: M, top: 0, bottom: 0, width: 960, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        {numero ? <div style={{ fontFamily: DISPLAY, fontSize: 230, fontWeight: 900, lineHeight: 0.8, color: E.lime, fontVariantNumeric: "tabular-nums" }}>{numero}</div> : null}
-        {sobretitulo ? <div style={{ marginTop: numero ? 36 : 0, fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime }}>{sobretitulo}</div> : null}
-        <Linha as="h2" style={{ margin: "12px 0 0", fontFamily: DISPLAY, fontSize: titulo.length > 16 ? 132 : 164, fontWeight: 900, lineHeight: 0.92, textTransform: "uppercase", color: "#fff" }}>
-          {titulo}
-        </Linha>
+        {numero ? <div {...e("impacto", 1, { fontFamily: DISPLAY, fontSize: 230, fontWeight: 900, lineHeight: 0.8, color: E.lime, fontVariantNumeric: "tabular-nums", transformOrigin: "left bottom" })}>{numero}</div> : null}
+        {sobretitulo ? <div {...e("esquerda", 3, { marginTop: numero ? 36 : 0, fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{sobretitulo}</div> : null}
+        <div {...e("esquerda", 4)}>
+          <Linha as="h2" style={{ margin: "12px 0 0", fontFamily: DISPLAY, fontSize: titulo.length > 16 ? 132 : 164, fontWeight: 900, lineHeight: 0.92, textTransform: "uppercase", color: "#fff" }}>
+            {titulo}
+          </Linha>
+        </div>
         {subtitulo ? (
-          <div style={{ marginTop: 26, maxWidth: 860, fontSize: 40, fontWeight: 500, lineHeight: 1.3, color: "rgba(255,255,255,.8)", whiteSpace: "pre-line" }}>
+          <div {...e("subir", 6, { marginTop: 26, maxWidth: 860, fontSize: 40, fontWeight: 500, lineHeight: 1.3, color: "rgba(255,255,255,.8)", whiteSpace: "pre-line" })}>
             <TextoRico texto={subtitulo} cor={E.lime} />
           </div>
         ) : null}
@@ -388,10 +418,11 @@ function Totais({ corrida, bicicleta, titulo, periodo, anterior, moldura }: Extr
     { valor: formatPontos(pontos), rotulo: "pontos", var: anterior ? variacao(pontos, anterior.pontos) : null },
   ];
   const parteCorrida = km > 0 ? corrida.km / km : 0.5;
+  const e = useEntrada();
   return (
     <Quadro tom="lime" moldura={moldura}>
       <Cabecalho tom="lime" rotulo={periodo} titulo={titulo} />
-      <div style={{ position: "absolute", left: M, top: 300, display: "flex", alignItems: "baseline", gap: 28, color: E.navy }}>
+      <div {...e("impacto", 1, { position: "absolute", left: M, top: 300, display: "flex", alignItems: "baseline", gap: 28, color: E.navy, transformOrigin: "left bottom" })}>
         <span style={{ fontFamily: DISPLAY, fontSize: 330, fontWeight: 900, lineHeight: 0.8, letterSpacing: "-0.01em", fontVariantNumeric: "tabular-nums" }}>
           <Numero texto={kmInteiro(km)} duracao={1200} />
         </span>
@@ -406,11 +437,11 @@ function Totais({ corrida, bicicleta, titulo, periodo, anterior, moldura }: Extr
       </div>
       {/* Quanto cada equipe somou: a barra divide o total. */}
       <div style={{ position: "absolute", left: M, right: M, top: 640 }}>
-        <div style={{ display: "flex", height: 22, borderRadius: 11, overflow: "hidden", gap: 4 }}>
+        <div {...e("barra", 3, { display: "flex", height: 22, borderRadius: 11, overflow: "hidden", gap: 4 })}>
           <div style={{ flex: `${Math.max(parteCorrida, 0.04)} 1 0`, background: E.navy }} />
           <div style={{ flex: `${Math.max(1 - parteCorrida, 0.04)} 1 0`, background: E.azul }} />
         </div>
-        <div style={{ marginTop: 14, display: "flex", justifyContent: "space-between", fontSize: 28, fontWeight: 600, color: E.navy }}>
+        <div {...e("aparece", 6, { marginTop: 14, display: "flex", justifyContent: "space-between", fontSize: 28, fontWeight: 600, color: E.navy })}>
           <span>
             <span style={{ display: "inline-block", width: 16, height: 16, borderRadius: 4, background: E.navy, marginRight: 12 }} />
             Corrida <b style={{ fontWeight: 800 }}>{kmInteiro(corrida.km)} km</b> · {formatPontos(corrida.atletas)} atletas
@@ -423,7 +454,7 @@ function Totais({ corrida, bicicleta, titulo, periodo, anterior, moldura }: Extr
       </div>
       <div style={{ position: "absolute", left: M, right: M, top: 770, display: "flex" }}>
         {secundarias.map((s, i) => (
-          <div key={s.rotulo} style={{ flex: 1, paddingLeft: i ? 48 : 0, borderLeft: i ? "3px solid rgba(7,27,54,.22)" : "none", color: E.navy }}>
+          <div key={s.rotulo} {...e("subir", 5 + i, { flex: 1, paddingLeft: i ? 48 : 0, borderLeft: i ? "3px solid rgba(7,27,54,.22)" : "none", color: E.navy })}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 14 }}>
               <span style={{ fontFamily: DISPLAY, fontSize: 112, fontWeight: 800, lineHeight: 0.9, fontVariantNumeric: "tabular-nums" }}>
                 <Numero texto={s.valor} />
@@ -467,21 +498,25 @@ function PodioEsportivo({ titulo, rotulo, lugares, fotos, revelados, lateral }: 
           const foto = dupla ? (primeiro ? 210 : 180) : primeiro ? 300 : 240;
           const visivel = aparece(d.posicao);
           const h = altura[d.posicao] ?? 190;
+          // Sem revelar no clique, os três sobem em sequência sozinhos: 3º, 2º e o 1º por último.
+          const atraso = revelados === undefined && animar ? (3 - d.posicao) * 260 : 0;
+          const comAtraso = (extra = 0): CSSProperties | undefined => (atraso ? { animationDelay: `${atraso + extra}ms` } : undefined);
+          const entra = (classe: string) => (comMovimento ? classe : undefined);
           return (
             <div key={d.posicao} style={{ width: largura, display: "flex", flexDirection: "column", alignItems: "center" }}>
               {visivel ? (
                 <>
                   {/* Brilho atrás do campeão. */}
-                  {primeiro ? <div aria-hidden="true" className={comMovimento ? "esp-brilho" : undefined} style={{ position: "absolute", width: 760, height: 760, marginTop: -140, borderRadius: "50%", background: "radial-gradient(circle, rgba(227,168,18,.30), rgba(227,168,18,0) 62%)", pointerEvents: "none" }} /> : null}
-                  <div className={revelados !== undefined ? "podio-revela" : undefined} style={{ position: "relative", display: "flex", gap: 24 }}>
+                  {primeiro ? <div aria-hidden="true" className={entra("esp-brilho")} style={{ ...comAtraso(700), position: "absolute", width: 760, height: 760, marginTop: -140, borderRadius: "50%", background: "radial-gradient(circle, rgba(227,168,18,.30), rgba(227,168,18,0) 62%)", pointerEvents: "none" }} /> : null}
+                  <div className={entra("podio-revela")} style={{ position: "relative", display: "flex", gap: 24, ...comAtraso(320) }}>
                     {d.pessoas.map((p) => (
                       <div key={p.id} style={{ position: "relative" }}>
                         <Foto nome={p.nome} foto={fotos[p.id]} raio="50%" fonte={foto * 0.34} style={{ width: foto, height: foto, boxShadow: `0 0 0 ${primeiro ? 10 : 8}px ${m.cor}, 0 24px 50px rgba(0,0,0,.45)` }} />
                       </div>
                     ))}
-                    <Medalha posicao={d.posicao} tamanho={primeiro ? 112 : 92} className={revelados !== undefined ? "esp-medalha" : undefined} style={{ position: "absolute", right: dupla ? -30 : -14, bottom: -14 }} />
+                    <Medalha posicao={d.posicao} tamanho={primeiro ? 112 : 92} className={entra("esp-medalha")} style={{ position: "absolute", right: dupla ? -30 : -14, bottom: -14, ...comAtraso(620) }} />
                   </div>
-                  <div className={revelados !== undefined ? "podio-revela-texto" : undefined} style={{ width: "100%", marginTop: 30, marginBottom: 22, textAlign: "center" }}>
+                  <div className={entra("podio-revela-texto")} style={{ width: "100%", marginTop: 30, marginBottom: 22, textAlign: "center", ...comAtraso(520) }}>
                     {d.pessoas.map((p) => (
                       <Linha key={p.id} minimo={0.6} style={{ fontFamily: DISPLAY, fontSize: dupla ? 40 : primeiro ? 58 : 48, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: "#fff" }}>
                         {nomeCurto(p.nome, dupla ? 18 : 22)}
@@ -504,6 +539,7 @@ function PodioEsportivo({ titulo, rotulo, lugares, fotos, revelados, lateral }: 
               <div
                 className={visivel && comMovimento ? "esp-degrau" : undefined}
                 style={{
+                  ...comAtraso(),
                   position: "relative",
                   width: "100%",
                   height: h,
@@ -534,13 +570,16 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
   const visivel = (k: number) => !aoVivo || k < revelados!;
   const nomeTitulo = titulo ?? textoDoSlide(textos, "destaques.titulo");
   const extra = paginas > 1 ? `${pagina}/${paginas}` : undefined;
+  const e = useEntrada();
+  /** Ao vivo com revelação, quem manda é o clique; senão, a entrada do slide. */
+  const junto = (tipo: Entrada, ordem: number, style: CSSProperties) => (aoVivo ? { style } : e(tipo, ordem, style));
 
   if (itens.length === 1) {
     const d = itens[0];
     const mostra = visivel(0);
     return (
       <Quadro tom="azul" moldura={moldura} pontos={false} rodapeEsquerda={860}>
-        <div style={{ position: "absolute", left: 0, top: 0, width: 780, height: A, clipPath: "polygon(0 0, 100% 0, 84% 100%, 0 100%)", background: E.navy2 }}>
+        <div {...junto("esquerda", 0, { position: "absolute", left: 0, top: 0, width: 780, height: A, clipPath: "polygon(0 0, 100% 0, 84% 100%, 0 100%)", background: E.navy2 })}>
           {mostra ? (
             <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} fonte={260} style={{ width: "100%", height: "100%" }} />
           ) : (
@@ -548,20 +587,24 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
           )}
         </div>
         <div style={{ position: "absolute", left: 860, right: M, top: 0, bottom: 120, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-          <div style={{ fontSize: 26, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "rgba(255,255,255,.78)" }}>
+          <div {...e("aparece", 1, { fontSize: 26, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: "rgba(255,255,255,.78)" })}>
             {nomeTitulo} · {periodo}
           </div>
-          <Linha style={{ marginTop: 14, fontFamily: DISPLAY, fontSize: 72, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.lime }}>{d.titulo}</Linha>
+          <div {...e("direita", 2)}>
+            <Linha style={{ marginTop: 14, fontFamily: DISPLAY, fontSize: 72, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.lime }}>{d.titulo}</Linha>
+          </div>
           {mostra ? (
             <>
-              <div className={aoVivo ? "podio-revela-texto" : undefined} style={{ marginTop: 24, display: "flex", alignItems: "baseline", gap: 24 }}>
+              <div {...(aoVivo ? { className: "podio-revela-texto", style: { marginTop: 24, display: "flex", alignItems: "baseline", gap: 24 } } : e("impacto", 3, { marginTop: 24, display: "flex", alignItems: "baseline", gap: 24, transformOrigin: "left bottom" }))}>
                 <span style={{ fontFamily: DISPLAY, fontSize: 300, fontWeight: 900, lineHeight: 0.82, color: E.lime, fontVariantNumeric: "tabular-nums" }}>
                   <Numero texto={d.valor} duracao={1100} />
                 </span>
                 <span style={{ maxWidth: 360, fontSize: 40, fontWeight: 700, lineHeight: 1.15 }}>{d.unidade}</span>
               </div>
-              <Linha style={{ marginTop: 40, fontFamily: DISPLAY, fontSize: 104, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}>{nomeCurto(d.atleta.nome, 24)}</Linha>
-              <div style={{ marginTop: 16, fontSize: 34, fontWeight: 500, lineHeight: 1.35, color: "rgba(255,255,255,.82)" }}>
+              <div {...junto("direita", 5, {})}>
+                <Linha style={{ marginTop: 40, fontFamily: DISPLAY, fontSize: 104, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}>{nomeCurto(d.atleta.nome, 24)}</Linha>
+              </div>
+              <div {...junto("aparece", 6, { marginTop: 16, fontSize: 34, fontWeight: 500, lineHeight: 1.35, color: "rgba(255,255,255,.82)" })}>
                 {modalidadeLabel[d.atleta.modalidade]} · {d.detalhe}
               </div>
             </>
@@ -590,10 +633,12 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
           if (!mostra && revelar === "um") return <div key={d.id} aria-hidden="true" />;
           const anima = aoVivo ? "podio-revela" : undefined;
           const suspense = aoVivo && revelar === "suspense" ? "podio-revela-texto" : undefined;
+          // Um por clique: o cartão pula quando chega a vez. Senão, cartões entram em sequência.
+          const entrada: { className?: string; style?: CSSProperties } = revelar === "um" && aoVivo ? { className: anima } : grade ? junto("subir", 1 + k * 0.8, {}) : junto("cresce", 1 + k * 1.5, {});
           if (!grade) {
             // Cartão de atleta: a foto ocupa o cartão inteiro, o texto vem por cima, embaixo.
             return (
-              <div key={d.id} className={revelar === "um" ? anima : undefined} style={{ position: "relative", minWidth: 0, borderRadius: 24, overflow: "hidden", background: E.navy2, boxShadow: "0 24px 50px rgba(7,27,54,.18)" }}>
+              <div key={d.id} className={entrada.className} style={{ position: "relative", minWidth: 0, borderRadius: 24, overflow: "hidden", background: E.navy2, boxShadow: "0 24px 50px rgba(7,27,54,.18)", ...entrada.style }}>
                 {mostra ? (
                   <div className={revelar === "suspense" ? anima : undefined} style={{ position: "absolute", inset: 0 }}>
                     <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} fonte={180} style={{ width: "100%", height: "100%" }} />
@@ -625,7 +670,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
           }
           // Grade (4 a 6): foto encostada à esquerda, de cima a baixo do cartão.
           return (
-            <div key={d.id} className={revelar === "um" ? anima : undefined} style={{ minWidth: 0, display: "flex", borderRadius: 20, overflow: "hidden", background: "#fff", boxShadow: "0 1px 0 rgba(7,27,54,.06), 0 16px 36px rgba(7,27,54,.08)" }}>
+            <div key={d.id} className={entrada.className} style={{ ...entrada.style, minWidth: 0, display: "flex", borderRadius: 20, overflow: "hidden", background: "#fff", boxShadow: "0 1px 0 rgba(7,27,54,.06), 0 16px 36px rgba(7,27,54,.08)" }}>
               <div className={revelar === "suspense" && mostra ? anima : undefined} style={{ width: Math.round(alturaCartao * 0.78), flexShrink: 0 }}>
                 {mostra ? (
                   <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} fonte={72} style={{ width: "100%", height: "100%" }} />
@@ -681,6 +726,7 @@ const SITUACAO = {
 function Regras({ regras, periodos, moldura }: Extract<SlideDef, { tipo: "regras" }> & { moldura?: MolduraSlide }) {
   const altura = Math.min(108, Math.floor(640 / Math.max(regras.length, 1)));
   const fonte = regras.length > 6 ? 30 : 34;
+  const e = useEntrada();
   return (
     <Quadro tom="claro" moldura={moldura}>
       <Cabecalho tom="claro" rotulo="Como se pontua" titulo={<T k="regras.titulo" />} />
@@ -688,7 +734,7 @@ function Regras({ regras, periodos, moldura }: Extract<SlideDef, { tipo: "regras
         <div style={{ flex: 1, minWidth: 0 }}>
           {regras.length === 0 ? <div style={{ fontSize: 34, color: E.cinza }}>Nenhum critério cadastrado.</div> : null}
           {regras.map((r, i) => (
-            <div key={i} style={{ height: altura, display: "flex", alignItems: "center", gap: 36, borderTop: i ? `2px solid ${E.linha}` : "none" }}>
+            <div key={i} {...e("linha", 2 + i * 0.7, { height: altura, display: "flex", alignItems: "center", gap: 36, borderTop: i ? `2px solid ${E.linha}` : "none" })}>
               <span style={{ width: 200, flexShrink: 0, display: "flex", alignItems: "baseline", gap: 10, color: E.azul }}>
                 <span style={{ fontFamily: DISPLAY, fontSize: 80, fontWeight: 900, lineHeight: 1 }}>+{formatPontos(r.pontos)}</span>
                 <span style={{ fontSize: 24, fontWeight: 700 }}>{r.pontos === 1 ? "ponto" : "pontos"}</span>
@@ -701,7 +747,7 @@ function Regras({ regras, periodos, moldura }: Extract<SlideDef, { tipo: "regras
           ))}
         </div>
         {periodos.length > 0 ? (
-          <div style={{ width: 520, flexShrink: 0, padding: "34px 40px", borderRadius: 24, background: E.navy, color: "#fff", alignSelf: "flex-start" }}>
+          <div {...e("painel", 3, { width: 520, flexShrink: 0, padding: "34px 40px", borderRadius: 24, background: E.navy, color: "#fff", alignSelf: "flex-start" })}>
             <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: E.lime }}>Períodos de apuração</div>
             {periodos.map((p, i) => (
               <div key={p.nome} style={{ marginTop: i ? 22 : 26, paddingTop: i ? 22 : 0, borderTop: i ? "2px solid rgba(255,255,255,.12)" : "none" }}>
@@ -727,31 +773,32 @@ function Agenda({ colunas, ano, moldura }: Extract<SlideDef, { tipo: "agenda" }>
   const linha = Math.min(150, Math.floor(620 / max) - 12);
   const compacta = linha < 90;
   const varias = colunas.length > 1;
+  const e = useEntrada();
   return (
     <Quadro tom="claro" moldura={moldura}>
       <Cabecalho tom="claro" rotulo={`Agenda ${ano}`} titulo={<T k="agenda.titulo" />} />
       <div style={{ position: "absolute", left: M, right: M, top: 290, display: "flex", gap: 56 }}>
-        {colunas.map((c) => (
+        {colunas.map((c, ci) => (
           <div key={c.titulo} style={{ flex: 1, minWidth: 0 }}>
             {varias ? <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: E.azul, marginBottom: 14 }}>{c.titulo}</div> : null}
             <div style={{ display: "flex", flexDirection: "column", gap: compacta ? 10 : 14 }}>
-              {c.eventos.map((e) => {
-                const data = new Date(`${e.data}T12:00:00`);
+              {c.eventos.map((ev, i) => {
+                const data = new Date(`${ev.data}T12:00:00`);
                 return (
-                  <div key={e.id} style={{ height: linha, display: "flex", alignItems: "center", gap: 24, padding: "0 28px 0 0", borderRadius: 14, background: "#fff", boxShadow: "0 10px 26px rgba(7,27,54,.07)", overflow: "hidden", opacity: e.feito ? 0.6 : 1 }}>
-                    <span style={{ alignSelf: "stretch", width: 8, background: e.feito ? E.linha : E.laranja, flexShrink: 0 }} />
+                  <div key={ev.id} {...e("esquerda", 2 + ci + i * 0.6, { height: linha, display: "flex", alignItems: "center", gap: 24, padding: "0 28px 0 0", borderRadius: 14, background: "#fff", boxShadow: "0 10px 26px rgba(7,27,54,.07)", overflow: "hidden", opacity: ev.feito ? 0.6 : 1 })}>
+                    <span style={{ alignSelf: "stretch", width: 8, background: ev.feito ? E.linha : E.laranja, flexShrink: 0 }} />
                     <span style={{ width: compacta ? 96 : 132, flexShrink: 0, textAlign: "center", color: E.navy }}>
-                      <span style={{ display: "block", fontFamily: DISPLAY, fontSize: compacta ? 52 : 72, fontWeight: 800, lineHeight: 0.9 }}>{e.data.slice(8, 10)}</span>
+                      <span style={{ display: "block", fontFamily: DISPLAY, fontSize: compacta ? 52 : 72, fontWeight: 800, lineHeight: 0.9 }}>{ev.data.slice(8, 10)}</span>
                       <span style={{ display: "block", marginTop: 4, fontSize: 22, fontWeight: 700, textTransform: "uppercase", whiteSpace: "nowrap", color: E.cinza }}>
                         {MESES[data.getMonth()]}
                         {compacta ? "" : ` · ${SEMANA[data.getDay()]}`}
                       </span>
                     </span>
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <Linha as="span" minimo={0.7} style={{ fontSize: compacta ? 26 : 32, fontWeight: 700, color: E.navy }}>{e.titulo}</Linha>
-                      {e.local ? <Linha as="span" minimo={0.8} style={{ fontSize: 24, fontWeight: 500, color: E.cinza }}>{e.local}</Linha> : null}
+                      <Linha as="span" minimo={0.7} style={{ fontSize: compacta ? 26 : 32, fontWeight: 700, color: E.navy }}>{ev.titulo}</Linha>
+                      {ev.local ? <Linha as="span" minimo={0.8} style={{ fontSize: 24, fontWeight: 500, color: E.cinza }}>{ev.local}</Linha> : null}
                     </span>
-                    {e.feito ? <span style={{ flexShrink: 0, fontSize: 24, fontWeight: 700, color: "#2f8f4e" }}>✓ Feito</span> : null}
+                    {ev.feito ? <span style={{ flexShrink: 0, fontSize: 24, fontWeight: 700, color: "#2f8f4e" }}>✓ Feito</span> : null}
                   </div>
                 );
               })}
@@ -764,37 +811,56 @@ function Agenda({ colunas, ano, moldura }: Extract<SlideDef, { tipo: "agenda" }>
 }
 
 function Classificacao({ modalidade, colunas, pagina, paginas, temNovos, periodo, moldura }: Extract<SlideDef, { tipo: "classificacao" }> & { moldura?: MolduraSlide }) {
+  const e = useEntrada();
   const nome = modalidade === "corrida" ? "Corrida" : "Bike";
   const linhasMax = Math.max(...colunas.map((c) => c.length));
-  const altura = Math.min(64, Math.floor(700 / (linhasMax + 1)));
-  const fonte = Math.max(24, Math.min(30, Math.round(altura * 0.46)));
-  const grade = "72px minmax(0,1fr) 96px 104px 96px";
+  const topo = 268;
+  const altura = Math.min(56, Math.floor((A - topo - 150) / (linhasMax + 1)));
+  // Tabela inteira na fonte condensada: cabe o nome (sempre do mesmo tamanho) e os números alinham.
+  const fonte = Math.min(34, Math.round(altura * 0.72));
+  const margem = 72;
+  const vao = 48;
+  const grade = "58px minmax(0,1fr) 78px 82px 86px";
   const numero = (n: number, texto: string) => (n > 0 ? texto : <span style={{ color: "#b3c0d1" }}>–</span>);
+  // Nome sempre no mesmo tamanho: nome e sobrenome; se ainda não couber, reticências.
+  const nomeDaLinha = (n: string) => nomeCurto(n, 16);
   return (
     <Quadro tom="claro" moldura={moldura}>
       <Cabecalho tom="claro" rotulo={periodo} titulo={`Classificação · ${nome}`} extra={paginas > 1 ? `${pagina}/${paginas}` : undefined} tamanho={88} />
-      <div style={{ position: "absolute", left: M, right: M, top: 260, display: "flex", gap: 48, alignItems: "flex-start" }}>
+      <div style={{ position: "absolute", left: margem, right: margem, top: topo, display: "flex", gap: vao, alignItems: "flex-start" }}>
         {colunas.map((coluna, ci) => (
           <div key={ci} style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: "grid", gridTemplateColumns: grade, height: altura, alignItems: "center", fontSize: 20, fontWeight: 700, letterSpacing: "0.08em", color: E.cinza, borderBottom: `3px solid ${E.navy}` }}>
+            <div {...e("aparece", 1, { display: "grid", gridTemplateColumns: grade, columnGap: 12, height: altura, alignItems: "center", fontFamily: DISPLAY, fontSize: 24, fontWeight: 700, letterSpacing: "0.06em", color: E.cinza, borderBottom: `3px solid ${E.navy}` })}>
               <span>POS</span>
               <span>ATLETA</span>
               <span style={{ textAlign: "right" }}>PONTOS</span>
               <span style={{ textAlign: "right" }}>TREINOS</span>
               <span style={{ textAlign: "right" }}>KM</span>
             </div>
-            {coluna.map((l: LinhaResultado) => {
+            {coluna.map((l: LinhaResultado, i) => {
               const medalha = MEDALHA[l.posicao];
               return (
-                <div key={l.id} style={{ display: "grid", gridTemplateColumns: grade, height: altura, alignItems: "center", fontSize: fonte, fontVariantNumeric: "tabular-nums", color: E.navy, borderBottom: `1px solid ${E.linha}` }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: DISPLAY, fontSize: fonte + 6, fontWeight: 800 }}>
-                    {medalha ? <span style={{ width: 12, height: 12, borderRadius: "50%", background: medalha.cor }} /> : null}
-                    {l.posicao}º
-                  </span>
-                  <Linha as="span" minimo={0.72} style={{ fontSize: fonte, fontWeight: medalha ? 700 : 500 }}>
+                <div
+                  key={l.id}
+                  {...e("linha", 1.5 + (ci * coluna.length + i) * 0.12, {
+                    display: "grid",
+                    gridTemplateColumns: grade,
+                    columnGap: 12,
+                    height: altura,
+                    alignItems: "center",
+                    fontFamily: DISPLAY,
+                    fontSize: fonte,
+                    fontVariantNumeric: "tabular-nums",
+                    color: E.navy,
+                    borderBottom: `1px solid ${E.linha}`,
+                    background: medalha ? `linear-gradient(90deg, ${medalha.cor}22, transparent 70%)` : undefined,
+                  })}
+                >
+                  <span style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 800, color: medalha ? medalha.escura : E.navy }}>{l.posicao}º</span>
+                  <span style={{ minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: medalha ? 700 : 600 }}>
                     {l.novo ? <span style={{ color: E.laranja }}>★ </span> : null}
-                    {nomeCurto(l.nome)}
-                  </Linha>
+                    {nomeDaLinha(l.nome)}
+                  </span>
                   <span style={{ textAlign: "right", fontWeight: 800 }}>{numero(l.pontos, formatPontos(l.pontos))}</span>
                   <span style={{ textAlign: "right", fontWeight: 500 }}>{numero(l.treinos, String(l.treinos))}</span>
                   <span style={{ textAlign: "right", fontWeight: 500 }}>{numero(Math.round(l.km), kmInteiro(l.km))}</span>
@@ -805,7 +871,7 @@ function Classificacao({ modalidade, colunas, pagina, paginas, temNovos, periodo
         ))}
       </div>
       {temNovos ? (
-        <div style={{ position: "absolute", left: M, bottom: 104, fontSize: 24, fontWeight: 600, color: E.cinza }}>
+        <div style={{ position: "absolute", left: margem, bottom: 104, fontSize: 24, fontWeight: 600, color: E.cinza }}>
           <span style={{ color: E.laranja }}>★</span> Novo atleta da {nome.toLowerCase()}
         </div>
       ) : null}
@@ -819,12 +885,13 @@ function Pessoas({ titulo, rotulo, atletas, fotos, extra, moldura, selo }: { tit
   const colunas = Math.max(1, Math.ceil(atletas.length / linhas));
   const larguraCartao = Math.min(340, Math.floor((L - 2 * M - (colunas - 1) * 36) / colunas));
   const alturaFoto = Math.min(Math.round(larguraCartao * 1.3), Math.floor((A - 290 - 150 - (linhas - 1) * 36) / linhas) - 100);
+  const e = useEntrada();
   return (
     <Quadro tom="claro" moldura={moldura}>
       <Cabecalho tom="claro" rotulo={rotulo} titulo={titulo} extra={extra} />
       <div style={{ position: "absolute", left: M, right: M, top: 290, bottom: 150, display: "flex", flexWrap: "wrap", justifyContent: "center", alignContent: "center", gap: 36 }}>
-        {atletas.map((a) => (
-          <div key={a.id} style={{ width: larguraCartao }}>
+        {atletas.map((a, i) => (
+          <div key={a.id} {...e("cresce", 1.5 + i * 0.5, { width: larguraCartao })}>
             <div style={{ position: "relative" }}>
               <Foto nome={a.nome} foto={fotos[a.id]} raio={18} fonte={larguraCartao * 0.3} style={{ width: larguraCartao, height: alturaFoto }} />
               {selo?.(a.id) ? <span style={{ position: "absolute", left: 14, top: 14, padding: "8px 18px", borderRadius: 999, background: E.lime, color: E.navy, fontFamily: DISPLAY, fontSize: 32, fontWeight: 800, lineHeight: 1 }}>{selo(a.id)}</span> : null}
@@ -845,6 +912,7 @@ function Conteudo({ titulo, texto, imagem, estilo, moldura }: { titulo: string; 
   const fonte = linhas.length > 7 ? 32 : linhas.length > 5 || imagem ? 36 : 42;
   const espaco = linhas.length > 6 ? 18 : 30;
   const paragrafo = estilo.lista === "paragrafo";
+  const e = useEntrada();
   return (
     <Quadro tom="claro" moldura={moldura}>
       <Cabecalho tom="claro" titulo={titulo} />
@@ -852,7 +920,7 @@ function Conteudo({ titulo, texto, imagem, estilo, moldura }: { titulo: string; 
         {linhas.length ? (
           <ol style={{ margin: 0, padding: 0, listStyle: "none", flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: espaco }}>
             {linhas.map((l, i) => (
-              <li key={i} style={{ display: "flex", alignItems: "baseline", gap: 32, paddingBottom: paragrafo ? 0 : espaco, borderBottom: paragrafo || i === linhas.length - 1 ? "none" : `2px solid ${E.linha}` }}>
+              <li key={i} {...e(paragrafo ? "subir" : "linha", 2 + i * 0.8, { display: "flex", alignItems: "baseline", gap: 32, paddingBottom: paragrafo ? 0 : espaco, borderBottom: paragrafo || i === linhas.length - 1 ? "none" : `2px solid ${E.linha}` })}>
                 {paragrafo ? null : estilo.lista === "numerada" ? (
                   <span style={{ width: 84, flexShrink: 0, fontFamily: DISPLAY, fontSize: fonte * 1.6, fontWeight: 900, lineHeight: 0.8, color: E.lime }}>{String(i + 1).padStart(2, "0")}</span>
                 ) : (
@@ -866,7 +934,7 @@ function Conteudo({ titulo, texto, imagem, estilo, moldura }: { titulo: string; 
           </ol>
         ) : null}
         {imagem ? (
-          <div style={{ width: linhas.length ? 720 : "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div {...e("painel", 2, { width: linhas.length ? 720 : "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" })}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={imagem} alt="" style={{ maxWidth: "100%", maxHeight: "100%", borderRadius: 20, boxShadow: "0 24px 60px rgba(7,27,54,.18)" }} />
           </div>
@@ -878,15 +946,20 @@ function Conteudo({ titulo, texto, imagem, estilo, moldura }: { titulo: string; 
 
 /** QR grande à direita, texto à esquerda: presença e aplicativo. */
 function ComQr({ rotulo, linha1, linha2, qr, vazio, abaixo, lateral, moldura }: { rotulo: string; linha1: ReactNode; linha2: ReactNode; qr: string | null; vazio: string; abaixo?: ReactNode; lateral?: ReactNode; moldura?: MolduraSlide }) {
+  const e = useEntrada();
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="grandes">
       <div style={{ position: "absolute", left: M, top: 0, bottom: 0, width: 920, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        <div style={{ fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime }}>{rotulo}</div>
-        <Linha as="h2" style={{ margin: "16px 0 0", fontFamily: DISPLAY, fontSize: 150, fontWeight: 900, lineHeight: 0.9, textTransform: "uppercase", color: "#fff" }}>{linha1}</Linha>
-        <Linha style={{ fontFamily: DISPLAY, fontSize: 150, fontWeight: 900, lineHeight: 0.9, textTransform: "uppercase", color: E.lime }}>{linha2}</Linha>
-        {abaixo ? <div style={{ marginTop: 40 }}>{abaixo}</div> : null}
+        <div {...e("aparece", 0, { fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{rotulo}</div>
+        <div {...e("esquerda", 1)}>
+          <Linha as="h2" style={{ margin: "16px 0 0", fontFamily: DISPLAY, fontSize: 150, fontWeight: 900, lineHeight: 0.9, textTransform: "uppercase", color: "#fff" }}>{linha1}</Linha>
+        </div>
+        <div {...e("esquerda", 2)}>
+          <Linha style={{ fontFamily: DISPLAY, fontSize: 150, fontWeight: 900, lineHeight: 0.9, textTransform: "uppercase", color: E.lime }}>{linha2}</Linha>
+        </div>
+        {abaixo ? <div {...e("subir", 4, { marginTop: 40 })}>{abaixo}</div> : null}
       </div>
-      <div style={{ position: "absolute", right: 200, top: 190, width: 600, height: 600, borderRadius: 32, background: "#fff", boxShadow: "0 30px 80px rgba(0,0,0,.4)", display: "flex", alignItems: "center", justifyContent: "center", outline: `10px solid ${E.lime}`, outlineOffset: 14 }}>
+      <div {...e("impacto", 3, { position: "absolute", right: 200, top: 190, width: 600, height: 600, borderRadius: 32, background: "#fff", boxShadow: "0 30px 80px rgba(0,0,0,.4)", display: "flex", alignItems: "center", justifyContent: "center", outline: `10px solid ${E.lime}`, outlineOffset: 14 })}>
         {qr ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={qr} alt="" style={{ width: 540, height: 540 }} />
@@ -900,18 +973,209 @@ function ComQr({ rotulo, linha1, linha2, qr, vazio, abaixo, lateral, moldura }: 
 }
 
 function Obrigado({ moldura }: { moldura?: MolduraSlide }) {
+  const e = useEntrada();
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="grandes">
       <div style={{ position: "absolute", left: M, right: M, top: 150 }}>
-        <Linha as="h2" style={{ margin: 0, fontFamily: DISPLAY, fontSize: 330, fontWeight: 900, lineHeight: 0.85, textTransform: "uppercase", color: "#fff" }}>
-          <T k="obrigado.linha1" />
-        </Linha>
-        <Linha style={{ marginTop: 10, fontFamily: DISPLAY, fontSize: 150, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.lime }}>
-          <T k="obrigado.linha2" />
-        </Linha>
+        <div {...e("impacto", 0, { transformOrigin: "left center" })}>
+          <Linha as="h2" style={{ margin: 0, fontFamily: DISPLAY, fontSize: 330, fontWeight: 900, lineHeight: 0.85, textTransform: "uppercase", color: "#fff" }}>
+            <T k="obrigado.linha1" />
+          </Linha>
+        </div>
+        <div {...e("esquerda", 4)}>
+          <Linha style={{ marginTop: 10, fontFamily: DISPLAY, fontSize: 150, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.lime }}>
+            <T k="obrigado.linha2" />
+          </Linha>
+        </div>
       </div>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/reuniao/logo-energisa.webp" alt="" style={{ position: "absolute", right: 64, top: 70, width: 200 }} />
+      <img src="/reuniao/logo-energisa.webp" alt="" {...e("aparece", 6, { position: "absolute", right: 64, top: 70, width: 200 })} />
+    </Quadro>
+  );
+}
+
+/** Quem vai falar: foto grande à esquerda, a frase e o nome à direita. */
+function Fala({ nome, cargo, frase, foto, moldura }: { nome: string; cargo: string; frase: string; foto?: string; moldura?: MolduraSlide }) {
+  const e = useEntrada();
+  const { animar } = useContext(ContextoSlide);
+  const texto = frase.trim();
+  const tamanho = texto.length > 220 ? 40 : texto.length > 140 ? 46 : texto.length > 70 ? 54 : 64;
+  return (
+    <Quadro tom="escuro" moldura={moldura} pontos={false} rodapeEsquerda={900}>
+      <div {...e("esquerda", 0, { position: "absolute", left: 0, top: 0, width: 820, height: A, clipPath: "polygon(0 0, 100% 0, 84% 100%, 0 100%)", background: E.navy2 })}>
+        <Foto nome={nome || "?"} foto={foto} fonte={260} style={{ width: "100%", height: "100%" }} />
+      </div>
+      <svg width={L} height={A} viewBox={`0 0 ${L} ${A}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }} aria-hidden="true">
+        <line x1={820 + 14} y1={-10} x2={820 * 0.84 + 14} y2={A + 10} stroke={E.lime} strokeWidth={12} className={animar ? "esp-traco" : undefined} />
+      </svg>
+      <div style={{ position: "absolute", left: 900, right: M, top: 0, bottom: 120, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+        {texto ? (
+          <>
+            <div {...e("impacto", 1, { height: 150, fontFamily: DISPLAY, fontSize: 300, fontWeight: 900, lineHeight: 0.9, color: E.lime, transformOrigin: "left top" })} aria-hidden="true">
+              “
+            </div>
+            <p {...e("subir", 2, { margin: 0, fontSize: tamanho, fontWeight: 600, lineHeight: 1.28, color: "#fff", textWrap: "pretty" } as CSSProperties)}>{texto}</p>
+            <div {...e("direita", 4, { marginTop: 48 })}>
+              <div style={{ width: 120, height: 8, borderRadius: 4, background: E.lime }} />
+              <Linha style={{ marginTop: 26, fontFamily: DISPLAY, fontSize: 84, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}>{nome}</Linha>
+              {cargo ? <div style={{ marginTop: 8, fontSize: 34, fontWeight: 600, color: E.lime }}>{cargo}</div> : null}
+            </div>
+          </>
+        ) : (
+          <>
+            {cargo ? <div {...e("aparece", 1, { fontSize: 34, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: E.lime })}>{cargo}</div> : null}
+            <div {...e("direita", 2, { marginTop: 18, fontFamily: DISPLAY, fontSize: nome.length > 22 ? 130 : 170, fontWeight: 900, lineHeight: 0.9, textTransform: "uppercase", textWrap: "balance" } as CSSProperties)}>{nome}</div>
+          </>
+        )}
+      </div>
+    </Quadro>
+  );
+}
+
+/** Contagem regressiva antes de começar (o relógio vem pronto do Clássico, que controla o tempo). */
+export function ContagemEsportiva({ relogio, acabou, evento, qr, moldura }: { relogio: string; acabou: boolean; evento: { titulo: string; horario: string } | null; qr: string | null; moldura?: MolduraSlide }) {
+  const e = useEntrada();
+  return (
+    <Quadro tom="escuro" moldura={moldura} faixas="grandes">
+      <div style={{ position: "absolute", left: M, top: 0, bottom: 120, width: qr ? 1080 : L - 2 * M, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+        <div {...e("esquerda", 0, { fontFamily: DISPLAY, fontSize: 96, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.lime })}>{acabou ? "Vamos começar!" : <T k="contagem.linha1" />}</div>
+        <div {...e("impacto", 1, { fontFamily: DISPLAY, fontSize: 380, fontWeight: 900, lineHeight: 0.9, color: "#fff", fontVariantNumeric: "tabular-nums", transformOrigin: "left center" })}>{relogio}</div>
+        {evento ? <div {...e("aparece", 3, { marginTop: 18, fontSize: 36, fontWeight: 600, color: "rgba(255,255,255,.8)" })}>{`${evento.titulo} · ${evento.horario}`}</div> : null}
+      </div>
+      {qr ? (
+        <div {...e("painel", 2, { position: "absolute", right: 150, top: 230, width: 480, padding: 34, borderRadius: 32, background: "#fff", color: E.navy, textAlign: "center", boxShadow: "0 30px 80px rgba(0,0,0,.4)" })}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={qr} alt="" style={{ width: 360, height: 360, display: "block", margin: "0 auto" }} />
+          <div style={{ marginTop: 18, fontFamily: DISPLAY, fontSize: 48, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}>Já chegou?</div>
+          <div style={{ marginTop: 6, fontSize: 28, fontWeight: 600, color: E.azul }}>Registre sua presença</div>
+        </div>
+      ) : null}
+    </Quadro>
+  );
+}
+
+/** Sorteio entre os presentes (estado e giro vêm do Clássico). */
+export function SorteioEsportivo({
+  presentes,
+  girando,
+  revelado,
+  anteriores,
+  fotos,
+  moldura,
+}: {
+  presentes: number;
+  girando: string | null;
+  revelado?: { id: string; nome: string; modalidade: string };
+  anteriores: { id: string; nome: string }[];
+  fotos: Record<string, string>;
+  moldura?: MolduraSlide;
+}) {
+  return (
+    <Quadro tom="escuro" moldura={moldura}>
+      <Cabecalho tom="escuro" rotulo={presentes === 0 ? "Registre sua presença para participar" : `Entre os ${presentes} ${presentes === 1 ? "presente" : "presentes"}`} titulo={<T k="sorteio.titulo" />} />
+      <div style={{ position: "absolute", left: M, right: M, top: 290, bottom: anteriores.length ? 260 : 150, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+        {girando ? (
+          <div key={girando} className="numero-sobe" style={{ fontFamily: DISPLAY, fontSize: 170, fontWeight: 900, lineHeight: 1, textTransform: "uppercase", color: "rgba(255,255,255,.9)" }}>
+            {nomeCurto(girando, 22)}
+          </div>
+        ) : revelado ? (
+          <div style={{ display: "flex", alignItems: "center", gap: 72, textAlign: "left" }}>
+            <div className="podio-revela" style={{ position: "relative" }}>
+              <div aria-hidden="true" className="esp-brilho" style={{ position: "absolute", inset: -160, borderRadius: "50%", background: "radial-gradient(circle, rgba(156,195,31,.35), rgba(156,195,31,0) 65%)" }} />
+              <Foto nome={revelado.nome} foto={fotos[revelado.id]} raio="50%" fonte={120} style={{ width: 380, height: 380, boxShadow: `0 0 0 12px ${E.lime}, 0 30px 70px rgba(0,0,0,.5)` }} />
+            </div>
+            <div className="podio-revela-texto">
+              <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: E.lime }}>Parabéns!</div>
+              <div style={{ marginTop: 10, maxWidth: 900, fontFamily: DISPLAY, fontSize: 140, fontWeight: 900, lineHeight: 0.92, textTransform: "uppercase" }}>{nomeCurto(revelado.nome, 24)}</div>
+              {revelado.modalidade ? <div style={{ marginTop: 14, fontSize: 34, fontWeight: 600, color: "rgba(255,255,255,.8)" }}>{revelado.modalidade}</div> : null}
+            </div>
+          </div>
+        ) : (
+          <div>
+            <div style={{ fontFamily: DISPLAY, fontSize: 200, fontWeight: 900, lineHeight: 0.9, color: E.lime }}>QUEM SERÁ?</div>
+            <div style={{ marginTop: 24, fontSize: 34, fontWeight: 500, color: "rgba(255,255,255,.8)" }}>{presentes === 0 ? "Escaneie o QR code da reunião e confirme sua presença." : "Só concorre quem registrou presença nesta reunião."}</div>
+          </div>
+        )}
+      </div>
+      {anteriores.length ? (
+        <div style={{ position: "absolute", left: M, right: M, bottom: 130, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 14 }}>
+          {anteriores.map((p, i) => (
+            <span key={p.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 24px", borderRadius: 999, background: "rgba(255,255,255,.1)", fontSize: 28, fontWeight: 600 }}>
+              <span style={{ fontFamily: DISPLAY, fontWeight: 800, color: E.lime }}>{i + 1}º</span>
+              {nomeCurto(p.nome, 20)}
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </Quadro>
+  );
+}
+
+/** Enquete ao vivo: a opção que lidera em lime, as outras em azul. */
+export function EnqueteEsportiva({
+  pergunta,
+  opcoes,
+  votos,
+  pct,
+  total,
+  maior,
+  situacao,
+  qr,
+  moldura,
+}: {
+  pergunta: string;
+  opcoes: string[];
+  votos: number[];
+  pct: number[];
+  total: number;
+  maior: number;
+  situacao: "nova" | "aberta" | "encerrada";
+  qr: string | null;
+  moldura?: MolduraSlide;
+}) {
+  const e = useEntrada();
+  const altura = opcoes.length > 4 ? 92 : 112;
+  return (
+    <Quadro tom="claro" moldura={moldura}>
+      <div {...e("esquerda", 0, { position: "absolute", left: M, top: 76, right: 700 })}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 26, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: situacao === "aberta" ? "#2f8f4e" : E.azul }}>
+          {situacao === "aberta" ? <span className="pulso-ao-vivo" style={{ width: 16, height: 16, borderRadius: "50%", background: "#2f8f4e" }} /> : <span style={{ width: 44, height: 6, borderRadius: 3, background: E.lime }} />}
+          {situacao === "aberta" ? "Votação aberta" : situacao === "encerrada" ? "Resultado da enquete" : "Enquete"}
+        </div>
+        <div style={{ marginTop: 16, fontFamily: DISPLAY, fontSize: pergunta.length > 70 ? 64 : 80, fontWeight: 800, lineHeight: 0.98, textTransform: "uppercase", color: E.navy, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{pergunta}</div>
+      </div>
+      <div style={{ position: "absolute", left: M, right: 700, top: pergunta.length > 40 ? 420 : 340, bottom: 140, display: "flex", flexDirection: "column", justifyContent: "center", gap: 18 }}>
+        {opcoes.map((o, i) => {
+          const lider = total > 0 && votos[i] === maior;
+          return (
+            <div key={o} {...e("linha", 2 + i * 0.8, { position: "relative", height: altura, borderRadius: 16, background: "#fff", overflow: "hidden", boxShadow: "0 8px 22px rgba(7,27,54,.06)" })}>
+              <div style={{ position: "absolute", inset: 0, width: `${total ? (votos[i] / total) * 100 : 0}%`, background: lider ? E.lime : "#cfe0f3", transition: "width .6s cubic-bezier(.2,.7,.2,1)" }} />
+              <div style={{ position: "relative", height: "100%", display: "flex", alignItems: "center", gap: 24, padding: "0 30px" }}>
+                <Linha minimo={0.7} style={{ flex: "1 1 0", minWidth: 0, width: "auto", fontSize: opcoes.length > 4 ? 34 : 40, fontWeight: 700, color: E.navy }}>{o}</Linha>
+                <span style={{ fontFamily: DISPLAY, fontSize: opcoes.length > 4 ? 56 : 68, fontWeight: 800, color: E.navy, fontVariantNumeric: "tabular-nums" }}>{pct[i]}%</span>
+                <span style={{ width: 120, textAlign: "right", fontSize: 24, fontWeight: 600, color: E.cinza, fontVariantNumeric: "tabular-nums" }}>{votos[i]} {votos[i] === 1 ? "voto" : "votos"}</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div {...e("painel", 2, { position: "absolute", right: 96, top: 120, width: 520, bottom: 150, borderRadius: 28, background: E.navy, color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 34, textAlign: "center" })}>
+        {situacao === "aberta" && qr ? (
+          <>
+            <div style={{ padding: 20, borderRadius: 20, background: "#fff" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={qr} alt="" style={{ width: 340, height: 340, display: "block" }} />
+            </div>
+            <div style={{ marginTop: 18, fontFamily: DISPLAY, fontSize: 48, fontWeight: 800, textTransform: "uppercase", color: E.lime }}>Vote pelo app</div>
+          </>
+        ) : (
+          <div style={{ fontSize: 32, fontWeight: 600, lineHeight: 1.3, color: "rgba(255,255,255,.8)" }}>{situacao === "nova" ? "O QR code aparece quando a votação abrir." : "Votação encerrada."}</div>
+        )}
+        <div style={{ marginTop: 22, display: "flex", alignItems: "baseline", gap: 12 }}>
+          <span key={total} className="numero-sobe" style={{ fontFamily: DISPLAY, fontSize: 110, fontWeight: 900, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{total}</span>
+          <span style={{ fontSize: 32, fontWeight: 700 }}>{total === 1 ? "voto" : "votos"}</span>
+        </div>
+      </div>
     </Quadro>
   );
 }
@@ -1077,6 +1341,8 @@ export function slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemP
       );
     case "obrigado":
       return <Obrigado moldura={moldura} />;
+    case "fala":
+      return <Fala nome={slide.nome} cargo={slide.cargo} frase={slide.frase} foto={slide.imagemId ? imagens[slide.imagemId] : undefined} moldura={moldura} />;
     default:
       return null;
   }

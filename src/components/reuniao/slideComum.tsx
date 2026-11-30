@@ -6,8 +6,18 @@ import { textoDoSlide, type ChaveTexto } from "@/lib/reuniaoResultados";
 
 /** Peças comuns aos dois estilos de slide (Clássico e Esportivo). */
 
-/** Fonte da apresentação e se os elementos entram animados (só ao vivo). */
-export const ContextoSlide = createContext<{ familia?: string; animar: boolean; textos?: Record<string, string> }>({ animar: false });
+/** Onde o slide está na apresentação: vai no rodapé do estilo Esportivo. */
+export interface MolduraSlide {
+  atual: number;
+  total: number;
+  /** "Reunião de resultados · 3º trimestre 2026". */
+  rodape: string;
+  /** Número da seção, nas aberturas de seção (1, 2, 3…). */
+  secao?: number;
+}
+
+/** Fonte e estilo da apresentação, e se os elementos entram animados (só ao vivo). */
+export const ContextoSlide = createContext<{ familia?: string; animar: boolean; textos?: Record<string, string>; esportivo?: boolean; moldura?: MolduraSlide }>({ animar: false });
 
 /** Texto fixo do slide, trocável pelo comitê no roteiro. */
 export function T({ k }: { k: ChaveTexto }) {
