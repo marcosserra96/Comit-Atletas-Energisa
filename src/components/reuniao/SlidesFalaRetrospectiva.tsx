@@ -7,7 +7,7 @@ import { montarCenas, SEGUNDOS_ABERTURA, type Cena, type ItemRetro, type OpcoesR
 
 /*
  * Dois slides de pessoas e momentos, no tamanho nativo (1920 × 1080):
- * - Fala: foto, nome, cargo e uma frase, para quem vai falar.
+ * - Com a palavra: foto, nome, cargo e uma linha de apoio, para chamar quem vai falar.
  * - Retrospectiva: fotos de uma pasta do computador, uma a uma, com efeitos.
  */
 
@@ -30,8 +30,8 @@ function Logo({ claro }: { claro?: boolean }) {
 /* ---------- Fala ---------- */
 
 export function SlideFala({ nome, cargo, frase, foto, familia }: { nome: string; cargo: string; frase: string; foto?: string; familia?: string }) {
-  const comFrase = frase.trim().length > 0;
-  const tamanhoFrase = frase.length > 220 ? 44 : frase.length > 140 ? 52 : frase.length > 70 ? 62 : 74;
+  // Linha de apoio curta ("Participou do programa de 2021 a 2024"); a pessoa fala ao vivo.
+  const apoio = frase.trim();
   return (
     <div
       style={{
@@ -78,28 +78,12 @@ export function SlideFala({ nome, cargo, frase, foto, familia }: { nome: string;
         )}
       </div>
 
-      <div style={{ position: "absolute", left: 1060, right: 110, top: 0, bottom: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: comFrase ? 40 : 18 }}>
-        {comFrase ? (
-          <>
-            <div style={{ position: "relative" }}>
-              <span aria-hidden="true" style={{ position: "absolute", left: -24, top: -130, fontSize: 260, lineHeight: 1, fontWeight: 900, color: COR.laranja, fontFamily: "Georgia, serif" }}>
-                “
-              </span>
-              <p style={{ margin: 0, fontSize: tamanhoFrase, lineHeight: 1.22, fontWeight: 700, color: COR.navy, textWrap: "balance" } as CSSProperties}>{frase.trim()}</p>
-            </div>
-            <div style={{ width: 120, height: 8, borderRadius: 4, background: `linear-gradient(90deg, ${COR.laranja}, ${COR.lima})` }} />
-            <div>
-              <div style={{ fontSize: 64, fontWeight: 900, lineHeight: 1.02, color: COR.navy, textTransform: "uppercase", letterSpacing: "0.01em" }}>{nome}</div>
-              {cargo ? <div style={{ marginTop: 10, fontSize: 36, fontWeight: 800, color: COR.laranja }}>{cargo}</div> : null}
-            </div>
-          </>
-        ) : (
-          <>
-            {cargo ? <div style={{ fontSize: 46, fontWeight: 800, color: COR.laranja }}>{cargo}</div> : null}
-            <div style={{ fontSize: nome.length > 22 ? 104 : 130, fontWeight: 900, lineHeight: 0.95, color: COR.navy, textTransform: "uppercase", textWrap: "balance" } as CSSProperties}>{nome}</div>
-            <div style={{ width: 160, height: 10, borderRadius: 5, marginTop: 14, background: `linear-gradient(90deg, ${COR.laranja}, ${COR.lima})` }} />
-          </>
-        )}
+      <div style={{ position: "absolute", left: 1060, right: 110, top: 0, bottom: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+        <div style={{ fontSize: 46, fontWeight: 800, color: COR.laranja }}>Com a palavra</div>
+        <div style={{ marginTop: 10, fontSize: nome.length > 22 ? 104 : 130, fontWeight: 900, lineHeight: 0.95, color: COR.navy, textTransform: "uppercase", textWrap: "balance" } as CSSProperties}>{nome}</div>
+        {cargo ? <div style={{ marginTop: 18, fontSize: 44, fontWeight: 800, color: COR.navy }}>{cargo}</div> : null}
+        <div style={{ width: 160, height: 10, borderRadius: 5, marginTop: 28, background: `linear-gradient(90deg, ${COR.laranja}, ${COR.lima})` }} />
+        {apoio ? <div style={{ marginTop: 24, fontSize: 36, fontWeight: 600, lineHeight: 1.3, color: COR.cinza }}>{apoio}</div> : null}
       </div>
       <Logo />
     </div>

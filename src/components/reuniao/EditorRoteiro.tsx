@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { Award, BarChart3, Bold, ImagePlus, Images, LayoutTemplate, MessageSquareQuote, Sparkles, TrendingUp, Trophy, Type } from "lucide-react";
+import { Award, BarChart3, Bold, ImagePlus, Images, LayoutTemplate, Mic, Sparkles, TrendingUp, Trophy, Type } from "lucide-react";
 import { arrayMove } from "@dnd-kit/sortable";
 import { GRADE_EDITOR } from "@/components/reuniao/estiloEditor";
 import { FormatacaoLivre } from "@/components/reuniao/FormatacaoLivre";
@@ -248,21 +248,15 @@ function EditorLivre({
     return (
       <div className={GRADE_EDITOR}>
         <TextField label="Nome" value={livre.titulo} maxLength={60} placeholder="Ex.: Maria Souza" onChange={(e) => onChange({ ...livre, titulo: e.target.value })} />
-        <TextField label="Cargo ou papel" value={livre.sobretitulo} maxLength={60} placeholder="Ex.: Diretora de Gente e Gestão" onChange={(e) => onChange({ ...livre, sobretitulo: e.target.value })} />
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={idTexto} className="text-sm font-medium text-text">
-            Frase <span className="font-normal text-text-muted">(opcional; sem frase, o nome aparece grande)</span>
-          </label>
-          <textarea
-            id={idTexto}
-            rows={3}
-            maxLength={300}
-            value={livre.texto}
-            placeholder="Ex.: Ver o time crescer a cada trimestre é a melhor parte do programa."
-            onChange={(e) => onChange({ ...livre, texto: e.target.value })}
-            className="w-full resize-y rounded-[var(--radius)] border border-border bg-bg px-3 py-2 text-sm text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
-          />
-        </div>
+        <TextField label="Cargo ou papel" value={livre.sobretitulo} maxLength={60} placeholder="Ex.: Atleta do time de corrida" onChange={(e) => onChange({ ...livre, sobretitulo: e.target.value })} />
+        <TextField
+          id={idTexto}
+          label="Linha de apoio (opcional)"
+          value={livre.texto}
+          maxLength={90}
+          placeholder="Ex.: Participou do programa de 2021 a 2024"
+          onChange={(e) => onChange({ ...livre, texto: e.target.value })}
+        />
         {seletorDeFoto}
         <p className="text-xs text-text-light">Funciona melhor com uma foto do rosto, de frente. Ela é recortada em círculo.</p>
       </div>
@@ -367,7 +361,7 @@ const GRUPOS_GALERIA: { titulo: string; opcoes: OpcaoGaleria[] }[] = [
     opcoes: [
       { livre: "divisoria", titulo: "Divisória", descricao: "Título grande para abrir um assunto", icone: Type },
       { livre: "conteudo", titulo: "Conteúdo", descricao: "Lista de itens e uma imagem", icone: LayoutTemplate },
-      { livre: "fala", titulo: "Fala de uma pessoa", descricao: "Foto, nome, cargo e uma frase", icone: MessageSquareQuote },
+      { livre: "fala", titulo: "Com a palavra", descricao: "Chama quem vai falar: foto, nome e cargo", icone: Mic },
       { livre: "retrospectiva", titulo: "Retrospectiva", descricao: "Fotos de uma pasta do computador, com efeitos", icone: Images },
       { livre: "enquete", titulo: "Enquete", descricao: "Votação ao vivo pelo celular", icone: BarChart3 },
     ],

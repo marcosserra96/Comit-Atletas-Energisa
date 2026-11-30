@@ -87,10 +87,22 @@ type Entrada = "esquerda" | "direita" | "subir" | "cresce" | "impacto" | "linha"
  * combinação: o título vem da esquerda, números crescem, linhas de tabela
  * descem em cascata, painéis de foto deslizam. `ordem` atrasa em passos.
  */
+/**
+ * Nome do elemento na transição "Transformar": o mesmo nome em dois slides
+ * seguidos vira um movimento contínuo (o título desliza, a foto cresce).
+ */
+function useMorph() {
+  const { morph } = useContext(ContextoSlide);
+  // Fotos e painéis mudam de proporção: levam a classe "foto" (a imagem fica cheia no movimento).
+  return (nome: string): CSSProperties =>
+    morph ? ({ viewTransitionName: nome.replace(/[^a-zA-Z0-9_-]/g, "-"), ...(nome.startsWith("foto-") || nome === "esp-painel" ? { viewTransitionClass: "foto" } : {}) } as CSSProperties) : {};
+}
+
 function useEntrada() {
   const { animar } = useContext(ContextoSlide);
+  // Elemento que desliza no "Transformar" já está em movimento: não entra de novo.
   return (tipo: Entrada, ordem = 0, style?: CSSProperties, passo = 1): { className?: string; style?: CSSProperties } =>
-    animar ? { className: `esp-anim esp-${tipo}`, style: { ...style, animationDelay: `calc(var(--t-d2, 120ms) * ${Math.round(ordem * passo * 100) / 100})` } } : { style };
+    animar && !(style as { viewTransitionName?: string } | undefined)?.viewTransitionName ? { className: `esp-anim esp-${tipo}`, style: { ...style, animationDelay: `calc(var(--t-d2, 120ms) * ${Math.round(ordem * passo * 100) / 100})` } } : { style };
 }
 
 // ---------------- peças ----------------
@@ -130,8 +142,9 @@ function Pontos({ tom, style }: { tom: Tom; style?: CSSProperties }) {
 
 function Rodape({ tom, moldura, semLogo = false, esquerda = M }: { tom: Tom; moldura?: MolduraSlide; semLogo?: boolean; esquerda?: number }) {
   const t = TOM[tom];
+  const morph = useMorph();
   return (
-    <div style={{ position: "absolute", left: esquerda, right: 64, bottom: 34, height: 60, display: "flex", alignItems: "center", gap: 28, fontFamily: TEXTO }}>
+    <div style={{ position: "absolute", left: esquerda, right: 64, bottom: 34, height: 60, display: "flex", alignItems: "center", gap: 28, fontFamily: TEXTO, ...morph("esp-rodape") }}>
       <span style={{ fontSize: 24, fontWeight: 600, color: t.suave, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{moldura?.rodape}</span>
       <span style={{ marginLeft: "auto", fontFamily: DISPLAY, fontSize: 30, fontWeight: 700, color: t.suave, fontVariantNumeric: "tabular-nums", letterSpacing: "0.04em" }}>
         {moldura ? `${moldura.atual}/${moldura.total}` : null}
@@ -182,16 +195,18 @@ function Quadro({
 function Cabecalho({ tom, rotulo, titulo, extra, largura = L - 2 * M, tamanho = 104 }: { tom: Tom; rotulo?: ReactNode; titulo: ReactNode; extra?: ReactNode; largura?: number; tamanho?: number }) {
   const t = TOM[tom];
   const e = useEntrada();
+  const morph = useMorph();
+  const desliza = morph("x").viewTransitionName !== undefined;
   return (
     <div style={{ position: "absolute", left: M, top: 76, width: largura, display: "flex", alignItems: "flex-end", gap: 32 }}>
-      <div {...e("esquerda", 0, { flex: 1, minWidth: 0 })}>
+      <div {...(desliza ? { style: { flex: 1, minWidth: 0 } } : e("esquerda", 0, { flex: 1, minWidth: 0 }))}>
         {rotulo ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 26, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: t.acento }}>
+          <div style={{ ...morph("esp-rotulo"), display: "flex", alignItems: "center", gap: 16, fontSize: 26, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: t.acento }}>
             <span style={{ width: 44, height: 6, borderRadius: 3, background: tom === "claro" ? E.lime : t.acento, flexShrink: 0 }} />
             <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rotulo}</span>
           </div>
         ) : null}
-        <Linha as="h2" style={{ margin: rotulo ? "14px 0 0" : 0, fontFamily: DISPLAY, fontSize: tamanho, fontWeight: 800, lineHeight: 0.95, textTransform: "uppercase", letterSpacing: "0.005em", color: t.texto }}>
+        <Linha as="h2" style={{ ...morph("esp-titulo"), margin: rotulo ? "14px 0 0" : 0, fontFamily: DISPLAY, fontSize: tamanho, fontWeight: 800, lineHeight: 0.95, textTransform: "uppercase", letterSpacing: "0.005em", color: t.texto }}>
           {titulo}
         </Linha>
       </div>
@@ -239,9 +254,10 @@ function Numero({ texto, duracao = 900 }: { texto: string; duracao?: number }) {
 }
 
 /** Foto do atleta como ela é (sem filtro); sem foto, as iniciais. Corte centrado no rosto. */
-function Foto({ nome, foto, style, raio = 0, fonte }: { nome: string; foto?: string; style?: CSSProperties; raio?: number | string; fonte?: number }) {
+function Foto({ nome, foto, style, raio = 0, fonte, deslizaComo }: { nome: string; foto?: string; style?: CSSProperties; raio?: number | string; fonte?: number; deslizaComo?: string }) {
+  const morph = useMorph();
   return (
-    <div style={{ position: "relative", overflow: "hidden", borderRadius: raio, background: `linear-gradient(160deg, ${E.azulClaro}, ${E.azul})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontFamily: DISPLAY, fontWeight: 800, fontSize: fonte ?? 96, flexShrink: 0, ...style }}>
+    <div style={{ ...(deslizaComo ? morph(`foto-${deslizaComo}`) : {}), position: "relative", overflow: "hidden", borderRadius: raio, background: `linear-gradient(160deg, ${E.azulClaro}, ${E.azul})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontFamily: DISPLAY, fontWeight: 800, fontSize: fonte ?? 96, flexShrink: 0, ...style }}>
       {foto ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={foto} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 24%" }} />
@@ -317,13 +333,14 @@ const SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
 function Capa({ ano, meses }: { ano: string; meses: string }) {
   const e = useEntrada();
+  const morph = useMorph();
   const { animar } = useContext(ContextoSlide);
   // Com foto, o corte diagonal é mais aberto (a foto pede espaço) e as faixas viram um traço na borda.
   const corte = ARTE.capa ? 0.36 : 0.16;
   const x0 = 1000;
   return (
     <Quadro tom="escuro" rodape={false} faixas="nenhuma" pontos={false}>
-      <div {...e("painel", 0, { position: "absolute", left: x0, top: 0, width: L - x0, height: A, clipPath: `polygon(${corte * 100}% 0, 100% 0, 100% 100%, 0 100%)`, background: `linear-gradient(150deg, ${E.azulClaro}, ${E.azul} 55%, ${E.navy2})` })}>
+      <div {...e("painel", 0, { ...morph("esp-painel"), position: "absolute", left: x0, top: 0, width: L - x0, height: A, clipPath: `polygon(${corte * 100}% 0, 100% 0, 100% 100%, 0 100%)`, background: `linear-gradient(150deg, ${E.azulClaro}, ${E.azul} 55%, ${E.navy2})` })}>
         {ARTE.capa ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={ARTE.capa} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "60% 40%" }} />
@@ -349,8 +366,8 @@ function Capa({ ano, meses }: { ano: string; meses: string }) {
         <img src="/reuniao/logo-atletas.webp" alt="" style={{ width: 300, display: "block" }} />
       </div>
       <div style={{ position: "absolute", left: M, top: 330, width: 800 }}>
-        <div {...e("esquerda", 2, { fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>Reunião do comitê</div>
-        <div {...e("esquerda", 3)}>
+        <div {...e("esquerda", 2, { ...morph("esp-rotulo"), fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>Reunião do comitê</div>
+        <div {...e("esquerda", 3, morph("esp-titulo"))}>
           <Linha as="h1" style={{ margin: "18px 0 0", fontFamily: DISPLAY, fontSize: 210, fontWeight: 900, lineHeight: 0.86, textTransform: "uppercase", color: "#fff" }}>
             <T k="capa.titulo" />
           </Linha>
@@ -368,11 +385,12 @@ function Capa({ ano, meses }: { ano: string; meses: string }) {
 
 function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura }: { sobretitulo: string; titulo: string; subtitulo: string; fundo: FundoDivisoria; moldura?: MolduraSlide }) {
   const e = useEntrada();
+  const morph = useMorph();
   const arte = ARTE.secao[fundo];
   const numero = moldura?.secao ? String(moldura.secao).padStart(2, "0") : null;
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="nenhuma" pontos={false}>
-      <div {...e("painel", 0, { position: "absolute", left: 1040, top: 0, width: L - 1040, height: A, clipPath: "polygon(18% 0, 100% 0, 100% 100%, 0 100%)", background: `linear-gradient(160deg, ${E.azul}, ${E.navy2})` })}>
+      <div {...e("painel", 0, { ...morph("esp-painel"), position: "absolute", left: 1040, top: 0, width: L - 1040, height: A, clipPath: "polygon(18% 0, 100% 0, 100% 100%, 0 100%)", background: `linear-gradient(160deg, ${E.azul}, ${E.navy2})` })}>
         {arte ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={arte} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
@@ -382,9 +400,9 @@ function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura }: { sobreti
       </div>
       <Faixas tom="escuro" grandes />
       <div style={{ position: "absolute", left: M, top: 0, bottom: 0, width: 960, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        {numero ? <div {...e("impacto", 1, { fontFamily: DISPLAY, fontSize: 230, fontWeight: 900, lineHeight: 0.8, color: E.lime, fontVariantNumeric: "tabular-nums", transformOrigin: "left bottom" })}>{numero}</div> : null}
-        {sobretitulo ? <div {...e("esquerda", 3, { marginTop: numero ? 36 : 0, fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{sobretitulo}</div> : null}
-        <div {...e("esquerda", 4)}>
+        {numero ? <div {...e("impacto", 1, { ...morph("esp-numero"), fontFamily: DISPLAY, fontSize: 230, fontWeight: 900, lineHeight: 0.8, color: E.lime, fontVariantNumeric: "tabular-nums", transformOrigin: "left bottom" })}>{numero}</div> : null}
+        {sobretitulo ? <div {...e("esquerda", 3, { ...morph("esp-rotulo"), marginTop: numero ? 36 : 0, fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{sobretitulo}</div> : null}
+        <div {...e("esquerda", 4, morph("esp-titulo"))}>
           <Linha as="h2" style={{ margin: "12px 0 0", fontFamily: DISPLAY, fontSize: titulo.length > 16 ? 132 : 164, fontWeight: 900, lineHeight: 0.92, textTransform: "uppercase", color: "#fff" }}>
             {titulo}
           </Linha>
@@ -419,10 +437,11 @@ function Totais({ corrida, bicicleta, titulo, periodo, anterior, moldura }: Extr
   ];
   const parteCorrida = km > 0 ? corrida.km / km : 0.5;
   const e = useEntrada();
+  const morph = useMorph();
   return (
     <Quadro tom="lime" moldura={moldura}>
       <Cabecalho tom="lime" rotulo={periodo} titulo={titulo} />
-      <div {...e("impacto", 1, { position: "absolute", left: M, top: 300, display: "flex", alignItems: "baseline", gap: 28, color: E.navy, transformOrigin: "left bottom" })}>
+      <div {...e("impacto", 1, { ...morph("esp-numero"), position: "absolute", left: M, top: 300, display: "flex", alignItems: "baseline", gap: 28, color: E.navy, transformOrigin: "left bottom" })}>
         <span style={{ fontFamily: DISPLAY, fontSize: 330, fontWeight: 900, lineHeight: 0.8, letterSpacing: "-0.01em", fontVariantNumeric: "tabular-nums" }}>
           <Numero texto={kmInteiro(km)} duracao={1200} />
         </span>
@@ -511,7 +530,7 @@ function PodioEsportivo({ titulo, rotulo, lugares, fotos, revelados, lateral }: 
                   <div className={entra("podio-revela")} style={{ position: "relative", display: "flex", gap: 24, ...comAtraso(320) }}>
                     {d.pessoas.map((p) => (
                       <div key={p.id} style={{ position: "relative" }}>
-                        <Foto nome={p.nome} foto={fotos[p.id]} raio="50%" fonte={foto * 0.34} style={{ width: foto, height: foto, boxShadow: `0 0 0 ${primeiro ? 10 : 8}px ${m.cor}, 0 24px 50px rgba(0,0,0,.45)` }} />
+                        <Foto nome={p.nome} foto={fotos[p.id]} deslizaComo={p.id} raio="50%" fonte={foto * 0.34} style={{ width: foto, height: foto, boxShadow: `0 0 0 ${primeiro ? 10 : 8}px ${m.cor}, 0 24px 50px rgba(0,0,0,.45)` }} />
                       </div>
                     ))}
                     <Medalha posicao={d.posicao} tamanho={primeiro ? 112 : 92} className={entra("esp-medalha")} style={{ position: "absolute", right: dupla ? -30 : -14, bottom: -14, ...comAtraso(620) }} />
@@ -573,6 +592,8 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
   const e = useEntrada();
   /** Ao vivo com revelação, quem manda é o clique; senão, a entrada do slide. */
   const junto = (tipo: Entrada, ordem: number, style: CSSProperties) => (aoVivo ? { style } : e(tipo, ordem, style));
+  // A mesma pessoa pode ganhar duas categorias: só a primeira foto desliza no "Transformar".
+  const primeiraVez = (k: number) => itens.findIndex((x) => x.atleta.id === itens[k].atleta.id) === k;
 
   if (itens.length === 1) {
     const d = itens[0];
@@ -581,7 +602,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
       <Quadro tom="azul" moldura={moldura} pontos={false} rodapeEsquerda={860}>
         <div {...junto("esquerda", 0, { position: "absolute", left: 0, top: 0, width: 780, height: A, clipPath: "polygon(0 0, 100% 0, 84% 100%, 0 100%)", background: E.navy2 })}>
           {mostra ? (
-            <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} fonte={260} style={{ width: "100%", height: "100%" }} />
+            <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} deslizaComo={d.atleta.id} fonte={260} style={{ width: "100%", height: "100%" }} />
           ) : (
             <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: DISPLAY, fontSize: 360, fontWeight: 900, color: "rgba(255,255,255,.18)" }}>?</div>
           )}
@@ -641,7 +662,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
               <div key={d.id} className={entrada.className} style={{ position: "relative", minWidth: 0, borderRadius: 24, overflow: "hidden", background: E.navy2, boxShadow: "0 24px 50px rgba(7,27,54,.18)", ...entrada.style }}>
                 {mostra ? (
                   <div className={revelar === "suspense" ? anima : undefined} style={{ position: "absolute", inset: 0 }}>
-                    <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} fonte={180} style={{ width: "100%", height: "100%" }} />
+                    <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} deslizaComo={primeiraVez(k) ? d.atleta.id : undefined} fonte={180} style={{ width: "100%", height: "100%" }} />
                   </div>
                 ) : (
                   <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", paddingBottom: 160, fontFamily: DISPLAY, fontSize: 260, fontWeight: 900, color: "rgba(255,255,255,.14)" }}>?</div>
@@ -673,7 +694,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
             <div key={d.id} className={entrada.className} style={{ ...entrada.style, minWidth: 0, display: "flex", borderRadius: 20, overflow: "hidden", background: "#fff", boxShadow: "0 1px 0 rgba(7,27,54,.06), 0 16px 36px rgba(7,27,54,.08)" }}>
               <div className={revelar === "suspense" && mostra ? anima : undefined} style={{ width: Math.round(alturaCartao * 0.78), flexShrink: 0 }}>
                 {mostra ? (
-                  <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} fonte={72} style={{ width: "100%", height: "100%" }} />
+                  <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} deslizaComo={primeiraVez(k) ? d.atleta.id : undefined} fonte={72} style={{ width: "100%", height: "100%" }} />
                 ) : (
                   <div style={{ width: "100%", height: "100%", background: "#e3eaf3", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: DISPLAY, fontSize: 120, fontWeight: 900, color: "#b5c4d6" }}>?</div>
                 )}
@@ -893,7 +914,7 @@ function Pessoas({ titulo, rotulo, atletas, fotos, extra, moldura, selo }: { tit
         {atletas.map((a, i) => (
           <div key={a.id} {...e("cresce", 1.5 + i * 0.5, { width: larguraCartao })}>
             <div style={{ position: "relative" }}>
-              <Foto nome={a.nome} foto={fotos[a.id]} raio={18} fonte={larguraCartao * 0.3} style={{ width: larguraCartao, height: alturaFoto }} />
+              <Foto nome={a.nome} foto={fotos[a.id]} deslizaComo={a.id} raio={18} fonte={larguraCartao * 0.3} style={{ width: larguraCartao, height: alturaFoto }} />
               {selo?.(a.id) ? <span style={{ position: "absolute", left: 14, top: 14, padding: "8px 18px", borderRadius: 999, background: E.lime, color: E.navy, fontFamily: DISPLAY, fontSize: 32, fontWeight: 800, lineHeight: 1 }}>{selo(a.id)}</span> : null}
             </div>
             <Linha minimo={0.7} style={{ marginTop: 14, fontFamily: DISPLAY, fontSize: 40, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.navy }}>
@@ -947,11 +968,12 @@ function Conteudo({ titulo, texto, imagem, estilo, moldura }: { titulo: string; 
 /** QR grande à direita, texto à esquerda: presença e aplicativo. */
 function ComQr({ rotulo, linha1, linha2, qr, vazio, abaixo, lateral, moldura }: { rotulo: string; linha1: ReactNode; linha2: ReactNode; qr: string | null; vazio: string; abaixo?: ReactNode; lateral?: ReactNode; moldura?: MolduraSlide }) {
   const e = useEntrada();
+  const morph = useMorph();
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="grandes">
       <div style={{ position: "absolute", left: M, top: 0, bottom: 0, width: 920, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        <div {...e("aparece", 0, { fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{rotulo}</div>
-        <div {...e("esquerda", 1)}>
+        <div {...e("aparece", 0, { ...morph("esp-rotulo"), fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{rotulo}</div>
+        <div {...e("esquerda", 1, morph("esp-titulo"))}>
           <Linha as="h2" style={{ margin: "16px 0 0", fontFamily: DISPLAY, fontSize: 150, fontWeight: 900, lineHeight: 0.9, textTransform: "uppercase", color: "#fff" }}>{linha1}</Linha>
         </div>
         <div {...e("esquerda", 2)}>
@@ -974,10 +996,11 @@ function ComQr({ rotulo, linha1, linha2, qr, vazio, abaixo, lateral, moldura }: 
 
 function Obrigado({ moldura }: { moldura?: MolduraSlide }) {
   const e = useEntrada();
+  const morph = useMorph();
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="grandes">
       <div style={{ position: "absolute", left: M, right: M, top: 150 }}>
-        <div {...e("impacto", 0, { transformOrigin: "left center" })}>
+        <div {...e("impacto", 0, { ...morph("esp-titulo"), transformOrigin: "left center" })}>
           <Linha as="h2" style={{ margin: 0, fontFamily: DISPLAY, fontSize: 330, fontWeight: 900, lineHeight: 0.85, textTransform: "uppercase", color: "#fff" }}>
             <T k="obrigado.linha1" />
           </Linha>
@@ -994,39 +1017,28 @@ function Obrigado({ moldura }: { moldura?: MolduraSlide }) {
   );
 }
 
-/** Quem vai falar: foto grande à esquerda, a frase e o nome à direita. */
-function Fala({ nome, cargo, frase, foto, moldura }: { nome: string; cargo: string; frase: string; foto?: string; moldura?: MolduraSlide }) {
+/** Com a palavra: chama quem vai falar ao vivo. Foto grande à esquerda; nome, cargo e uma linha de apoio. */
+function Fala({ nome, cargo, apoio, foto, moldura }: { nome: string; cargo: string; apoio: string; foto?: string; moldura?: MolduraSlide }) {
   const e = useEntrada();
+  const morph = useMorph();
   const { animar } = useContext(ContextoSlide);
-  const texto = frase.trim();
-  const tamanho = texto.length > 220 ? 40 : texto.length > 140 ? 46 : texto.length > 70 ? 54 : 64;
+  const linha = apoio.trim();
   return (
     <Quadro tom="escuro" moldura={moldura} pontos={false} rodapeEsquerda={900}>
-      <div {...e("esquerda", 0, { position: "absolute", left: 0, top: 0, width: 820, height: A, clipPath: "polygon(0 0, 100% 0, 84% 100%, 0 100%)", background: E.navy2 })}>
+      <div {...e("esquerda", 0, { position: "absolute", left: 0, top: 0, width: 820, height: A, clipPath: "polygon(0 0, 100% 0, 84% 100%, 0 100%)", background: E.navy2, ...morph("esp-painel") })}>
         <Foto nome={nome || "?"} foto={foto} fonte={260} style={{ width: "100%", height: "100%" }} />
       </div>
       <svg width={L} height={A} viewBox={`0 0 ${L} ${A}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }} aria-hidden="true">
         <line x1={820 + 14} y1={-10} x2={820 * 0.84 + 14} y2={A + 10} stroke={E.lime} strokeWidth={12} className={animar ? "esp-traco" : undefined} />
       </svg>
       <div style={{ position: "absolute", left: 900, right: M, top: 0, bottom: 120, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        {texto ? (
-          <>
-            <div {...e("impacto", 1, { height: 150, fontFamily: DISPLAY, fontSize: 300, fontWeight: 900, lineHeight: 0.9, color: E.lime, transformOrigin: "left top" })} aria-hidden="true">
-              “
-            </div>
-            <p {...e("subir", 2, { margin: 0, fontSize: tamanho, fontWeight: 600, lineHeight: 1.28, color: "#fff", textWrap: "pretty" } as CSSProperties)}>{texto}</p>
-            <div {...e("direita", 4, { marginTop: 48 })}>
-              <div style={{ width: 120, height: 8, borderRadius: 4, background: E.lime }} />
-              <Linha style={{ marginTop: 26, fontFamily: DISPLAY, fontSize: 84, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}>{nome}</Linha>
-              {cargo ? <div style={{ marginTop: 8, fontSize: 34, fontWeight: 600, color: E.lime }}>{cargo}</div> : null}
-            </div>
-          </>
-        ) : (
-          <>
-            {cargo ? <div {...e("aparece", 1, { fontSize: 34, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: E.lime })}>{cargo}</div> : null}
-            <div {...e("direita", 2, { marginTop: 18, fontFamily: DISPLAY, fontSize: nome.length > 22 ? 130 : 170, fontWeight: 900, lineHeight: 0.9, textTransform: "uppercase", textWrap: "balance" } as CSSProperties)}>{nome}</div>
-          </>
-        )}
+        <div {...e("aparece", 1, { ...morph("esp-rotulo"), display: "flex", alignItems: "center", gap: 16, fontSize: 32, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: E.lime })}>
+          <span style={{ width: 44, height: 6, borderRadius: 3, background: E.lime }} />
+          Com a palavra
+        </div>
+        <div {...e("impacto", 2, { ...morph("esp-titulo"), marginTop: 22, fontFamily: DISPLAY, fontSize: nome.length > 22 ? 140 : 180, fontWeight: 900, lineHeight: 0.88, textTransform: "uppercase", textWrap: "balance", transformOrigin: "left center" } as CSSProperties)}>{nome}</div>
+        {cargo ? <div {...e("direita", 4, { marginTop: 28, fontSize: 44, fontWeight: 600, color: "#fff" })}>{cargo}</div> : null}
+        {linha ? <div {...e("aparece", 5, { marginTop: 14, fontSize: 34, fontWeight: 500, lineHeight: 1.3, color: "rgba(255,255,255,.72)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" })}>{linha}</div> : null}
       </div>
     </Quadro>
   );
@@ -1035,11 +1047,12 @@ function Fala({ nome, cargo, frase, foto, moldura }: { nome: string; cargo: stri
 /** Contagem regressiva antes de começar (o relógio vem pronto do Clássico, que controla o tempo). */
 export function ContagemEsportiva({ relogio, acabou, evento, qr, moldura }: { relogio: string; acabou: boolean; evento: { titulo: string; horario: string } | null; qr: string | null; moldura?: MolduraSlide }) {
   const e = useEntrada();
+  const morph = useMorph();
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="grandes">
       <div style={{ position: "absolute", left: M, top: 0, bottom: 120, width: qr ? 1080 : L - 2 * M, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        <div {...e("esquerda", 0, { fontFamily: DISPLAY, fontSize: 96, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.lime })}>{acabou ? "Vamos começar!" : <T k="contagem.linha1" />}</div>
-        <div {...e("impacto", 1, { fontFamily: DISPLAY, fontSize: 380, fontWeight: 900, lineHeight: 0.9, color: "#fff", fontVariantNumeric: "tabular-nums", transformOrigin: "left center" })}>{relogio}</div>
+        <div {...e("esquerda", 0, { ...morph("esp-rotulo"), fontFamily: DISPLAY, fontSize: 96, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.lime })}>{acabou ? "Vamos começar!" : <T k="contagem.linha1" />}</div>
+        <div {...e("impacto", 1, { ...morph("esp-numero"), fontFamily: DISPLAY, fontSize: 380, fontWeight: 900, lineHeight: 0.9, color: "#fff", fontVariantNumeric: "tabular-nums", transformOrigin: "left center" })}>{relogio}</div>
         {evento ? <div {...e("aparece", 3, { marginTop: 18, fontSize: 36, fontWeight: 600, color: "rgba(255,255,255,.8)" })}>{`${evento.titulo} · ${evento.horario}`}</div> : null}
       </div>
       {qr ? (
@@ -1082,7 +1095,7 @@ export function SorteioEsportivo({
           <div style={{ display: "flex", alignItems: "center", gap: 72, textAlign: "left" }}>
             <div className="podio-revela" style={{ position: "relative" }}>
               <div aria-hidden="true" className="esp-brilho" style={{ position: "absolute", inset: -160, borderRadius: "50%", background: "radial-gradient(circle, rgba(156,195,31,.35), rgba(156,195,31,0) 65%)" }} />
-              <Foto nome={revelado.nome} foto={fotos[revelado.id]} raio="50%" fonte={120} style={{ width: 380, height: 380, boxShadow: `0 0 0 12px ${E.lime}, 0 30px 70px rgba(0,0,0,.5)` }} />
+              <Foto nome={revelado.nome} foto={fotos[revelado.id]} deslizaComo={revelado.id} raio="50%" fonte={120} style={{ width: 380, height: 380, boxShadow: `0 0 0 12px ${E.lime}, 0 30px 70px rgba(0,0,0,.5)` }} />
             </div>
             <div className="podio-revela-texto">
               <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: E.lime }}>Parabéns!</div>
@@ -1342,7 +1355,7 @@ export function slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemP
     case "obrigado":
       return <Obrigado moldura={moldura} />;
     case "fala":
-      return <Fala nome={slide.nome} cargo={slide.cargo} frase={slide.frase} foto={slide.imagemId ? imagens[slide.imagemId] : undefined} moldura={moldura} />;
+      return <Fala nome={slide.nome} cargo={slide.cargo} apoio={slide.frase} foto={slide.imagemId ? imagens[slide.imagemId] : undefined} moldura={moldura} />;
     default:
       return null;
   }

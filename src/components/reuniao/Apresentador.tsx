@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, MonitorUp, Smartphone, X } from "lucide-react";
 import { useControleRemoto } from "@/components/reuniao/useControleRemoto";
 import { PainelControleRemoto } from "@/components/reuniao/PainelControleRemoto";
 import { cn } from "@/lib/cn";
 import { SLIDE_A, SLIDE_L } from "@/components/reuniao/SlidesReuniao";
+import type { TransicaoSlide } from "@/lib/reuniaoResultados";
 
 /** Mostra um slide 1920×1080 escalado para a largura do contêiner. */
 /**
@@ -183,7 +184,7 @@ export function Apresentador({
   acao?: (indice: number) => AcaoDoSlide | null;
   /** Cliques que o slide tem antes de passar ao próximo. */
   passos?: (indice: number) => number;
-  transicao?: "nenhuma" | "esmaecer" | "deslizar" | "zoom";
+  transicao?: TransicaoSlide;
   /** Multiplica a duração das animações (1 = normal). */
   velocidade?: number;
   /** Seção do roteiro do slide e os minutos planejados para ela. */
@@ -201,11 +202,22 @@ export function Apresentador({
   });
   // Quando a seção muda, o relógio "nesta parte" recomeça.
   const [parte, setParte] = useState(() => ({ id: secao?.(pos.indice)?.id ?? "", em: Date.now() }));
+  // "Transformar": a troca de slide acontece dentro de uma View Transition do documento
+  // que mostra o slide (o telão, quando aberto); elementos com o mesmo nome deslizam.
+  const docDoSlide = useRef<Document | null>(null);
+  const transicaoRef = useRef(transicao);
+  useEffect(() => {
+    transicaoRef.current = transicao;
+  });
   const setPos = useCallback((prox: { indice: number; passo: number }) => {
     const idAntes = secaoRef.current?.(posRef.current.indice)?.id ?? "";
     const idDepois = secaoRef.current?.(prox.indice)?.id ?? "";
+    const trocaSlide = prox.indice !== posRef.current.indice;
     posRef.current = prox;
-    setPosEstado(prox);
+    const doc = (docDoSlide.current ?? document) as Document & { startViewTransition?: (atualizar: () => void) => unknown };
+    if (trocaSlide && transicaoRef.current === "transformar" && doc.startViewTransition && !doc.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      doc.startViewTransition(() => flushSync(() => setPosEstado(prox)));
+    } else setPosEstado(prox);
     if (idAntes !== idDepois) setParte({ id: idDepois, em: Date.now() });
   }, []);
   const passosRef = useRef(passos);
@@ -219,6 +231,13 @@ export function Apresentador({
   const [controles, setControles] = useState(true);
   const [cheia, setCheia] = useState(false);
   const [telao, setTelao] = useState<{ janela: Window; alvo: HTMLElement } | null>(null);
+  useEffect(() => {
+    const doc = telao?.janela.document ?? document;
+    docDoSlide.current = doc;
+    // Duração do "Transformar" segue a velocidade escolhida.
+    doc.documentElement.style.setProperty("--t-morph", `${Math.round(700 * velocidade)}ms`);
+    doc.documentElement.style.setProperty("--t-morph-saida", `${Math.round(350 * velocidade)}ms`);
+  }, [telao, velocidade]);
   const [inicio, setInicio] = useState(() => Date.now());
   const [agora, setAgora] = useState(() => Date.now());
   const toque = useRef<number | null>(null);
@@ -324,8 +343,11 @@ export function Apresentador({
   }
 
   /** Troca de slide com a transição escolhida (a chave remonta o slide e repete a animação). */
+  // Sem suporte a View Transitions, o "Transformar" vira um esmaecer.
+  const semMorph = typeof document !== "undefined" && !("startViewTransition" in document);
+  const classe = transicao === "nenhuma" ? undefined : transicao === "transformar" ? (semMorph ? "transicao-esmaecer" : undefined) : `transicao-${transicao}`;
   const comTransicao = (no: ReactNode) => (
-    <div key={indice} className={transicao === "nenhuma" ? undefined : `transicao-${transicao}`} style={{ width: SLIDE_L, height: SLIDE_A, ...duracoes(velocidade) }}>
+    <div key={indice} className={classe} style={{ width: SLIDE_L, height: SLIDE_A, ...duracoes(velocidade) }}>
       {no}
     </div>
   );
