@@ -10,6 +10,23 @@ function hojeBrasil() {
 }
 
 /**
+ * GET ?evento=ID → ids de quem tem as notificações do portal ativas (algum
+ * aparelho inscrito), para a tela mostrar quem não recebe o lembrete.
+ */
+export async function GET(request: Request) {
+  try {
+    const { db } = await authenticatedPermissionRequest(request, "eventos");
+    const eventoId = new URL(request.url).searchParams.get("evento");
+    if (!eventoId || eventoId.length > 200) throw new ApiAuthError("Evento inválido.", 400);
+    const tokens = await db.collection("push_tokens").select("atletaId").get();
+    const ids = [...new Set(tokens.docs.map((d) => String(d.data().atletaId || "")).filter(Boolean))];
+    return Response.json({ comNotificacao: ids });
+  } catch (error) {
+    return apiErrorResponse(error, "Não foi possível ver quem tem as notificações ativas.");
+  }
+}
+
+/**
  * POST { eventoId, simular? } → notificação no celular de quem ainda não
  * respondeu ao evento. A lista é montada aqui no servidor. Um envio a cada
  * 6 horas por evento. Com `simular`, só diz quantos receberiam.

@@ -7,14 +7,21 @@ import { cn } from "@/lib/cn";
 
 type ToastKind = "success" | "error" | "info";
 
+/** Um botão no aviso, como "Desfazer". */
+export interface AcaoDoToast {
+  rotulo: string;
+  onClick: () => void;
+}
+
 interface ToastItem {
   id: number;
   kind: ToastKind;
   message: string;
+  acao?: AcaoDoToast;
 }
 
 interface ToastContextValue {
-  show: (kind: ToastKind, message: string) => void;
+  show: (kind: ToastKind, message: string, opcoes?: { acao?: AcaoDoToast }) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -55,10 +62,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   );
 
   const show = useCallback(
-    (kind: ToastKind, message: string) => {
+    (kind: ToastKind, message: string, opcoes?: { acao?: AcaoDoToast }) => {
       const id = ++counter;
-      setToasts((prev) => [...prev, { id, kind, message }]);
-      agendar(id, DURACAO_MS[kind]);
+      setToasts((prev) => [...prev, { id, kind, message, acao: opcoes?.acao }]);
+      // Com "Desfazer", fica mais tempo: dá para perceber o engano e voltar.
+      agendar(id, opcoes?.acao ? 8000 : DURACAO_MS[kind]);
     },
     [agendar],
   );
@@ -103,6 +111,18 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               >
                 <Icon className="size-[18px] shrink-0" />
                 <p className="text-sm font-medium text-text flex-1">{toast.message}</p>
+                {toast.acao ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toast.acao!.onClick();
+                      dismiss(toast.id);
+                    }}
+                    className="-my-1 shrink-0 rounded-[var(--radius-sm)] px-2 py-1.5 text-sm font-bold text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    {toast.acao.rotulo}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => dismiss(toast.id)}

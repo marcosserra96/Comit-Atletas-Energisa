@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BellRing, Check, Copy, FileSpreadsheet, MapPin, Search, Undo2, Users, X } from "lucide-react";
+import { BellOff, BellRing, Check, Copy, FileSpreadsheet, MapPin, Search, Undo2, Users, X } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -27,6 +27,7 @@ interface Pessoa {
   modalidade: "corrida" | "bicicleta" | null;
   /** Só em "Não vão". */
   motivo?: string;
+  motivoChave?: AusenciaEvento["motivo"];
   detalhe?: string;
   /** O comitê registrou a resposta no lugar do atleta. */
   peloComite?: string | null;
@@ -94,8 +95,23 @@ export function ConfirmadosModal({
   const [aba, setAba] = useState<Aba>("confirmados");
   const [busca, setBusca] = useState("");
   const [ocupado, setOcupado] = useState<string | null>(null);
+  // Mudar o que o próprio atleta respondeu pede confirmação (apagaria o motivo dele).
+  const [confirmando, setConfirmando] = useState<{ id: string; resposta: RespostaPeloComite } | null>(null);
   const [lembrete, setLembrete] = useState<{ atletas: number; pendentes: number } | "consultando" | "enviando" | null>(null);
   const ausencias = useAusencias(open && evento ? evento.id : null);
+  // Quem tem as notificações do portal ativas: os outros não recebem o lembrete no celular.
+  const [comNotificacao, setComNotificacao] = useState<Set<string> | null>(null);
+  const eventoId = open && evento ? evento.id : null;
+  useEffect(() => {
+    if (!eventoId) return;
+    let ativo = true;
+    api<{ comNotificacao: string[] }>(`/api/eventos/lembrete?evento=${encodeURIComponent(eventoId)}`)
+      .then((r) => ativo && setComNotificacao(new Set(r.comNotificacao)))
+      .catch(() => ativo && setComNotificacao(null));
+    return () => {
+      ativo = false;
+    };
+  }, [eventoId]);
 
   const { confirmados, naoVao, pendentes } = useMemo(() => {
     if (!evento) return { confirmados: [] as Pessoa[], naoVao: [] as Pessoa[], pendentes: [] as Pessoa[] };
@@ -127,6 +143,7 @@ export function ConfirmadosModal({
           nome: atleta?.nome ?? "Atleta sem cadastro",
           modalidade: atleta ? modalidadeFromEquipe(atleta.equipe) : null,
           motivo: motivoAusenciaEventoLabel[a.motivo] ?? "Outro motivo",
+          motivoChave: a.motivo,
           detalhe: a.detalhe,
           peloComite: a.registradoPorNome ?? null,
         };
@@ -145,14 +162,25 @@ export function ConfirmadosModal({
   const responderam = confirmados.length + naoVao.length;
   const porModalidade = (m: "corrida" | "bicicleta") => confirmados.filter((p) => p.modalidade === m).length;
 
-  async function responder(p: Pessoa, resposta: RespostaPeloComite) {
+  async function responder(p: Pessoa, resposta: RespostaPeloComite, opcoes: { motivo?: string; detalhe?: string; desfazendo?: boolean } = {}) {
     if (!evento) return;
+    // Como estava antes, para o "Desfazer" do aviso.
+    const antes: { resposta: RespostaPeloComite; motivo?: string; detalhe?: string } =
+      aba === "confirmados" ? { resposta: "vai" } : aba === "nao-vao" ? { resposta: "nao-vai", motivo: p.motivoChave, detalhe: p.detalhe } : { resposta: "limpar" };
     setOcupado(p.id);
+    setConfirmando(null);
     try {
-      await api("/api/eventos/respostas", { method: "POST", body: JSON.stringify({ eventoId: evento.id, atletaId: p.id, resposta, ...(resposta === "nao-vai" ? { motivo: "outro", detalhe: "Avisou ao comitê" } : {}) }) });
+      const naoVai = resposta === "nao-vai" ? { motivo: opcoes.motivo ?? "outro", detalhe: opcoes.detalhe ?? "Avisou ao comitê" } : {};
+      await api("/api/eventos/respostas", { method: "POST", body: JSON.stringify({ eventoId: evento.id, atletaId: p.id, resposta, ...naoVai }) });
       ausencias.recarregar();
       const primeiro = p.nome.split(" ")[0];
-      show("success", resposta === "vai" ? `${primeiro} marcado como "vai".` : resposta === "nao-vai" ? `${primeiro} marcado como "não vai".` : `Resposta de ${primeiro} tirada: voltou para "sem resposta".`);
+      if (opcoes.desfazendo) {
+        show("info", `Pronto: ${primeiro} voltou para onde estava.`);
+        return;
+      }
+      show("success", resposta === "vai" ? `${primeiro} marcado como "vai".` : resposta === "nao-vai" ? `${primeiro} marcado como "não vai".` : `Resposta de ${primeiro} tirada: voltou para "sem resposta".`, {
+        acao: { rotulo: "Desfazer", onClick: () => void responder(p, antes.resposta, { motivo: antes.motivo, detalhe: antes.detalhe, desfazendo: true }) },
+      });
     } catch (e) {
       show("error", e instanceof Error ? e.message : "Não foi possível registrar agora.");
     } finally {
@@ -218,15 +246,17 @@ export function ConfirmadosModal({
     );
   }
 
+  /** Resposta dada pelo próprio atleta: confirma antes de mudar. Marcada pelo comitê: muda direto (com Desfazer). */
+  const mudar = (p: Pessoa, resposta: RespostaPeloComite) => (p.peloComite ? void responder(p, resposta) : setConfirmando({ id: p.id, resposta }));
   const acoesDe = (p: Pessoa): AcaoDoMenu[] =>
     aba === "confirmados"
       ? [
-          { rotulo: "Mudar para não vai", icone: X, onSelect: () => void responder(p, "nao-vai") },
-          { rotulo: "Tirar a resposta", icone: Undo2, onSelect: () => void responder(p, "limpar"), perigo: true },
+          { rotulo: "Mudar para não vai", icone: X, onSelect: () => mudar(p, "nao-vai") },
+          { rotulo: "Tirar a resposta", icone: Undo2, onSelect: () => mudar(p, "limpar"), perigo: true },
         ]
       : [
-          { rotulo: "Mudar para vai", icone: Check, onSelect: () => void responder(p, "vai") },
-          { rotulo: "Tirar a resposta", icone: Undo2, onSelect: () => void responder(p, "limpar"), perigo: true },
+          { rotulo: "Mudar para vai", icone: Check, onSelect: () => mudar(p, "vai") },
+          { rotulo: "Tirar a resposta", icone: Undo2, onSelect: () => mudar(p, "limpar"), perigo: true },
         ];
 
   const proximo = evento ? proximoLembretePermitido(evento.ultimoLembreteEm) : null;
@@ -363,6 +393,16 @@ export function ConfirmadosModal({
                       <Copy className="size-4" aria-hidden="true" />
                       Copiar a lista
                     </Button>
+                    {comNotificacao ? (
+                      <p className="w-full text-xs text-text-light">
+                        {(() => {
+                          const recebem = pendentes.filter((p) => comNotificacao.has(p.id)).length;
+                          return recebem === pendentes.length
+                            ? "Todos aqui ativaram as notificações e recebem o lembrete."
+                            : `${recebem} de ${pendentes.length} recebem o lembrete no celular. Quem tem o sino cortado não ativou as notificações: avise pelo WhatsApp.`;
+                        })()}
+                      </p>
+                    ) : null}
                     {evento.ultimoLembreteEm ? (
                       <p className="w-full text-xs text-text-light">
                         Último lembrete: {horaCurta(evento.ultimoLembreteEm)}
@@ -403,11 +443,36 @@ export function ConfirmadosModal({
               </div>
             ) : (
               <ul className="min-h-0 flex-1 overflow-y-auto">
-                {filtrada.map((p) => (
+                {filtrada.map((p) =>
+                  confirmando?.id === p.id ? (
+                    <li key={p.id} className="flex flex-col gap-2 border-b border-border-subtle bg-[var(--color-warning-subtle)] px-3 py-2.5 last:border-b-0" role="alertdialog" aria-label={`Mudar a resposta de ${p.nome}`}>
+                      <p className="text-sm text-text [text-wrap:pretty]">
+                        <span className="font-semibold">{p.nome.split(" ")[0]}</span> respondeu pelo portal que {aba === "confirmados" ? "vai" : `não vai${p.motivo ? ` (${p.motivo}${p.detalhe ? `: ${p.detalhe}` : ""})` : ""}`}.{" "}
+                        {confirmando.resposta === "limpar" ? "Tirar a resposta?" : confirmando.resposta === "vai" ? "Mudar para “vai”?" : "Mudar para “não vai”?"}
+                        {aba === "nao-vao" ? " O motivo informado será apagado." : ""}
+                      </p>
+                      <div className="flex gap-2">
+                        <Button size="sm" variant={confirmando.resposta === "limpar" ? "danger" : "primary"} onClick={() => void responder(p, confirmando.resposta)}>
+                          {confirmando.resposta === "limpar" ? "Tirar a resposta" : "Mudar"}
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setConfirmando(null)} autoFocus>
+                          Cancelar
+                        </Button>
+                      </div>
+                    </li>
+                  ) : (
                   <li key={p.id} className={cn("flex min-h-12 items-center gap-3 border-b border-border-subtle py-1.5 pl-3 pr-1.5 last:border-b-0", ocupado === p.id && "opacity-60")}>
                     <AvatarPessoa pessoa={{ id: p.id, porId: true }} nome={p.nome} className="size-8 text-xs" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-text">{p.nome}</p>
+                      <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-text">
+                        <span className="truncate">{p.nome}</span>
+                        {comNotificacao && !comNotificacao.has(p.id) ? (
+                          <span title="Não ativou as notificações do portal: não recebe lembretes no celular" className="shrink-0 text-text-muted">
+                            <BellOff className="size-3.5" aria-hidden="true" />
+                            <span className="sr-only">(sem notificações no celular)</span>
+                          </span>
+                        ) : null}
+                      </p>
                       {(() => {
                         // Uma linha só embaixo do nome: modalidade, motivo e quem marcou.
                         const partes = [
@@ -446,12 +511,13 @@ export function ConfirmadosModal({
                       <MenuAcoes acoes={acoesDe(p).map((a) => ({ ...a, disabled: !!ocupado }))} rotulo={`Mudar a resposta de ${p.nome}`} />
                     )}
                   </li>
-                ))}
+                  ),
+                )}
               </ul>
             )}
           </div>
           <p className="-mt-2 text-xs text-text-muted [text-wrap:pretty]">
-            Avisou no WhatsApp ou pessoalmente? Marque com ✓ ou ✕ (ou pelo menu ⋯); fica anotado quem marcou. Se o atleta responder depois pelo portal, vale a resposta dele.
+            Avisou no WhatsApp ou pessoalmente? Marque com ✓ ou ✕ (ou pelo menu ⋯); fica anotado quem marcou, e o aviso tem Desfazer. Se o atleta responder depois pelo portal, vale a resposta dele.
           </p>
         </div>
       )}
