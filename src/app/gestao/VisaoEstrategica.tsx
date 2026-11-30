@@ -413,18 +413,33 @@ export function VisaoEstrategica() {
           ) : proximosEventos.length === 0 ? (
             <p className="mt-3 text-sm text-text-light">Sem eventos próximos.</p>
           ) : (
-            <ul className="mt-2 flex flex-col divide-y divide-border">
-              {proximosEventos.map((e) => (
-                <li key={e.id} className="flex items-start gap-3 py-2.5">
-                  <span className="w-[4.75rem] shrink-0 whitespace-nowrap text-xs font-bold tabular-nums text-primary">
-                    {formatShortDate(e.data)}
-                  </span>
-                  <span className="min-w-0 flex-1 text-sm font-medium text-text">{e.titulo}</span>
-                  <span className="shrink-0 text-xs text-text-light">
-                    {plural(e.inscritos?.length ?? 0, "confirmado")}
-                  </span>
-                </li>
-              ))}
+            <ul className="mt-3 flex flex-col divide-y divide-border">
+              {proximosEventos.map((e) => {
+                // Data em bloco (dia grande, mês embaixo) e, ao lado, o nome com as informações numa linha.
+                const dia = new Date(`${e.data}T12:00:00`);
+                const mes = dia.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "");
+                const semana = dia.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "");
+                const confirmados = e.inscritos?.length ?? 0;
+                const info = [
+                  semana.charAt(0).toUpperCase() + semana.slice(1),
+                  e.horaInicio ? e.horaInicio.replace(/^0(\d)/, "$1").replace(/:00$/, "h").replace(":", "h") : "",
+                  confirmados ? plural(confirmados, "confirmado") : "Sem confirmados",
+                ].filter(Boolean);
+                return (
+                  <li key={e.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                    <span className="flex size-12 shrink-0 flex-col items-center justify-center rounded-[var(--radius)] bg-primary-subtle text-primary" aria-label={formatShortDate(e.data)}>
+                      <span className="text-lg font-bold leading-none tabular-nums">{dia.getDate()}</span>
+                      <span className="mt-0.5 text-[11px] font-semibold leading-none">{mes}</span>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="line-clamp-2 break-words text-sm font-semibold leading-snug text-text [text-wrap:pretty]" title={e.titulo}>
+                        {e.titulo}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-text-light">{info.join(" · ")}</p>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
