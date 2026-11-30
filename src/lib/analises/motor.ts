@@ -549,3 +549,51 @@ export function periodoAnterior(p: Periodo): Periodo {
   const novoFim = new Date(inicio.getTime() - 86400000);
   return { de: iso(new Date(novoFim.getTime() - (dias - 1) * 86400000)), ate: iso(novoFim) };
 }
+
+export interface RegistrosDaLinha {
+  /** Lançamentos que entram no número da linha, mais recentes primeiro (ou maiores, em "maior distância"). */
+  lancamentos: (HistoricoPontoDoc & { nomeDoAtleta: string })[];
+  resumos: (HistoricoMensalDoc & { nomeDoAtleta: string })[];
+}
+
+/**
+ * De onde veio o número de uma linha: os mesmos atletas, período e filtros da
+ * análise, só os registros que caem naquela linha. Faltas justificadas não
+ * entram (não contam em nenhuma medida); em "Provas", só os eventos.
+ */
+export function registrosDaLinha(cfg: ConfigAnalise, entrada: DadosAnalise, chave: string): RegistrosDaLinha {
+  const porModalidade = cfg.equipe !== "todas" || cfg.linhas === "equipe" || cfg.colunas === "equipe";
+  const dados = porModalidade ? { ...entrada, ...separarPorModalidade(entrada) } : entrada;
+  const periodo = cfg.periodo;
+  const atletas = atletasDaAnalise(dados.atletas, cfg).filter((a) => valeNoPeriodo(a as AtletaNaModalidade, periodo.de, periodo.ate));
+  const porId = new Map(atletas.map((a) => [a.id, a]));
+  // Aderência é a agenda inteira: sem filtro de critério ou tipo.
+  const criterios = new Set(cfg.medida === "aderencia" ? [] : cfg.criterios);
+  const tipos = new Set(cfg.medida === "aderencia" ? [] : cfg.tipos);
+  const ref = periodo.ate;
+
+  const lancamentos = dados.lancamentos
+    .filter((l) => {
+      const a = porId.get(l.atletaId);
+      if (!a || l.estornado || l.dataTreino < periodo.de || l.dataTreino > periodo.ate || l.regraId === "falta_justificada") return false;
+      if (criterios.size && !criterios.has(l.regraId)) return false;
+      if (tipos.size && !tipos.has(l.tipoLancamento)) return false;
+      if (cfg.medida === "provas" && l.tipoLancamento !== "evento") return false;
+      return chaveDoLancamento(cfg.linhas, l, a, ref).chave === chave;
+    })
+    .map((l) => ({ ...l, nomeDoAtleta: porId.get(l.atletaId)!.nome }));
+  if (cfg.medida === "maiorDistancia") lancamentos.sort((a, b) => (Number(b.kmPercorrido) || 0) - (Number(a.kmPercorrido) || 0));
+  else lancamentos.sort((a, b) => b.dataTreino.localeCompare(a.dataTreino) || a.nomeDoAtleta.localeCompare(b.nomeDoAtleta, "pt-BR"));
+
+  const semResumo = (criterios.size > 0 || tipos.size > 0) || cfg.medida === "lancamentos" || cfg.medida === "provas" || cfg.medida === "maiorDistancia";
+  const resumos = semResumo
+    ? []
+    : dados.resumos
+        .filter((r) => {
+          const a = porId.get(r.atletaId);
+          return !!a && r.competencia >= periodo.de.slice(0, 7) && r.competencia <= periodo.ate.slice(0, 7) && chaveDoResumo(cfg.linhas, r, a, ref).chave === chave;
+        })
+        .map((r) => ({ ...r, nomeDoAtleta: porId.get(r.atletaId)!.nome }))
+        .sort((a, b) => b.competencia.localeCompare(a.competencia));
+  return { lancamentos, resumos };
+}

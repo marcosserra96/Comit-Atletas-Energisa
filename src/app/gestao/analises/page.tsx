@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { collection, getDocs } from "firebase/firestore";
-import { ChartColumnBig, Download, Link2, RotateCcw } from "lucide-react";
+import { Bookmark, ChartColumnBig, Download, ImageDown, Link2, RotateCcw, Trash2 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useActiveSession } from "@/lib/session/SessionProvider";
 import { temPermissao } from "@/lib/permissoes";
@@ -24,7 +24,14 @@ import {
   resolverPeriodo,
   type EscolhaAnalise,
 } from "@/lib/analises/config";
-import { DIMENSOES, MEDIDAS, combinacaoInvalida, executarAnalise, variacao } from "@/lib/analises/motor";
+import { DIMENSOES, MEDIDAS, combinacaoInvalida, executarAnalise, registrosDaLinha, variacao, type LinhaResultado } from "@/lib/analises/motor";
+import { NOME_MAXIMO, type AnaliseSalva } from "@/lib/analises/salvas";
+import { apiAutenticada } from "@/lib/apiCliente";
+import { idDoAtleta } from "@/lib/modalidade";
+import { Modal } from "@/components/ui/Modal";
+import { TextField } from "@/components/ui/TextField";
+import { FichaAtletaModal } from "../atletas/ficha/FichaAtletaModal";
+import { DetalheDaLinha } from "./DetalheDaLinha";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -53,6 +60,17 @@ export default function AnalisesPage() {
 
 function Analises() {
   const { show } = useToast();
+  const { usuario } = useActiveSession();
+  const podeVerFicha = temPermissao(usuario, "atletas");
+  // Detalhe de uma linha ("de onde veio esse número") e a ficha aberta a partir dele.
+  const [linhaAberta, setLinhaAberta] = useState<LinhaResultado | null>(null);
+  const [fichaId, setFichaId] = useState<string | null>(null);
+  // Análises salvas pelo comitê.
+  const [salvas, setSalvas] = useState<AnaliseSalva[] | null>(null);
+  const [salvando, setSalvando] = useState<{ nome: string } | null>(null);
+  const [gravando, setGravando] = useState(false);
+  const [gerandoImagem, setGerandoImagem] = useState(false);
+  const areaDaImagem = useRef<HTMLDivElement>(null);
   const regrasTreino = useRegrasDeTreino();
   const diasTreino = useDiasTreino();
   const trimestres = useTrimestresDoCalendario();
@@ -91,6 +109,16 @@ function Analises() {
     return () => window.clearTimeout(id);
   }, [carregar]);
 
+  const carregarSalvas = useCallback(() => {
+    apiAutenticada<{ analises: AnaliseSalva[] }>("/api/analises/salvas")
+      .then((r) => setSalvas(r.analises))
+      .catch(() => setSalvas([]));
+  }, []);
+  useEffect(() => {
+    const id = window.setTimeout(carregarSalvas, 0);
+    return () => window.clearTimeout(id);
+  }, [carregarSalvas]);
+
   const mudar = useCallback((parcial: Partial<EscolhaAnalise>) => {
     setEscolha((atual) => {
       const nova = { ...(atual ?? ESCOLHA_PADRAO), ...parcial };
@@ -114,6 +142,15 @@ function Analises() {
       hoje,
     });
   }, [escolha, periodo, dados, regrasTreino, diasTreino, hoje, invalida]);
+
+  const dadosAnalise = useMemo(
+    () => (dados && regrasTreino ? { atletas: dados.atletas, lancamentos: dados.lancamentos, resumos: dados.resumos, regrasTreino, diasTreino, hoje } : null),
+    [dados, regrasTreino, diasTreino, hoje],
+  );
+  const registros = useMemo(
+    () => (linhaAberta && escolha && periodo && dadosAnalise ? registrosDaLinha(configDaEscolha(escolha, periodo), dadosAnalise, linhaAberta.chave) : null),
+    [linhaAberta, escolha, periodo, dadosAnalise],
+  );
 
   const criterios = useMemo(
     () => (dados?.regras ?? []).map((r) => ({ id: r.id, descricao: r.descricao })).sort((a, b) => a.descricao.localeCompare(b.descricao, "pt-BR")),
@@ -143,6 +180,67 @@ function Analises() {
       show("success", "Link copiado. Quem tiver acesso a Análises abre a mesma análise.");
     } catch {
       show("info", "Não deu para copiar. Copie o endereço da barra do navegador.");
+    }
+  }
+
+  const consultaAtual = escreverEscolha(escolha) || "?";
+  const salvaAtiva = salvas?.find((x) => x.consulta === consultaAtual);
+
+  async function salvarAnalise() {
+    if (!salvando) return;
+    setGravando(true);
+    try {
+      const r = await apiAutenticada<{ substituiu: boolean }>("/api/analises/salvas", { method: "POST", body: JSON.stringify({ nome: salvando.nome, consulta: consultaAtual }) });
+      show("success", r.substituiu ? `"${salvando.nome.trim()}" atualizada.` : `"${salvando.nome.trim()}" salva para o comitê.`);
+      setSalvando(null);
+      carregarSalvas();
+    } catch (e) {
+      show("error", e instanceof Error ? e.message : "Não foi possível salvar agora.");
+    } finally {
+      setGravando(false);
+    }
+  }
+
+  async function apagarSalva(a: AnaliseSalva) {
+    try {
+      await apiAutenticada("/api/analises/salvas", { method: "DELETE", body: JSON.stringify({ id: a.id }) });
+      setSalvas((atual) => atual?.filter((x) => x.id !== a.id) ?? null);
+      show("success", `"${a.nome}" apagada das salvas.`, {
+        acao: {
+          rotulo: "Desfazer",
+          onClick: () =>
+            void apiAutenticada("/api/analises/salvas", { method: "POST", body: JSON.stringify({ nome: a.nome, consulta: a.consulta }) }).then(carregarSalvas, () => show("error", "Não foi possível desfazer.")),
+        },
+      });
+    } catch (e) {
+      show("error", e instanceof Error ? e.message : "Não foi possível apagar agora.");
+    }
+  }
+
+  /** Título, números e gráfico numa imagem para o grupo ou para um slide. */
+  async function baixarImagem() {
+    const area = areaDaImagem.current;
+    if (!area || !escolha || !periodo) return;
+    setGerandoImagem(true);
+    try {
+      const { toPng } = await import("html-to-image");
+      const fundo = getComputedStyle(area.closest("[data-cartao-analise]") ?? area).backgroundColor || "#ffffff";
+      const url = await toPng(area, {
+        pixelRatio: 2,
+        backgroundColor: fundo,
+        style: { padding: "24px" },
+        width: area.offsetWidth + 48,
+        height: area.offsetHeight + 48,
+        filter: (no) => !(no instanceof HTMLElement && no.dataset.foraDaImagem !== undefined),
+      });
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `analise-${escolha.medida}-por-${escolha.linhas}-${periodo.periodo.de}.png`;
+      a.click();
+    } catch {
+      show("error", "Não foi possível gerar a imagem agora. Tente de novo.");
+    } finally {
+      setGerandoImagem(false);
     }
   }
 
@@ -202,6 +300,42 @@ function Analises() {
         </div>
       </section>
 
+      {salvas && salvas.length > 0 ? (
+        <section aria-labelledby="salvas-titulo" className="flex flex-col gap-2.5">
+          <h2 id="salvas-titulo" className="text-sm font-bold text-text">
+            Salvas pelo comitê
+          </h2>
+          <ul className="flex flex-wrap gap-2">
+            {salvas.map((a) => {
+              const ativaSalva = a.consulta === consultaAtual;
+              return (
+                <li key={a.id} className={cn("group flex items-center rounded-full border pl-1 transition-colors", ativaSalva ? "border-primary bg-primary-subtle" : "border-border bg-bg-card hover:border-primary/40")}>
+                  <button
+                    type="button"
+                    onClick={() => mudar(lerEscolha(a.consulta))}
+                    aria-pressed={ativaSalva}
+                    title={a.criadoPorNome ? `Salva por ${a.criadoPorNome.split(" ")[0]}` : undefined}
+                    className={cn("flex min-h-9 items-center gap-1.5 rounded-full px-2.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", ativaSalva ? "text-primary" : "text-text")}
+                  >
+                    <Bookmark className="size-3.5 shrink-0" aria-hidden="true" />
+                    {a.nome}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void apagarSalva(a)}
+                    aria-label={`Apagar a análise salva ${a.nome}`}
+                    title="Apagar das salvas"
+                    className="mr-1 flex size-7 items-center justify-center rounded-full text-text-muted hover:bg-danger/10 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+
       <Construtor escolha={escolha} mudar={mudar} criterios={criterios} />
 
       {erro ? (
@@ -216,7 +350,8 @@ function Analises() {
       {invalida ? null : !resultado ? (
         erro ? null : <Card className="h-72 animate-pulse" aria-label="Calculando" />
       ) : (
-        <Card className="flex flex-col gap-5">
+        <Card className="flex flex-col gap-5" data-cartao-analise="">
+          <div ref={areaDaImagem} className="flex flex-col gap-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <h2 className="text-lg font-extrabold leading-tight text-text [text-wrap:balance]">{titulo}</h2>
@@ -226,7 +361,15 @@ function Analises() {
               </p>
               <p className="text-xs text-text-light first-letter:uppercase">{filtrosTexto.join(", ")}</p>
             </div>
-            <div className="flex shrink-0 gap-2">
+            <div className="flex shrink-0 flex-wrap gap-2" data-fora-da-imagem="">
+              <Button variant="secondary" size="sm" onClick={() => setSalvando({ nome: salvaAtiva?.nome ?? titulo })}>
+                <Bookmark className="size-4" aria-hidden="true" />
+                {salvaAtiva ? "Salva" : "Salvar"}
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => void baixarImagem()} loading={gerandoImagem} disabled={!resultado.linhas.length}>
+                <ImageDown className="size-4" aria-hidden="true" />
+                Imagem
+              </Button>
               <Button variant="secondary" size="sm" onClick={() => void copiarLink()}>
                 <Link2 className="size-4" aria-hidden="true" />
                 Copiar link
@@ -282,25 +425,75 @@ function Analises() {
                 ]}
               />
               {resultado.colunas ? (
-                <TabelaCruzada resultado={resultado} medida={escolha.medida} rotuloLinha={DIMENSOES[escolha.linhas].rotulo} />
+                <TabelaCruzada resultado={resultado} medida={escolha.medida} rotuloLinha={DIMENSOES[escolha.linhas].rotulo} onAbrirLinha={setLinhaAberta} />
               ) : (
                 <>
                   <Grafico resultado={resultado} medida={escolha.medida} linhas={escolha.linhas} comparando={comparando} porVariacao={porVariacao} rotuloAtual={periodo.titulo} rotuloAnterior={periodo.tituloAnterior} />
-                  <TabelaResultado
-                    key={`${escolha.medida}-${escolha.linhas}`}
-                    resultado={resultado}
-                    medida={escolha.medida}
-                    rotuloLinha={DIMENSOES[escolha.linhas].rotulo}
-                    comparando={comparando}
-                    porVariacao={porVariacao}
-                    mostrarPosicao={escolha.linhas === "atleta"}
-                  />
+                  {/* A tabela fica fora da imagem: o gráfico já mostra os mesmos números. */}
+                  <div data-fora-da-imagem="" className="flex flex-col gap-2">
+                    <p className="text-xs text-text-light">Clique num nome para ver os lançamentos que formam o número.</p>
+                    <TabelaResultado
+                      key={`${escolha.medida}-${escolha.linhas}`}
+                      resultado={resultado}
+                      medida={escolha.medida}
+                      rotuloLinha={DIMENSOES[escolha.linhas].rotulo}
+                      comparando={comparando}
+                      porVariacao={porVariacao}
+                      mostrarPosicao={escolha.linhas === "atleta"}
+                      onAbrirLinha={setLinhaAberta}
+                    />
+                  </div>
                 </>
               )}
             </>
           )}
+          </div>
         </Card>
       )}
+      <DetalheDaLinha
+        linha={linhaAberta}
+        registros={registros}
+        medida={escolha.medida}
+        porAtleta={escolha.linhas === "atleta"}
+        periodoTitulo={periodo.titulo}
+        onFechar={() => setLinhaAberta(null)}
+        onAbrirFicha={
+          escolha.linhas === "atleta" && podeVerFicha && linhaAberta
+            ? () => {
+                setFichaId(idDoAtleta(linhaAberta.chave));
+                setLinhaAberta(null);
+              }
+            : undefined
+        }
+      />
+      <FichaAtletaModal atleta={dados?.atletas.find((a) => a.id === fichaId) ?? null} onClose={() => setFichaId(null)} />
+
+      <Modal
+        open={!!salvando}
+        onClose={() => setSalvando(null)}
+        title={salvaAtiva ? "Atualizar a análise salva" : "Salvar para o comitê"}
+        description="Fica no topo da página, ao lado das prontas, para todos com acesso a Análises. Com o mesmo nome, substitui a anterior."
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setSalvando(null)}>
+              Cancelar
+            </Button>
+            <Button onClick={() => void salvarAnalise()} loading={gravando} disabled={!salvando?.nome.trim()}>
+              Salvar
+            </Button>
+          </>
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void salvarAnalise();
+          }}
+        >
+          <TextField label="Nome" value={salvando?.nome ?? ""} maxLength={NOME_MAXIMO} autoFocus onChange={(e) => setSalvando({ nome: e.target.value })} placeholder="Ex.: Km do ano para o troféu" />
+        </form>
+      </Modal>
     </div>
   );
 }
