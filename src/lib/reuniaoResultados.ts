@@ -164,7 +164,8 @@ export function estiloSalvo(layout: SlideLivre["layout"], estilo: Partial<Estilo
   return Object.keys(out).length ? out : undefined;
 }
 
-export type TransicaoSlide = "nenhuma" | "esmaecer" | "deslizar" | "zoom";
+/** "varrer": uma faixa diagonal (lime e laranja) atravessa e revela o slide seguinte. */
+export type TransicaoSlide = "nenhuma" | "esmaecer" | "deslizar" | "zoom" | "varrer";
 
 /** Visual da apresentação inteira: o original (fundos ilustrados) ou o esportivo (layout editorial, movimento). */
 export type EstiloApresentacao = "classico" | "esportivo";
@@ -174,12 +175,6 @@ export interface TemaReuniao {
   /** Fonte dos slides no estilo Clássico (o Esportivo tem a tipografia dele). */
   fonte: FonteSlide;
   transicao: TransicaoSlide;
-  /**
-   * Estilo Esportivo: entre slides ligados (abertura e o primeiro slide da
-   * seção, páginas da mesma tabela, pódio e destaque do mesmo atleta), o que
-   * se repete desliza em vez de trocar. Nos demais, vale a `transicao`.
-   */
-  transformar: boolean;
   /** Os elementos de cada slide entram um a um. */
   animacoes: boolean;
   /** No pódio, cada clique revela um lugar: 3º, 2º e por fim o 1º. */
@@ -194,55 +189,14 @@ export const FATOR_VELOCIDADE: Record<VelocidadeAnimacao, number> = { lenta: 1.7
 
 export function temaDaReuniao(tema: Partial<TemaReuniao> | undefined): TemaReuniao {
   const t = tema ?? {};
-  // "transformar" chegou a ser uma transição para todos os slides; agora é o ajuste à parte.
-  const antigo = (t.transicao as string) === "transformar";
   return {
     estilo: t.estilo === "esportivo" ? "esportivo" : "classico",
     fonte: (["barlow", "condensada", "montserrat", "dmsans", "segoe", "serifada"] as const).includes(t.fonte as FonteSlide) ? (t.fonte as FonteSlide) : "barlow",
-    transicao: (["nenhuma", "esmaecer", "deslizar", "zoom"] as const).includes(t.transicao as TransicaoSlide) ? (t.transicao as TransicaoSlide) : "esmaecer",
-    transformar: antigo || t.transformar !== false,
+    transicao: (["nenhuma", "esmaecer", "deslizar", "zoom", "varrer"] as const).includes(t.transicao as TransicaoSlide) ? (t.transicao as TransicaoSlide) : "esmaecer",
     animacoes: t.animacoes !== false,
     revelarPodio: t.revelarPodio !== false,
     velocidade: (["lenta", "normal", "rapida"] as const).includes(t.velocidade as VelocidadeAnimacao) ? (t.velocidade as VelocidadeAnimacao) : "normal",
   };
-}
-
-/** Papéis que deslizam no "Transformar" (cada slide marca os elementos que têm cada papel). */
-export type PapelTransformar = "painel" | "secao" | "rotulo" | "titulo" | "foto" | "rodape";
-
-/** Atletas com foto no slide (pódio, prêmio e destaques). */
-function atletasDoSlide(s: SlideDef): string[] {
-  if (s.tipo === "podio") return s.podio.flatMap((d) => d.atletas.map((a) => a.id));
-  if (s.tipo === "premio") return s.colocados.map((c) => c.atleta.id);
-  if (s.tipo === "destaques") return s.itens.map((d) => d.atleta.id);
-  return [];
-}
-
-/** Slides do Esportivo com cabeçalho (rótulo e título à esquerda). */
-const COM_CABECALHO = new Set<SlideDef["tipo"]>(["totais", "podio", "premio", "regras", "agenda", "classificacao", "novos", "aniversariantes", "sorteio"]);
-const comCabecalho = (s: SlideDef) => COM_CABECALHO.has(s.tipo) || (s.tipo === "destaques" && s.itens.length > 1);
-
-/**
- * Quando dois slides vizinhos estão ligados, o que deve deslizar de um para o
- * outro. null: não há ligação, vale a transição normal. `x` vem antes de `y`
- * na apresentação (ao voltar um slide, passe na mesma ordem: o movimento se desfaz).
- *
- * - Capa e a primeira abertura: o painel da foto troca de imagem no lugar.
- * - Abertura e o primeiro slide da seção: o nome da seção encolhe até virar o rótulo.
- * - Dois slides do mesmo tipo (páginas da tabela, pódio da corrida e da bike):
- *   cabeçalho e rodapé ficam, só o conteúdo troca; atleta repetido desliza.
- * - Pódio, prêmio e destaques com o mesmo atleta: a foto dele vai de um para o outro.
- */
-export function papeisDoTransformar(x: SlideDef | undefined, y: SlideDef | undefined): PapelTransformar[] | null {
-  if (!x || !y) return null;
-  const par = (a: SlideDef["tipo"], b: SlideDef["tipo"]) => (x.tipo === a && y.tipo === b) || (x.tipo === b && y.tipo === a);
-  if (par("capa", "divisoria")) return ["painel"];
-  // Só a abertura e o slide logo depois dela (o fim de uma seção não "vira" a próxima abertura).
-  if (x.tipo === "divisoria" && comCabecalho(y)) return ["secao", "rodape"];
-  if (x.tipo === y.tipo && (comCabecalho(x) || x.tipo === "destaques")) return ["rotulo", "titulo", "rodape", "foto"];
-  const ids = new Set(atletasDoSlide(x));
-  if (ids.size && atletasDoSlide(y).some((id) => ids.has(id))) return ["foto", "rodape"];
-  return null;
 }
 
 /** Quantos cliques um slide tem antes de passar para o próximo (pódio revelado aos poucos). */

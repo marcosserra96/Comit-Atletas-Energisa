@@ -71,8 +71,6 @@ import {
   duplicarReuniao,
   FATOR_VELOCIDADE,
   passosDoSlide,
-  papeisDoTransformar,
-  type PapelTransformar,
   pessoasNosSlides,
   type ModeloDeReuniao,
   type ReuniaoResultadosDoc,
@@ -563,7 +561,7 @@ export default function ReuniaoResultadosPage() {
     return slides.map((sl, i) => ({ atual: i + 1, total: slides.length, rodape, secao: sl.tipo === "divisoria" ? ++secao : undefined }));
   }, [calculo, rascunho?.periodo.nome, rascunho?.periodo.inicio]);
   const renderSlide = useCallback(
-    (i: number, paraPdf = false, aoVivo?: { passo?: number; aoVivo?: boolean; transformar?: readonly PapelTransformar[] | null }) =>
+    (i: number, paraPdf = false, aoVivo?: { passo?: number; aoVivo?: boolean; saindo?: boolean }) =>
       calculo?.slides[i] ? (
         <SlideReuniao
           slide={calculo.slides[i]}
@@ -578,21 +576,15 @@ export default function ReuniaoResultadosPage() {
           tema={tema}
           moldura={molduras[i]}
           passo={aoVivo && (tema.revelarPodio || calculo.slides[i].tipo === "destaques") ? aoVivo.passo : undefined}
-          animar={!!aoVivo?.aoVivo && tema.animacoes}
+          animar={!!aoVivo?.aoVivo && !aoVivo.saindo && tema.animacoes}
           aoVivo={!!aoVivo?.aoVivo}
-          transformar={aoVivo?.transformar}
           textos={textos}
           enquetes={enquetes}
         />
       ) : null,
     [calculo, fotos, imagens, qrPresenca, semPermissao, qrApp, urlApp, presentes, sorteio.estado, tema, textos, enquetes, molduras],
   );
-  const renderNaApresentacao = useCallback((i: number, opcoes?: { passo?: number; aoVivo?: boolean; transformar?: readonly PapelTransformar[] | null }) => renderSlide(i, false, opcoes ?? {}), [renderSlide]);
-  // "Transformar" só no Esportivo, com o ajuste ligado, e entre slides ligados.
-  const transformarNaApresentacao = useCallback(
-    (antes: number, depois: number) => (tema.estilo === "esportivo" && tema.transformar ? papeisDoTransformar(calculo?.slides[antes], calculo?.slides[depois]) : null),
-    [calculo, tema.estilo, tema.transformar],
-  );
+  const renderNaApresentacao = useCallback((i: number, opcoes?: { passo?: number; aoVivo?: boolean; saindo?: boolean }) => renderSlide(i, false, opcoes ?? {}), [renderSlide]);
   const passosNaApresentacao = useCallback((i: number) => passosDoSlide(calculo?.slides[i], tema), [calculo, tema]);
 
   const rascunhoAtual = useRef(rascunho);
@@ -1428,7 +1420,6 @@ export default function ReuniaoResultadosPage() {
           renderSlide={renderNaApresentacao}
           passos={passosNaApresentacao}
           transicao={tema.transicao}
-          transformar={transformarNaApresentacao}
           velocidade={FATOR_VELOCIDADE[tema.velocidade]}
           secao={secaoDoSlide}
           minutosPlanejados={minutosPlanejados}

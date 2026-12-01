@@ -30,7 +30,7 @@ import { SlideFala, SlideRetrospectiva } from "@/components/reuniao/SlidesFalaRe
 import { ContextoSlide, Linha, T, kmInteiro, nomeCurto } from "@/components/reuniao/slideComum";
 import { ContagemEsportiva, EnqueteEsportiva, SorteioEsportivo, TITULOS_ESPORTIVOS, slideEsportivo } from "@/components/reuniao/SlidesEsportivos";
 import type { MolduraSlide } from "@/components/reuniao/slideComum";
-import { ESCALA_TAMANHO, FONTES_SLIDE, fundoEscuro, type EstiloLivre, type TemaReuniao, type FundoDivisoria, type LinhaResultado, type PapelTransformar, type SlideDef } from "@/lib/reuniaoResultados";
+import { ESCALA_TAMANHO, FONTES_SLIDE, fundoEscuro, type EstiloLivre, type TemaReuniao, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
 
 /** Tamanho nativo de cada slide; a tela escala para caber. */
 export const SLIDE_L = 1920;
@@ -1226,7 +1226,6 @@ export function SlideReuniao({
   aoVivo = false,
   enquetes,
   moldura,
-  transformar,
 }: {
   slide: SlideDef;
   fotos: Record<string, string>;
@@ -1252,19 +1251,16 @@ export function SlideReuniao({
   aoVivo?: boolean;
   /** Votos ao vivo das enquetes, por id da pesquisa. */
   enquetes?: Record<string, EstadoEnquete>;
-  /** "Transformar" em curso (só no slide ao vivo): papéis que deslizam para o vizinho. */
-  transformar?: readonly PapelTransformar[] | null;
 }) {
-  const morph = aoVivo && tema?.estilo === "esportivo" && transformar ? transformar : undefined;
   if (tema?.estilo === "esportivo") {
     // Tipos ainda sem desenho próprio caem no Clássico logo abaixo.
     const esportivo = slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemPermissao, qrApp, urlApp, presentes, passo, moldura });
-    if (esportivo) return <ContextoSlide.Provider value={{ animar, textos, esportivo: true, moldura, morph }}>{esportivo}</ContextoSlide.Provider>;
+    if (esportivo) return <ContextoSlide.Provider value={{ animar, textos, esportivo: true, moldura }}>{esportivo}</ContextoSlide.Provider>;
   }
   // No Esportivo, o que fica com o desenho Clássico (retrospectiva) usa a tipografia dele.
   const familia = tema?.estilo === "esportivo" ? TITULOS_ESPORTIVOS : tema && tema.fonte !== "barlow" ? FONTES_SLIDE[tema.fonte].familia : undefined;
   return (
-    <ContextoSlide.Provider value={{ familia, animar, textos, esportivo: tema?.estilo === "esportivo", moldura, morph }}>
+    <ContextoSlide.Provider value={{ familia, animar, textos, esportivo: tema?.estilo === "esportivo", moldura }}>
       <ConteudoDoSlide slide={slide} fotos={fotos} imagens={imagens} qrPresenca={qrPresenca} presencaSemPermissao={presencaSemPermissao} qrApp={qrApp} urlApp={urlApp} presentes={presentes} sorteio={sorteio} passo={passo} aoVivo={aoVivo} enquetes={enquetes} />
     </ContextoSlide.Provider>
   );

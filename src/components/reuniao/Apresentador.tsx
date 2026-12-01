@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, MonitorUp, Smartphone, X } from "lucide-react";
 import { useControleRemoto } from "@/components/reuniao/useControleRemoto";
 import { PainelControleRemoto } from "@/components/reuniao/PainelControleRemoto";
 import { cn } from "@/lib/cn";
 import { SLIDE_A, SLIDE_L } from "@/components/reuniao/SlidesReuniao";
-import type { PapelTransformar, TransicaoSlide } from "@/lib/reuniaoResultados";
+import type { TransicaoSlide } from "@/lib/reuniaoResultados";
 
 /** Mostra um slide 1920×1080 escalado para a largura do contêiner. */
 /**
@@ -134,6 +134,9 @@ function Telao({ janela, children }: { janela: Window; children: ReactNode }) {
   );
 }
 
+/** Duração da troca de slide (velocidade normal). O slide que sai fica embaixo durante ela. */
+const TRANSICAO_MS = 620;
+
 /** Durações das animações (globals.css) para a velocidade escolhida: 1 = normal. */
 function duracoes(fator: number): CSSProperties {
   const ms = (n: number) => `${Math.round(n * fator)}ms`;
@@ -147,7 +150,7 @@ function duracoes(fator: number): CSSProperties {
     "--t-podio": ms(750),
     "--t-podio-texto": ms(500),
     "--t-podio-atraso": ms(250),
-    "--t-transicao": ms(480),
+    "--t-transicao": ms(TRANSICAO_MS),
     "--t-traco": ms(1200),
     "--t-vira": ms(900),
   } as CSSProperties;
@@ -169,7 +172,6 @@ export function Apresentador({
   acao,
   passos,
   transicao = "esmaecer",
-  transformar,
   velocidade = 1,
   secao,
   minutosPlanejados = 0,
@@ -178,9 +180,9 @@ export function Apresentador({
   inicial: number;
   /**
    * `passo`: cliques já dados no slide (pódio revelado aos poucos); `aoVivo`: anima a entrada;
-   * `transformar`: papéis que deslizam na troca em curso (só no slide ao vivo).
+   * `saindo`: o slide que está saindo na transição (parado, sem animar de novo).
    */
-  renderSlide: (indice: number, opcoes?: { passo?: number; aoVivo?: boolean; transformar?: readonly PapelTransformar[] | null }) => ReactNode;
+  renderSlide: (indice: number, opcoes?: { passo?: number; aoVivo?: boolean; saindo?: boolean }) => ReactNode;
   onFechar: () => void;
   rotulo?: (indice: number) => string;
   nota?: (indice: number) => string;
@@ -190,11 +192,6 @@ export function Apresentador({
   /** Cliques que o slide tem antes de passar ao próximo. */
   passos?: (indice: number) => number;
   transicao?: TransicaoSlide;
-  /**
-   * Entre dois slides vizinhos (na ordem da apresentação), o que desliza no
-   * lugar da transição normal; null quando não estão ligados.
-   */
-  transformar?: (antes: number, depois: number) => readonly PapelTransformar[] | null;
   /** Multiplica a duração das animações (1 = normal). */
   velocidade?: number;
   /** Seção do roteiro do slide e os minutos planejados para ela. */
@@ -212,35 +209,29 @@ export function Apresentador({
   });
   // Quando a seção muda, o relógio "nesta parte" recomeça.
   const [parte, setParte] = useState(() => ({ id: secao?.(pos.indice)?.id ?? "", em: Date.now() }));
-  // "Transformar": só entre slides vizinhos ligados (abertura e o slide seguinte, páginas
-  // da mesma tabela, pódio e destaque do mesmo atleta). A troca acontece dentro de uma
-  // View Transition do documento que mostra o slide (o telão, quando aberto); os papéis
-  // ligados ganham nome nos dois slides e deslizam. Nas outras trocas, a transição normal.
-  const docDoSlide = useRef<Document | null>(null);
-  const transformarRef = useRef(transformar);
+  // O slide que sai fica embaixo do novo enquanto a transição acontece (empurrar, faixa, aproximar).
+  const [saindo, setSaindo] = useState<{ indice: number; passo: number; vez: number } | null>(null);
+  const fimDaSaida = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const transicaoRef = useRef({ transicao, velocidade });
   useEffect(() => {
-    transformarRef.current = transformar;
+    transicaoRef.current = { transicao, velocidade };
   });
-  const [papeis, setPapeis] = useState<readonly PapelTransformar[] | null>(null);
   const setPos = useCallback((prox: { indice: number; passo: number }) => {
-    const antes = posRef.current.indice;
-    const idAntes = secaoRef.current?.(antes)?.id ?? "";
+    const antes = posRef.current;
+    const idAntes = secaoRef.current?.(antes.indice)?.id ?? "";
     const idDepois = secaoRef.current?.(prox.indice)?.id ?? "";
     posRef.current = prox;
-    const doc = docDoSlide.current ?? document;
-    // Navegador sem View Transitions: fica a transição normal.
-    const suporta = typeof (doc as { startViewTransition?: unknown }).startViewTransition === "function";
-    const vizinho = Math.abs(prox.indice - antes) === 1;
-    const ligados = vizinho && suporta && !doc.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches ? transformarRef.current?.(Math.min(antes, prox.indice), Math.max(antes, prox.indice)) : null;
-    if (ligados?.length) {
-      // Primeiro o slide atual ganha os nomes (para a foto "de antes"), depois troca.
-      flushSync(() => setPapeis(ligados));
-      doc.startViewTransition(() => flushSync(() => setPosEstado(prox)));
-    } else {
-      setPapeis(null);
-      setPosEstado(prox);
+    const { transicao: t, velocidade: v } = transicaoRef.current;
+    if (prox.indice !== antes.indice && t !== "nenhuma" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setSaindo({ indice: antes.indice, passo: antes.passo, vez: Date.now() });
+      if (fimDaSaida.current) clearTimeout(fimDaSaida.current);
+      fimDaSaida.current = setTimeout(() => setSaindo(null), TRANSICAO_MS * v + 80);
     }
+    setPosEstado(prox);
     if (idAntes !== idDepois) setParte({ id: idDepois, em: Date.now() });
+  }, []);
+  useEffect(() => () => {
+    if (fimDaSaida.current) clearTimeout(fimDaSaida.current);
   }, []);
   const passosRef = useRef(passos);
   useEffect(() => {
@@ -253,13 +244,6 @@ export function Apresentador({
   const [controles, setControles] = useState(true);
   const [cheia, setCheia] = useState(false);
   const [telao, setTelao] = useState<{ janela: Window; alvo: HTMLElement } | null>(null);
-  useEffect(() => {
-    const doc = telao?.janela.document ?? document;
-    docDoSlide.current = doc;
-    // Duração do "Transformar" segue a velocidade escolhida.
-    doc.documentElement.style.setProperty("--t-morph", `${Math.round(700 * velocidade)}ms`);
-    doc.documentElement.style.setProperty("--t-morph-saida", `${Math.round(350 * velocidade)}ms`);
-  }, [telao, velocidade]);
   const [inicio, setInicio] = useState(() => Date.now());
   const [agora, setAgora] = useState(() => Date.now());
   const toque = useRef<number | null>(null);
@@ -364,12 +348,28 @@ export function Apresentador({
     setTelao({ janela, alvo });
   }
 
-  /** Troca de slide com a transição escolhida (a chave remonta o slide e repete a animação). */
-  // Durante o "Transformar", a View Transition faz o movimento: sem a classe de transição.
-  const classe = transicao === "nenhuma" || papeis ? undefined : `transicao-${transicao}`;
-  const comTransicao = (no: ReactNode) => (
-    <div key={indice} className={classe} style={{ width: SLIDE_L, height: SLIDE_A, ...duracoes(velocidade) }}>
-      {no}
+  /**
+   * Troca de slide com a transição escolhida: o novo entra por cima do que sai (a chave
+   * remonta o slide e repete a animação). Na "Faixa", uma faixa diagonal lime e laranja
+   * atravessa a tela na borda do novo slide.
+   */
+  const classe = transicao === "nenhuma" ? undefined : `transicao-${transicao}`;
+  const slideAoVivo = () => (
+    <div style={{ position: "relative", width: SLIDE_L, height: SLIDE_A, overflow: "hidden", ...duracoes(velocidade) }}>
+      {saindo && saindo.indice !== indice ? (
+        <div key={`sai-${saindo.vez}`} className={`saida-${transicao}`} style={{ position: "absolute", inset: 0 }} aria-hidden="true">
+          {renderSlide(saindo.indice, { passo: saindo.passo, aoVivo: true, saindo: true })}
+        </div>
+      ) : null}
+      <div key={indice} className={saindo ? classe : undefined} style={{ position: "absolute", inset: 0 }}>
+        {renderSlide(indice, { passo, aoVivo: true })}
+      </div>
+      {saindo && transicao === "varrer" ? (
+        <div key={`faixa-${saindo.vez}`} className="faixa-varre" aria-hidden="true">
+          <span />
+          <span />
+        </div>
+      ) : null}
     </div>
   );
 
@@ -430,7 +430,7 @@ export function Apresentador({
     const revelaAqui = passo < totalPassos;
     return (
       <div ref={raiz} role="dialog" aria-modal="true" aria-label="Tela do apresentador" className="fixed inset-0 z-[100] flex flex-col bg-[#0b1220] text-white">
-        {createPortal(<Telao janela={telao.janela}>{comTransicao(renderSlide(indice, { passo, aoVivo: true, transformar: papeis }))}</Telao>, telao.alvo)}
+        {createPortal(<Telao janela={telao.janela}>{slideAoVivo()}</Telao>, telao.alvo)}
         <div className="flex items-center gap-4 border-b border-white/10 px-6 py-3">
           <p className="text-sm font-semibold text-white/70">Tela do apresentador</p>
           <p className="ml-auto text-sm tabular-nums text-white/70">
@@ -545,7 +545,7 @@ export function Apresentador({
       }}
     >
       <div style={{ width: SLIDE_L * escala, height: SLIDE_A * escala, position: "relative", overflow: "hidden" }}>
-        <div style={{ width: SLIDE_L, height: SLIDE_A, transform: `scale(${escala})`, transformOrigin: "top left" }}>{comTransicao(renderSlide(indice, { passo, aoVivo: true, transformar: papeis }))}</div>
+        <div style={{ width: SLIDE_L, height: SLIDE_A, transform: `scale(${escala})`, transformOrigin: "top left" }}>{slideAoVivo()}</div>
       </div>
       {painel}
 
