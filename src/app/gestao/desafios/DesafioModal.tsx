@@ -137,7 +137,7 @@ export function DesafioModal({
       open={aberto}
       onClose={onFechar}
       mobileSheet
-      size="md"
+      size="xl"
       title={editando ? "Editar desafio" : "Novo desafio"}
       description="Quem cumprir a meta dentro do período ganha a medalha e, se você quiser, pontos."
       footer={
@@ -151,7 +151,9 @@ export function DesafioModal({
         </div>
       }
     >
-      <div className="flex flex-col gap-5">
+      {/* No computador, duas colunas: o desafio à esquerda e a medalha à direita (sem rolar). */}
+      <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_19rem] md:gap-6">
+        <div className="flex flex-col gap-4">
         <TextField
           label="Nome do desafio"
           placeholder="Ex.: Outubro Rosa"
@@ -160,7 +162,6 @@ export function DesafioModal({
           onChange={(e) => mudar({ titulo: e.target.value })}
           action={<span className="text-xs tabular-nums text-text-muted">{d.titulo.length}/{LIMITE_TITULO_DESAFIO}</span>}
         />
-
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-text">Quem participa</span>
           <SegmentedControl<ModalidadeDesafio>
@@ -173,7 +174,6 @@ export function DesafioModal({
             ]}
           />
         </div>
-
         <fieldset className="flex flex-col gap-1.5">
           <legend id={idTipo} className="mb-1.5 text-sm font-medium text-text">
             O que conta
@@ -200,68 +200,114 @@ export function DesafioModal({
             })}
           </div>
         </fieldset>
-
-        <div className={cn("grid gap-3", duasMetas ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-2")}>
-          {duasMetas ? (
-            <>
-              <CampoMeta label="Meta da Corrida (km)" valor={metas.corrida} onChange={(v) => setMetas((m) => ({ ...m, corrida: v }))} />
-              <CampoMeta label="Meta da Bike (km)" valor={metas.bicicleta} onChange={(v) => setMetas((m) => ({ ...m, bicicleta: v }))} />
-            </>
-          ) : (
-            <CampoMeta label={`Meta (${info.plural})`} valor={metas.corrida} onChange={(v) => setMetas({ corrida: v, bicicleta: v })} />
-          )}
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <div className="grid grid-cols-2 gap-3">
+          {/* Meta e período na mesma linha (no km com as duas equipes, as metas ganham uma linha). */}
+          <div className="flex flex-col gap-2">
+            <div className={cn("grid gap-3", duasMetas ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2 sm:grid-cols-3")}>
+              {duasMetas ? (
+                <>
+                  <CampoMeta label="Meta Corrida (km)" valor={metas.corrida} onChange={(v) => setMetas((m) => ({ ...m, corrida: v }))} />
+                  <CampoMeta label="Meta Bike (km)" valor={metas.bicicleta} onChange={(v) => setMetas((m) => ({ ...m, bicicleta: v }))} />
+                </>
+              ) : (
+                <div className="col-span-2 sm:col-span-1">
+                  <CampoMeta label={`Meta (${info.plural})`} valor={metas.corrida} onChange={(v) => setMetas({ corrida: v, bicicleta: v })} />
+                </div>
+              )}
             <TextField label="Começa em" type="date" value={d.inicio} onChange={(e) => mudar({ inicio: e.target.value })} />
-            <TextField label="Termina em" type="date" value={d.fim} min={d.inicio} onChange={(e) => mudar({ fim: e.target.value })} />
-          </div>
+              <TextField label="Termina em" type="date" value={d.fim} min={d.inicio} onChange={(e) => mudar({ fim: e.target.value })} />
+            </div>
           <div className="flex flex-wrap gap-2">
-            {[
-              { rotulo: "Este mês", ...mesInteiro(0) },
-              { rotulo: "Próximo mês", ...mesInteiro(1) },
-            ].map((p) => {
-              const ativo = d.inicio === p.inicio && d.fim === p.fim;
-              return (
-                <button
-                  key={p.rotulo}
-                  type="button"
-                  aria-pressed={ativo}
-                  onClick={() => mudar({ inicio: p.inicio, fim: p.fim })}
-                  className={cn(
-                    "min-h-9 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary pointer-coarse:min-h-11",
-                    ativo ? "border-primary bg-primary-subtle text-primary" : "border-border text-text-light hover:text-text",
-                  )}
-                >
-                  {p.rotulo}
-                </button>
-              );
-            })}
+              {[
+                { rotulo: "Este mês", ...mesInteiro(0) },
+                { rotulo: "Próximo mês", ...mesInteiro(1) },
+              ].map((p) => {
+                const ativo = d.inicio === p.inicio && d.fim === p.fim;
+                return (
+                  <button
+                    key={p.rotulo}
+                    type="button"
+                    aria-pressed={ativo}
+                    onClick={() => mudar({ inicio: p.inicio, fim: p.fim })}
+                    className={cn(
+                      "min-h-9 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary pointer-coarse:min-h-11",
+                      ativo ? "border-primary bg-primary-subtle text-primary" : "border-border text-text-light hover:text-text",
+                    )}
+                  >
+                    {p.rotulo}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
-
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-end gap-3">
-            <div className="w-36 shrink-0">
-              <TextField
-                label="Pontos ao concluir"
-                inputMode="numeric"
-                placeholder="Só medalha"
-                value={pontos}
-                className="tabular-nums"
-                onChange={(e) => {
-                  setPontos(e.target.value.replace(/\D/g, "").slice(0, 3));
-                  setErro("");
-                }}
-              />
+        <aside className="flex flex-col gap-4 rounded-[var(--radius-lg)] bg-bg-inset p-3.5">
+        <fieldset className="flex flex-col gap-3">
+          <legend id={idMedalha} className="mb-2 text-sm font-medium text-text">
+            Medalha de quem completar
+          </legend>
+          <div className="flex items-center gap-3 md:flex-col md:text-center">
+            <Medalha icone={d.icone} nivel={d.nivel} conquistada tamanho={76} />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-text md:whitespace-normal">{d.titulo.trim() || "Nome do desafio"}</p>
+              <p className="text-xs text-text-light">
+                {textoMeta(prontoParaPrevia, modalidadePrevia)} {noPeriodo(prontoParaPrevia)}
+              </p>
             </div>
-            <p className="pb-2.5 text-xs text-text-light">
-              {Number(pontos) > 0
-                ? `Quem completar ganha a medalha e ${pontos} ${Number(pontos) === 1 ? "ponto" : "pontos"}, lançados sozinhos no dia em que completou.`
-                : "Deixe em branco para dar só a medalha."}
-            </p>
           </div>
+          <div className="grid w-fit grid-cols-4 gap-1.5 md:mx-auto" role="radiogroup" aria-label="Ícone da medalha">
+            {ICONES_DESAFIO.map((i) => (
+              <button
+                key={i.id}
+                type="button"
+                role="radio"
+                aria-checked={d.icone === i.id}
+                aria-label={i.rotulo}
+                title={i.rotulo}
+                onClick={() => mudar({ icone: i.id })}
+                className={cn(
+                  "flex size-11 items-center justify-center rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                  d.icone === i.id ? "border-primary bg-bg-card" : "border-transparent hover:bg-bg-card",
+                )}
+              >
+                <Medalha icone={i.id} nivel={d.nivel} conquistada tamanho={34} />
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-1.5 md:justify-center" role="radiogroup" aria-label="Cor da medalha">
+            {NIVEIS_DESAFIO.map((n) => (
+              <button
+                key={n.nivel}
+                type="button"
+                role="radio"
+                aria-checked={d.nivel === n.nivel}
+                onClick={() => mudar({ nivel: n.nivel })}
+                className={cn(
+                  "min-h-9 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary pointer-coarse:min-h-11",
+                  d.nivel === n.nivel ? "border-primary bg-bg-card text-primary" : "border-border text-text-light hover:text-text",
+                )}
+              >
+                {n.rotulo}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <div className="flex flex-col gap-1.5">
+          <TextField
+            label="Pontos ao concluir (opcional)"
+            inputMode="numeric"
+            placeholder="Só medalha"
+            value={pontos}
+            className="tabular-nums"
+            onChange={(e) => {
+              setPontos(e.target.value.replace(/\D/g, "").slice(0, 3));
+              setErro("");
+            }}
+          />
+          <p className="text-xs text-text-light">
+            {Number(pontos) > 0
+              ? `Medalha e ${pontos} ${Number(pontos) === 1 ? "ponto" : "pontos"}, lançados no dia em que completar.`
+              : "Em branco: só a medalha."}
+          </p>
           {editando && Number(pontos) !== (inicial.pontos ?? 0) ? (
             <p className="text-xs text-text-muted">
               {Number(pontos) > 0
@@ -270,64 +316,8 @@ export function DesafioModal({
             </p>
           ) : null}
         </div>
-
-        <fieldset>
-          <legend id={idMedalha} className="mb-2 text-sm font-medium text-text">
-            Medalha
-          </legend>
-          <div className="flex flex-col gap-4 rounded-[var(--radius-lg)] bg-bg-inset p-3.5 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-3 sm:w-44 sm:flex-col sm:text-center">
-              <Medalha icone={d.icone} nivel={d.nivel} conquistada tamanho={72} />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-text">{d.titulo.trim() || "Nome do desafio"}</p>
-                <p className="text-xs text-text-light">
-                  {textoMeta(prontoParaPrevia, modalidadePrevia)} {noPeriodo(prontoParaPrevia)}
-                </p>
-              </div>
-            </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-3">
-              <div className="grid w-fit grid-cols-4 gap-1.5" role="radiogroup" aria-label="Ícone da medalha">
-                {ICONES_DESAFIO.map((i) => (
-                  <button
-                    key={i.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={d.icone === i.id}
-                    aria-label={i.rotulo}
-                    title={i.rotulo}
-                    onClick={() => mudar({ icone: i.id })}
-                    className={cn(
-                      "flex size-11 items-center justify-center rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      d.icone === i.id ? "border-primary bg-bg-card" : "border-transparent hover:bg-bg-card",
-                    )}
-                  >
-                    <Medalha icone={i.id} nivel={d.nivel} conquistada tamanho={34} />
-                  </button>
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Cor da medalha">
-                {NIVEIS_DESAFIO.map((n) => (
-                  <button
-                    key={n.nivel}
-                    type="button"
-                    role="radio"
-                    aria-checked={d.nivel === n.nivel}
-                    onClick={() => mudar({ nivel: n.nivel })}
-                    className={cn(
-                      "min-h-9 rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary pointer-coarse:min-h-11",
-                      d.nivel === n.nivel ? "border-primary bg-bg-card text-primary" : "border-border text-text-light hover:text-text",
-                    )}
-                  >
-                    {n.rotulo}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </fieldset>
-
         {editando ? null : (
-          <div className="flex items-center justify-between gap-3 rounded-[var(--radius)] border border-border px-3.5 py-2">
+          <div className="flex items-center justify-between gap-3 rounded-[var(--radius)] border border-border bg-bg-card px-3.5 py-2">
             <div>
               <p className="text-sm font-semibold text-text">Avisar os atletas no celular</p>
               <p className="text-xs text-text-light">
@@ -337,7 +327,9 @@ export function DesafioModal({
             <Switch ativo={avisar && !encerrado} disabled={encerrado} onChange={setAvisar} rotulo="Avisar os atletas no celular" />
           </div>
         )}
-
+        </aside>
+      </div>
+      <div className="mt-4">
         <div ref={caixaErro}>{erro ? <InlineAlert tone="danger">{erro}</InlineAlert> : null}</div>
       </div>
     </Modal>
