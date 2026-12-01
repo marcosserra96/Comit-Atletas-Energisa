@@ -18,13 +18,13 @@ const VELOCIDADES: { valor: VelocidadeAnimacao; nome: string }[] = [
   { valor: "rapida", nome: "Rápida" },
 ];
 
-const ESTILOS: { valor: EstiloApresentacao; nome: string; dica: string }[] = [
+export const ESTILOS: { valor: EstiloApresentacao; nome: string; dica: string }[] = [
   { valor: "classico", nome: "Clássico", dica: "Fundos ilustrados, o visual de sempre" },
   { valor: "esportivo", nome: "Esportivo", dica: "Números grandes, fotos e movimento" },
 ];
 
 /** Miniatura de cada estilo: dá para reconhecer sem abrir a apresentação. */
-function AmostraDoEstilo({ estilo }: { estilo: EstiloApresentacao }) {
+export function AmostraDoEstilo({ estilo }: { estilo: EstiloApresentacao }) {
   if (estilo === "classico") {
     return (
       <span aria-hidden="true" className="relative block h-full w-full overflow-hidden rounded-[3px] bg-[#dfeaf7]">

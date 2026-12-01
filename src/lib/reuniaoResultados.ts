@@ -454,6 +454,52 @@ export function reuniaoDoModelo(modelo: ModeloDeReuniao, periodo: { nome: string
   return base;
 }
 
+/** O que o assistente oferece acrescentar ao roteiro do modelo. */
+export type ExtraDoRoteiro = "atleta-do-ano" | "retrospectiva" | "fala" | "conteudo";
+
+export const EXTRAS_DO_ROTEIRO: { id: ExtraDoRoteiro; titulo: string; dica: string }[] = [
+  { id: "atleta-do-ano", titulo: "Atleta do ano", dica: "Pódio pela nota de pontos e constância" },
+  { id: "retrospectiva", titulo: "Retrospectiva de fotos", dica: "Os momentos do período, com música" },
+  { id: "fala", titulo: "Com a palavra", dica: "Chama alguém para falar ao vivo" },
+  { id: "conteudo", titulo: "Slide escrito", dica: "Avisos, combinados ou o que quiser" },
+];
+
+/**
+ * Acrescenta um slide extra ao roteiro, antes do encerramento (o Atleta do
+ * ano vai logo depois da premiação). Devolve a reunião e o id da seção nova.
+ */
+export function acrescentarAoRoteiro<T extends Pick<ReuniaoResultadosDoc, "secoes" | "livres" | "premios" | "periodo">>(reuniao: T, extra: ExtraDoRoteiro): { reuniao: T; id: string } {
+  const secoes = [...reuniao.secoes];
+  const antesDoFim = () => {
+    const i = secoes.findIndex((x) => x.tipo === "app" || x.tipo === "obrigado");
+    return i < 0 ? secoes.length : i;
+  };
+  if (extra === "atleta-do-ano") {
+    const premio = { ...novoPremio("atleta-do-ano"), periodo: "reuniao" as const };
+    const i = secoes.findIndex((x) => x.tipo === "premiacao");
+    secoes.splice(i < 0 ? antesDoFim() : i + 1, 0, { id: premio.id, tipo: "premio", ativo: true });
+    return { reuniao: { ...reuniao, secoes, premios: [...(reuniao.premios ?? []), premio] }, id: premio.id };
+  }
+  const livre: SlideLivre =
+    extra === "retrospectiva"
+      ? { ...novoSlideLivre("retrospectiva"), titulo: `Retrospectiva ${reuniao.periodo.fim.slice(0, 4)}`, texto: "Os momentos do nosso time" }
+      : extra === "fala"
+        ? { ...novoSlideLivre("fala"), titulo: "", sobretitulo: "" }
+        : { ...novoSlideLivre("conteudo"), titulo: "Avisos" };
+  secoes.splice(antesDoFim(), 0, { id: livre.id, tipo: "livre", ativo: true });
+  return { reuniao: { ...reuniao, secoes, livres: [...reuniao.livres, livre] }, id: livre.id };
+}
+
+/** Uma seção sobe (-1) ou desce (+1) no roteiro. */
+export function moverNoRoteiro<T extends Pick<ReuniaoResultadosDoc, "secoes">>(reuniao: T, id: string, direcao: -1 | 1): T {
+  const i = reuniao.secoes.findIndex((x) => x.id === id);
+  const j = i + direcao;
+  if (i < 0 || j < 0 || j >= reuniao.secoes.length) return reuniao;
+  const secoes = [...reuniao.secoes];
+  [secoes[i], secoes[j]] = [secoes[j], secoes[i]];
+  return { ...reuniao, secoes };
+}
+
 /**
  * Reuniões salvas antes de existirem seções novas ganham essas seções no lugar
  * certo (ligadas; as que dependem de dados somem sozinhas quando não há o que mostrar).
