@@ -30,7 +30,7 @@ import { SlideFala, SlideRetrospectiva } from "@/components/reuniao/SlidesFalaRe
 import { ContextoSlide, Linha, T, kmInteiro, nomeCurto } from "@/components/reuniao/slideComum";
 import { ContagemEsportiva, EnqueteEsportiva, SorteioEsportivo, TITULOS_ESPORTIVOS, slideEsportivo } from "@/components/reuniao/SlidesEsportivos";
 import type { MolduraSlide } from "@/components/reuniao/slideComum";
-import { ESCALA_TAMANHO, FONTES_SLIDE, fundoEscuro, type EstiloLivre, type TemaReuniao, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
+import { ESCALA_TAMANHO, FONTES_SLIDE, fundoEscuro, type EstiloLivre, type TemaReuniao, type FundoDivisoria, type LinhaResultado, type PapelTransformar, type SlideDef } from "@/lib/reuniaoResultados";
 
 /** Tamanho nativo de cada slide; a tela escala para caber. */
 export const SLIDE_L = 1920;
@@ -1226,6 +1226,7 @@ export function SlideReuniao({
   aoVivo = false,
   enquetes,
   moldura,
+  transformar,
 }: {
   slide: SlideDef;
   fotos: Record<string, string>;
@@ -1238,7 +1239,7 @@ export function SlideReuniao({
   presentes?: number | null;
   sorteio?: EstadoSorteio;
   /** Estilo e fonte da apresentação inteira. */
-  tema?: Pick<TemaReuniao, "fonte" | "estilo"> & Partial<Pick<TemaReuniao, "transicao">>;
+  tema?: Pick<TemaReuniao, "fonte" | "estilo">;
   /** Posição na apresentação (rodapé e número da seção no estilo Esportivo). */
   moldura?: MolduraSlide;
   /** Cliques já dados neste slide (pódio revelado aos poucos). Sem isso, tudo à vista. */
@@ -1251,9 +1252,10 @@ export function SlideReuniao({
   aoVivo?: boolean;
   /** Votos ao vivo das enquetes, por id da pesquisa. */
   enquetes?: Record<string, EstadoEnquete>;
+  /** "Transformar" em curso (só no slide ao vivo): papéis que deslizam para o vizinho. */
+  transformar?: readonly PapelTransformar[] | null;
 }) {
-  // "Transformar": só o slide ao vivo leva os nomes (miniaturas e PDF também estão na página).
-  const morph = aoVivo && tema?.estilo === "esportivo" && tema.transicao === "transformar";
+  const morph = aoVivo && tema?.estilo === "esportivo" && transformar ? transformar : undefined;
   if (tema?.estilo === "esportivo") {
     // Tipos ainda sem desenho próprio caem no Clássico logo abaixo.
     const esportivo = slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemPermissao, qrApp, urlApp, presentes, passo, moldura });
