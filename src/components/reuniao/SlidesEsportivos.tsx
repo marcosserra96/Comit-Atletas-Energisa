@@ -14,7 +14,7 @@ import { useContext, useEffect, useState, type CSSProperties, type ReactNode } f
 import { iniciais } from "@/lib/fotoRegras";
 import { formatNumero, formatPontos } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
-import { textoDoSlide, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
+import { textoDoSlide, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type PapelTransformar, type SlideDef } from "@/lib/reuniaoResultados";
 import { ContextoSlide, Linha, T, kmInteiro, nomeCurto, type MolduraSlide } from "@/components/reuniao/slideComum";
 
 /**
@@ -98,9 +98,17 @@ type Entrada = "esquerda" | "direita" | "subir" | "cresce" | "impacto" | "linha"
  */
 function useMorph() {
   const { morph } = useContext(ContextoSlide);
-  // Fotos e painéis mudam de proporção: levam a classe "foto" (a imagem fica cheia no movimento).
-  return (nome: string): CSSProperties =>
-    morph ? ({ viewTransitionName: nome.replace(/[^a-zA-Z0-9_-]/g, "-"), ...(nome.startsWith("foto-") || nome === "esp-painel" ? { viewTransitionClass: "foto" } : {}) } as CSSProperties) : {};
+  /**
+   * `papeis`: o que este elemento é (em ordem de preferência). Só ganha nome
+   * se a transição em curso liga esse papel; o nome é `esp-<papel>` ou o dado.
+   */
+  return (papeis: PapelTransformar | PapelTransformar[], nome?: string): CSSProperties => {
+    const papel = (Array.isArray(papeis) ? papeis : [papeis]).find((p) => morph?.includes(p));
+    if (!papel) return {};
+    const vtNome = (nome ?? `esp-${papel}`).replace(/[^a-zA-Z0-9_-]/g, "-");
+    // Fotos e painéis mudam de proporção: levam a classe "foto" (a imagem fica cheia no movimento).
+    return { viewTransitionName: vtNome, ...(papel === "foto" || papel === "painel" ? { viewTransitionClass: "foto" } : {}) } as CSSProperties;
+  };
 }
 
 function useEntrada() {
@@ -149,7 +157,7 @@ function Rodape({ tom, moldura, semLogo = false, esquerda = M }: { tom: Tom; mol
   const t = TOM[tom];
   const morph = useMorph();
   return (
-    <div style={{ position: "absolute", left: esquerda, right: 64, bottom: 34, height: 60, display: "flex", alignItems: "center", gap: 28, fontFamily: TEXTO, ...morph("esp-rodape") }}>
+    <div style={{ position: "absolute", left: esquerda, right: 64, bottom: 34, height: 60, display: "flex", alignItems: "center", gap: 28, fontFamily: TEXTO, ...morph("rodape") }}>
       <span style={{ fontSize: 24, fontWeight: 600, color: t.suave, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{moldura?.rodape}</span>
       <span style={{ marginLeft: "auto", fontFamily: DISPLAY, fontSize: 30, fontWeight: 700, color: t.suave, fontVariantNumeric: "tabular-nums", letterSpacing: "0.04em" }}>
         {moldura ? `${moldura.atual}/${moldura.total}` : null}
@@ -201,19 +209,23 @@ function Cabecalho({ tom, rotulo, titulo, extra, largura = L - 2 * M, tamanho = 
   const t = TOM[tom];
   const e = useEntrada();
   const morph = useMorph();
-  const desliza = morph("x").viewTransitionName !== undefined;
+  // Rótulo e título entram cada um na sua vez; o que desliza no "Transformar" já vem em movimento
+  // (o nome fica no próprio elemento, e a entrada de quem tem nome é ignorada).
   return (
     <div style={{ position: "absolute", left: M, top: 76, width: largura, display: "flex", alignItems: "flex-end", gap: 32 }}>
-      <div {...(desliza ? { style: { flex: 1, minWidth: 0 } } : e("esquerda", 0, { flex: 1, minWidth: 0 }))}>
+      <div style={{ flex: 1, minWidth: 0 }}>
         {rotulo ? (
-          <div style={{ ...morph("esp-rotulo"), display: "flex", alignItems: "center", gap: 16, fontSize: 26, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: t.acento }}>
+          <div {...e("esquerda", 0, { ...morph(["secao", "rotulo"]), display: "flex", alignItems: "center", gap: 16, fontSize: 26, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: t.acento })}>
             <span style={{ width: 44, height: 6, borderRadius: 3, background: tom === "claro" ? E.lime : t.acento, flexShrink: 0 }} />
             <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rotulo}</span>
           </div>
         ) : null}
-        <Linha as="h2" style={{ ...morph("esp-titulo"), margin: rotulo ? "14px 0 0" : 0, fontFamily: DISPLAY, fontSize: tamanho, fontWeight: 800, lineHeight: 0.95, textTransform: "uppercase", letterSpacing: "0.005em", color: t.texto }}>
-          {titulo}
-        </Linha>
+        {/* Quando o nome da seção encolhe até o rótulo, o título espera ele chegar. */}
+        <div {...e("esquerda", morph("secao").viewTransitionName ? 5 : 1, morph("titulo"))}>
+          <Linha as="h2" style={{ margin: rotulo ? "14px 0 0" : 0, fontFamily: DISPLAY, fontSize: tamanho, fontWeight: 800, lineHeight: 0.95, textTransform: "uppercase", letterSpacing: "0.005em", color: t.texto }}>
+            {titulo}
+          </Linha>
+        </div>
       </div>
       {extra ? <div {...e("aparece", 3, { flexShrink: 0, paddingBottom: 10, fontSize: 28, fontWeight: 600, color: t.suave, whiteSpace: "nowrap" })}>{extra}</div> : null}
     </div>
@@ -262,7 +274,7 @@ function Numero({ texto, duracao = 900 }: { texto: string; duracao?: number }) {
 function Foto({ nome, foto, style, raio = 0, fonte, deslizaComo }: { nome: string; foto?: string; style?: CSSProperties; raio?: number | string; fonte?: number; deslizaComo?: string }) {
   const morph = useMorph();
   return (
-    <div style={{ ...(deslizaComo ? morph(`foto-${deslizaComo}`) : {}), position: "relative", overflow: "hidden", borderRadius: raio, background: `linear-gradient(160deg, ${E.azulClaro}, ${E.azul})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontFamily: DISPLAY, fontWeight: 800, fontSize: fonte ?? 96, flexShrink: 0, ...style }}>
+    <div style={{ ...(deslizaComo ? morph("foto", `foto-${deslizaComo}`) : {}), position: "relative", overflow: "hidden", borderRadius: raio, background: `linear-gradient(160deg, ${E.azulClaro}, ${E.azul})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontFamily: DISPLAY, fontWeight: 800, fontSize: fonte ?? 96, flexShrink: 0, ...style }}>
       {foto ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={foto} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 24%" }} />
@@ -345,7 +357,7 @@ function Capa({ ano, meses }: { ano: string; meses: string }) {
   const x0 = 1000;
   return (
     <Quadro tom="escuro" rodape={false} faixas="nenhuma" pontos={false}>
-      <div {...e("painel", 0, { ...morph("esp-painel"), position: "absolute", left: x0, top: 0, width: L - x0, height: A, clipPath: `polygon(${corte * 100}% 0, 100% 0, 100% 100%, 0 100%)`, background: `linear-gradient(150deg, ${E.azulClaro}, ${E.azul} 55%, ${E.navy2})` })}>
+      <div {...e("painel", 0, { ...morph("painel"), position: "absolute", left: x0, top: 0, width: L - x0, height: A, clipPath: `polygon(${corte * 100}% 0, 100% 0, 100% 100%, 0 100%)`, background: `linear-gradient(150deg, ${E.azulClaro}, ${E.azul} 55%, ${E.navy2})` })}>
         {ARTE.capa ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={ARTE.capa} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "60% 40%" }} />
@@ -371,8 +383,8 @@ function Capa({ ano, meses }: { ano: string; meses: string }) {
         <img src="/reuniao/logo-atletas.webp" alt="" style={{ width: 300, display: "block" }} />
       </div>
       <div style={{ position: "absolute", left: M, top: 330, width: 800 }}>
-        <div {...e("esquerda", 2, { ...morph("esp-rotulo"), fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>Reunião do comitê</div>
-        <div {...e("esquerda", 3, morph("esp-titulo"))}>
+        <div {...e("esquerda", 2, { fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>Reunião do comitê</div>
+        <div {...e("esquerda", 3)}>
           <Linha as="h1" style={{ margin: "18px 0 0", fontFamily: DISPLAY, fontSize: 210, fontWeight: 900, lineHeight: 0.86, textTransform: "uppercase", color: "#fff" }}>
             <T k="capa.titulo" />
           </Linha>
@@ -396,7 +408,7 @@ function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura }: { sobreti
   const numero = moldura?.secao ? String(moldura.secao).padStart(2, "0") : null;
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="nenhuma" pontos={false}>
-      <div {...e("painel", 0, { ...morph("esp-painel"), position: "absolute", left: 1040, top: 0, width: L - 1040, height: A, clipPath: "polygon(18% 0, 100% 0, 100% 100%, 0 100%)", background: `linear-gradient(160deg, ${E.azul}, ${E.navy2})` })}>
+      <div {...e("painel", 0, { ...morph("painel"), position: "absolute", left: 1040, top: 0, width: L - 1040, height: A, clipPath: "polygon(18% 0, 100% 0, 100% 100%, 0 100%)", background: `linear-gradient(160deg, ${E.azul}, ${E.navy2})` })}>
         {arte ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={arte} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
@@ -415,9 +427,10 @@ function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura }: { sobreti
       )}
       {/* Largura até antes da borda diagonal da foto (que entra mais à esquerda embaixo). */}
       <div style={{ position: "absolute", left: M, top: 0, bottom: 0, width: 860, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        {numero ? <div {...e("impacto", 1, { ...morph("esp-numero"), fontFamily: DISPLAY, fontSize: 230, fontWeight: 900, lineHeight: 0.8, color: E.lime, fontVariantNumeric: "tabular-nums", transformOrigin: "left bottom" })}>{numero}</div> : null}
-        {sobretitulo ? <div {...e("esquerda", 3, { ...morph("esp-rotulo"), marginTop: numero ? 36 : 0, fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{sobretitulo}</div> : null}
-        <div {...e("esquerda", 4, morph("esp-titulo"))}>
+        {numero ? <div {...e("impacto", 1, { fontFamily: DISPLAY, fontSize: 230, fontWeight: 900, lineHeight: 0.8, color: E.lime, fontVariantNumeric: "tabular-nums", transformOrigin: "left bottom" })}>{numero}</div> : null}
+        {sobretitulo ? <div {...e("esquerda", 3, { marginTop: numero ? 36 : 0, fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{sobretitulo}</div> : null}
+        {/* O nome da seção encolhe até virar o rótulo do slide seguinte. */}
+        <div {...e("esquerda", 4, morph("secao"))}>
           <Linha as="h2" style={{ margin: "12px 0 0", fontFamily: DISPLAY, fontSize: titulo.length > 16 ? 132 : 164, fontWeight: 900, lineHeight: 0.92, textTransform: "uppercase", color: "#fff" }}>
             {titulo}
           </Linha>
@@ -452,11 +465,10 @@ function Totais({ corrida, bicicleta, titulo, periodo, anterior, moldura }: Extr
   ];
   const parteCorrida = km > 0 ? corrida.km / km : 0.5;
   const e = useEntrada();
-  const morph = useMorph();
   return (
     <Quadro tom="lime" moldura={moldura}>
       <Cabecalho tom="lime" rotulo={periodo} titulo={titulo} />
-      <div {...e("impacto", 1, { ...morph("esp-numero"), position: "absolute", left: M, top: 300, display: "flex", alignItems: "baseline", gap: 28, color: E.navy, transformOrigin: "left bottom" })}>
+      <div {...e("impacto", 1, { position: "absolute", left: M, top: 300, display: "flex", alignItems: "baseline", gap: 28, color: E.navy, transformOrigin: "left bottom" })}>
         <span style={{ fontFamily: DISPLAY, fontSize: 330, fontWeight: 900, lineHeight: 0.8, letterSpacing: "-0.01em", fontVariantNumeric: "tabular-nums" }}>
           <Numero texto={kmInteiro(km)} duracao={1200} />
         </span>
@@ -983,12 +995,11 @@ function Conteudo({ titulo, texto, imagem, estilo, moldura }: { titulo: string; 
 /** QR grande à direita, texto à esquerda: presença e aplicativo. */
 function ComQr({ rotulo, linha1, linha2, qr, vazio, abaixo, lateral, moldura }: { rotulo: string; linha1: ReactNode; linha2: ReactNode; qr: string | null; vazio: string; abaixo?: ReactNode; lateral?: ReactNode; moldura?: MolduraSlide }) {
   const e = useEntrada();
-  const morph = useMorph();
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="grandes">
       <div style={{ position: "absolute", left: M, top: 0, bottom: 0, width: 920, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        <div {...e("aparece", 0, { ...morph("esp-rotulo"), fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{rotulo}</div>
-        <div {...e("esquerda", 1, morph("esp-titulo"))}>
+        <div {...e("aparece", 0, { fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{rotulo}</div>
+        <div {...e("esquerda", 1)}>
           <Linha as="h2" style={{ margin: "16px 0 0", fontFamily: DISPLAY, fontSize: 150, fontWeight: 900, lineHeight: 0.9, textTransform: "uppercase", color: "#fff" }}>{linha1}</Linha>
         </div>
         <div {...e("esquerda", 2)}>
@@ -1011,11 +1022,10 @@ function ComQr({ rotulo, linha1, linha2, qr, vazio, abaixo, lateral, moldura }: 
 
 function Obrigado({ moldura }: { moldura?: MolduraSlide }) {
   const e = useEntrada();
-  const morph = useMorph();
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="grandes">
       <div style={{ position: "absolute", left: M, right: M, top: 150 }}>
-        <div {...e("impacto", 0, { ...morph("esp-titulo"), transformOrigin: "left center" })}>
+        <div {...e("impacto", 0, { transformOrigin: "left center" })}>
           <Linha as="h2" style={{ margin: 0, fontFamily: DISPLAY, fontSize: 330, fontWeight: 900, lineHeight: 0.85, textTransform: "uppercase", color: "#fff" }}>
             <T k="obrigado.linha1" />
           </Linha>
@@ -1035,23 +1045,22 @@ function Obrigado({ moldura }: { moldura?: MolduraSlide }) {
 /** Com a palavra: chama quem vai falar ao vivo. Foto grande à esquerda; nome, cargo e uma linha de apoio. */
 function Fala({ nome, cargo, apoio, foto, moldura }: { nome: string; cargo: string; apoio: string; foto?: string; moldura?: MolduraSlide }) {
   const e = useEntrada();
-  const morph = useMorph();
   const { animar } = useContext(ContextoSlide);
   const linha = apoio.trim();
   return (
     <Quadro tom="escuro" moldura={moldura} pontos={false} rodapeEsquerda={900}>
-      <div {...e("esquerda", 0, { position: "absolute", left: 0, top: 0, width: 820, height: A, clipPath: "polygon(0 0, 100% 0, 84% 100%, 0 100%)", background: E.navy2, ...morph("esp-painel") })}>
+      <div {...e("esquerda", 0, { position: "absolute", left: 0, top: 0, width: 820, height: A, clipPath: "polygon(0 0, 100% 0, 84% 100%, 0 100%)", background: E.navy2 })}>
         <Foto nome={nome || "?"} foto={foto} fonte={260} style={{ width: "100%", height: "100%" }} />
       </div>
       <svg width={L} height={A} viewBox={`0 0 ${L} ${A}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }} aria-hidden="true">
         <line x1={820 + 14} y1={-10} x2={820 * 0.84 + 14} y2={A + 10} stroke={E.lime} strokeWidth={12} className={animar ? "esp-traco" : undefined} />
       </svg>
       <div style={{ position: "absolute", left: 900, right: M, top: 0, bottom: 120, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        <div {...e("aparece", 1, { ...morph("esp-rotulo"), display: "flex", alignItems: "center", gap: 16, fontSize: 32, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: E.lime })}>
+        <div {...e("aparece", 1, { display: "flex", alignItems: "center", gap: 16, fontSize: 32, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: E.lime })}>
           <span style={{ width: 44, height: 6, borderRadius: 3, background: E.lime }} />
           Com a palavra
         </div>
-        <div {...e("impacto", 2, { ...morph("esp-titulo"), marginTop: 22, fontFamily: DISPLAY, fontSize: nome.length > 22 ? 140 : 180, fontWeight: 900, lineHeight: 0.88, textTransform: "uppercase", textWrap: "balance", transformOrigin: "left center" } as CSSProperties)}>{nome}</div>
+        <div {...e("impacto", 2, { marginTop: 22, fontFamily: DISPLAY, fontSize: nome.length > 22 ? 140 : 180, fontWeight: 900, lineHeight: 0.88, textTransform: "uppercase", textWrap: "balance", transformOrigin: "left center" } as CSSProperties)}>{nome}</div>
         {cargo ? <div {...e("direita", 4, { marginTop: 28, fontSize: 44, fontWeight: 600, color: "#fff" })}>{cargo}</div> : null}
         {linha ? <div {...e("aparece", 5, { marginTop: 14, fontSize: 34, fontWeight: 500, lineHeight: 1.3, color: "rgba(255,255,255,.72)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" })}>{linha}</div> : null}
       </div>
@@ -1062,12 +1071,11 @@ function Fala({ nome, cargo, apoio, foto, moldura }: { nome: string; cargo: stri
 /** Contagem regressiva antes de começar (o relógio vem pronto do Clássico, que controla o tempo). */
 export function ContagemEsportiva({ relogio, acabou, evento, qr, moldura }: { relogio: string; acabou: boolean; evento: { titulo: string; horario: string } | null; qr: string | null; moldura?: MolduraSlide }) {
   const e = useEntrada();
-  const morph = useMorph();
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="grandes">
       <div style={{ position: "absolute", left: M, top: 0, bottom: 120, width: qr ? 1080 : L - 2 * M, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        <div {...e("esquerda", 0, { ...morph("esp-rotulo"), fontFamily: DISPLAY, fontSize: 96, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.lime })}>{acabou ? "Vamos começar!" : <T k="contagem.linha1" />}</div>
-        <div {...e("impacto", 1, { ...morph("esp-numero"), fontFamily: DISPLAY, fontSize: 380, fontWeight: 900, lineHeight: 0.9, color: "#fff", fontVariantNumeric: "tabular-nums", transformOrigin: "left center" })}>{relogio}</div>
+        <div {...e("esquerda", 0, { fontFamily: DISPLAY, fontSize: 96, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.lime })}>{acabou ? "Vamos começar!" : <T k="contagem.linha1" />}</div>
+        <div {...e("impacto", 1, { fontFamily: DISPLAY, fontSize: 380, fontWeight: 900, lineHeight: 0.9, color: "#fff", fontVariantNumeric: "tabular-nums", transformOrigin: "left center" })}>{relogio}</div>
         {evento ? <div {...e("aparece", 3, { marginTop: 18, fontSize: 36, fontWeight: 600, color: "rgba(255,255,255,.8)" })}>{`${evento.titulo} · ${evento.horario}`}</div> : null}
       </div>
       {qr ? (
