@@ -34,8 +34,6 @@ import {
   periodoDoAnoAte,
   textoDoSlide,
   duplicarReuniao,
-  papeisDoTransformar,
-  type SlideDef,
 } from "../src/lib/reuniaoResultados";
 import type { AtletaDoc, EventoDoc, HistoricoPontoDoc, RegraPontuacaoDoc } from "../src/lib/types";
 
@@ -330,15 +328,13 @@ test("formatação do slide livre: guarda só o que muda e limpa o inválido", (
 });
 
 test("tema da apresentação: padrão, validação e cliques do pódio", () => {
-  assert.deepEqual(temaDaReuniao(undefined), { estilo: "classico", fonte: "barlow", transicao: "esmaecer", transformar: true, animacoes: true, revelarPodio: true, velocidade: "normal" });
-  assert.deepEqual(temaDaReuniao({ fonte: "xx" as never, transicao: "zoom", animacoes: false }), { estilo: "classico", fonte: "barlow", transicao: "zoom", transformar: true, animacoes: false, revelarPodio: true, velocidade: "normal" });
+  assert.deepEqual(temaDaReuniao(undefined), { estilo: "classico", fonte: "barlow", transicao: "esmaecer", animacoes: true, revelarPodio: true, velocidade: "normal" });
+  assert.deepEqual(temaDaReuniao({ fonte: "xx" as never, transicao: "zoom", animacoes: false }), { estilo: "classico", fonte: "barlow", transicao: "zoom", animacoes: false, revelarPodio: true, velocidade: "normal" });
   assert.equal(temaDaReuniao({ estilo: "esportivo" }).estilo, "esportivo");
   assert.equal(temaDaReuniao({ estilo: "neon" as never }).estilo, "classico");
-  // A antiga transição "Transformar" vira o ajuste à parte (e a transição normal, esmaecer).
-  const antigo = temaDaReuniao({ transicao: "transformar" as never, transformar: false });
-  assert.equal(antigo.transicao, "esmaecer");
-  assert.equal(antigo.transformar, true);
-  assert.equal(temaDaReuniao({ transformar: false }).transformar, false);
+  // A antiga transição "Transformar" saiu: quem tinha escolhido volta para o esmaecer.
+  assert.equal(temaDaReuniao({ transicao: "transformar" as never }).transicao, "esmaecer");
+  assert.equal(temaDaReuniao({ transicao: "varrer" }).transicao, "varrer");
   const podio = { chave: "p", tipo: "podio" as const, modalidade: "corrida" as const, periodo: "", podio: [1, 2, 3].map((posicao) => ({ posicao, atletas: [], total: 1 })) };
   assert.equal(passosDoSlide(podio, temaDaReuniao(undefined)), 3);
   assert.equal(passosDoSlide(podio, temaDaReuniao({ revelarPodio: false })), 0);
@@ -346,7 +342,7 @@ test("tema da apresentação: padrão, validação e cliques do pódio", () => {
   const r = reuniaoPadrao({ nome: "T", inicio: "2026-06-01", fim: "2026-08-31" }, null);
   const v = validarReuniao({ ...r, tema: { fonte: "serifada", transicao: "pular" as never, velocidade: "lenta" } });
   assert.ok("dados" in v);
-  if ("dados" in v) assert.deepEqual(v.dados.tema, { estilo: "classico", transformar: true, fonte: "serifada", transicao: "esmaecer", animacoes: true, revelarPodio: true, velocidade: "lenta" });
+  if ("dados" in v) assert.deepEqual(v.dados.tema, { estilo: "classico", fonte: "serifada", transicao: "esmaecer", animacoes: true, revelarPodio: true, velocidade: "lenta" });
 });
 
 test("textos dos slides automáticos: padrão, troca e validação", () => {
@@ -503,25 +499,4 @@ test("destaques revelados aos poucos: um passo por cartão, independente do pód
   });
   assert.ok("dados" in v);
   if ("dados" in v) assert.deepEqual(v.dados.secoes.map((x) => x.revelar), ["suspense", undefined, undefined]);
-});
-
-test("Transformar só entre slides ligados", () => {
-  const capa = { chave: "c", tipo: "capa", ano: "2026", meses: "" } as SlideDef;
-  const div = { chave: "d", tipo: "divisoria", sobretitulo: "", titulo: "3º Trimestre", subtitulo: "", fundo: "resultados" } as SlideDef;
-  const totais = { chave: "t", tipo: "totais" } as unknown as SlideDef;
-  const regras = { chave: "r", tipo: "regras", regras: [], periodos: [] } as SlideDef;
-  const tabela = (chave: string) => ({ chave, tipo: "classificacao" }) as unknown as SlideDef;
-  const atleta = (id: string) => ({ id, nome: id, modalidade: "corrida" as const });
-  const podio = { chave: "p", tipo: "podio", podio: [{ posicao: 1, atletas: [{ id: "a1" }], total: 1 }] } as unknown as SlideDef;
-  const destaque = (id: string) => ({ chave: `x${id}`, tipo: "destaques", itens: [{ id: "i", atleta: atleta(id) }] }) as unknown as SlideDef;
-  const obrigado = { chave: "o", tipo: "obrigado" } as SlideDef;
-
-  assert.deepEqual(papeisDoTransformar(capa, div), ["painel"]);
-  assert.deepEqual(papeisDoTransformar(div, totais), ["secao", "rodape"]);
-  assert.equal(papeisDoTransformar(regras, div), null, "o fim de uma seção não vira a próxima abertura");
-  assert.deepEqual(papeisDoTransformar(tabela("1"), tabela("2")), ["rotulo", "titulo", "rodape", "foto"]);
-  assert.deepEqual(papeisDoTransformar(podio, destaque("a1")), ["foto", "rodape"]);
-  assert.equal(papeisDoTransformar(podio, { ...(destaque("b2") as object), tipo: "premio", colocados: [] } as unknown as SlideDef), null);
-  assert.equal(papeisDoTransformar(totais, regras), null, "slides sem ligação usam a transição normal");
-  assert.equal(papeisDoTransformar(regras, obrigado), null);
 });

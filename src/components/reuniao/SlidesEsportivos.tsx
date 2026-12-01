@@ -14,7 +14,7 @@ import { useContext, useEffect, useState, type CSSProperties, type ReactNode } f
 import { iniciais } from "@/lib/fotoRegras";
 import { formatNumero, formatPontos } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
-import { textoDoSlide, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type PapelTransformar, type SlideDef } from "@/lib/reuniaoResultados";
+import { textoDoSlide, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
 import { ContextoSlide, Linha, T, kmInteiro, nomeCurto, type MolduraSlide } from "@/components/reuniao/slideComum";
 
 /**
@@ -85,37 +85,17 @@ export type { MolduraSlide };
 /** Família dos títulos do Esportivo (também usada pela retrospectiva, que segue o desenho Clássico). */
 export const TITULOS_ESPORTIVOS = DISPLAY;
 
-type Entrada = "esquerda" | "direita" | "subir" | "cresce" | "impacto" | "linha" | "painel" | "barra" | "aparece";
+type Entrada = "esquerda" | "direita" | "subir" | "cresce" | "impacto" | "linha" | "painel" | "barra" | "aparece" | "revela";
 
 /**
  * Entrada animada de um elemento (só ao vivo). Cada slide escolhe a sua
  * combinação: o título vem da esquerda, números crescem, linhas de tabela
  * descem em cascata, painéis de foto deslizam. `ordem` atrasa em passos.
  */
-/**
- * Nome do elemento na transição "Transformar": o mesmo nome em dois slides
- * seguidos vira um movimento contínuo (o título desliza, a foto cresce).
- */
-function useMorph() {
-  const { morph } = useContext(ContextoSlide);
-  /**
-   * `papeis`: o que este elemento é (em ordem de preferência). Só ganha nome
-   * se a transição em curso liga esse papel; o nome é `esp-<papel>` ou o dado.
-   */
-  return (papeis: PapelTransformar | PapelTransformar[], nome?: string): CSSProperties => {
-    const papel = (Array.isArray(papeis) ? papeis : [papeis]).find((p) => morph?.includes(p));
-    if (!papel) return {};
-    const vtNome = (nome ?? `esp-${papel}`).replace(/[^a-zA-Z0-9_-]/g, "-");
-    // Fotos e painéis mudam de proporção: levam a classe "foto" (a imagem fica cheia no movimento).
-    return { viewTransitionName: vtNome, ...(papel === "foto" || papel === "painel" ? { viewTransitionClass: "foto" } : {}) } as CSSProperties;
-  };
-}
-
 function useEntrada() {
   const { animar } = useContext(ContextoSlide);
-  // Elemento que desliza no "Transformar" já está em movimento: não entra de novo.
   return (tipo: Entrada, ordem = 0, style?: CSSProperties, passo = 1): { className?: string; style?: CSSProperties } =>
-    animar && !(style as { viewTransitionName?: string } | undefined)?.viewTransitionName ? { className: `esp-anim esp-${tipo}`, style: { ...style, animationDelay: `calc(var(--t-d2, 120ms) * ${Math.round(ordem * passo * 100) / 100})` } } : { style };
+    animar ? { className: `esp-anim esp-${tipo}`, style: { ...style, animationDelay: `calc(var(--t-d2, 120ms) * ${Math.round(ordem * passo * 100) / 100})` } } : { style };
 }
 
 // ---------------- peças ----------------
@@ -155,9 +135,8 @@ function Pontos({ tom, style }: { tom: Tom; style?: CSSProperties }) {
 
 function Rodape({ tom, moldura, semLogo = false, esquerda = M }: { tom: Tom; moldura?: MolduraSlide; semLogo?: boolean; esquerda?: number }) {
   const t = TOM[tom];
-  const morph = useMorph();
   return (
-    <div style={{ position: "absolute", left: esquerda, right: 64, bottom: 34, height: 60, display: "flex", alignItems: "center", gap: 28, fontFamily: TEXTO, ...morph("rodape") }}>
+    <div style={{ position: "absolute", left: esquerda, right: 64, bottom: 34, height: 60, display: "flex", alignItems: "center", gap: 28, fontFamily: TEXTO }}>
       <span style={{ fontSize: 24, fontWeight: 600, color: t.suave, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{moldura?.rodape}</span>
       <span style={{ marginLeft: "auto", fontFamily: DISPLAY, fontSize: 30, fontWeight: 700, color: t.suave, fontVariantNumeric: "tabular-nums", letterSpacing: "0.04em" }}>
         {moldura ? `${moldura.atual}/${moldura.total}` : null}
@@ -208,20 +187,17 @@ function Quadro({
 function Cabecalho({ tom, rotulo, titulo, extra, largura = L - 2 * M, tamanho = 104 }: { tom: Tom; rotulo?: ReactNode; titulo: ReactNode; extra?: ReactNode; largura?: number; tamanho?: number }) {
   const t = TOM[tom];
   const e = useEntrada();
-  const morph = useMorph();
-  // Rótulo e título entram cada um na sua vez; o que desliza no "Transformar" já vem em movimento
-  // (o nome fica no próprio elemento, e a entrada de quem tem nome é ignorada).
+  // Rótulo e título entram cada um na sua vez.
   return (
     <div style={{ position: "absolute", left: M, top: 76, width: largura, display: "flex", alignItems: "flex-end", gap: 32 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         {rotulo ? (
-          <div {...e("esquerda", 0, { ...morph(["secao", "rotulo"]), display: "flex", alignItems: "center", gap: 16, fontSize: 26, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: t.acento })}>
+          <div {...e("esquerda", 0, { display: "flex", alignItems: "center", gap: 16, fontSize: 26, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: t.acento })}>
             <span style={{ width: 44, height: 6, borderRadius: 3, background: tom === "claro" ? E.lime : t.acento, flexShrink: 0 }} />
             <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rotulo}</span>
           </div>
         ) : null}
-        {/* Quando o nome da seção encolhe até o rótulo, o título espera ele chegar. */}
-        <div {...e("esquerda", morph("secao").viewTransitionName ? 5 : 1, morph("titulo"))}>
+        <div {...e("revela", 1)}>
           <Linha as="h2" style={{ margin: rotulo ? "14px 0 0" : 0, fontFamily: DISPLAY, fontSize: tamanho, fontWeight: 800, lineHeight: 0.95, textTransform: "uppercase", letterSpacing: "0.005em", color: t.texto }}>
             {titulo}
           </Linha>
@@ -271,13 +247,13 @@ function Numero({ texto, duracao = 900 }: { texto: string; duracao?: number }) {
 }
 
 /** Foto do atleta como ela é (sem filtro); sem foto, as iniciais. Corte centrado no rosto. */
-function Foto({ nome, foto, style, raio = 0, fonte, deslizaComo }: { nome: string; foto?: string; style?: CSSProperties; raio?: number | string; fonte?: number; deslizaComo?: string }) {
-  const morph = useMorph();
+function Foto({ nome, foto, style, raio = 0, fonte, respira = false }: { nome: string; foto?: string; style?: CSSProperties; raio?: number | string; fonte?: number; respira?: boolean }) {
+  const { animar } = useContext(ContextoSlide);
   return (
-    <div style={{ ...(deslizaComo ? morph("foto", `foto-${deslizaComo}`) : {}), position: "relative", overflow: "hidden", borderRadius: raio, background: `linear-gradient(160deg, ${E.azulClaro}, ${E.azul})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontFamily: DISPLAY, fontWeight: 800, fontSize: fonte ?? 96, flexShrink: 0, ...style }}>
+    <div style={{ position: "relative", overflow: "hidden", borderRadius: raio, background: `linear-gradient(160deg, ${E.azulClaro}, ${E.azul})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontFamily: DISPLAY, fontWeight: 800, fontSize: fonte ?? 96, flexShrink: 0, ...style }}>
       {foto ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={foto} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 24%" }} />
+        <img src={foto} alt="" className={respira && animar ? "esp-respira" : undefined} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 24%" }} />
       ) : (
         iniciais(nome)
       )}
@@ -350,17 +326,16 @@ const SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
 function Capa({ ano, meses }: { ano: string; meses: string }) {
   const e = useEntrada();
-  const morph = useMorph();
   const { animar } = useContext(ContextoSlide);
   // Com foto, o corte diagonal é mais aberto (a foto pede espaço) e as faixas viram um traço na borda.
   const corte = ARTE.capa ? 0.36 : 0.16;
   const x0 = 1000;
   return (
     <Quadro tom="escuro" rodape={false} faixas="nenhuma" pontos={false}>
-      <div {...e("painel", 0, { ...morph("painel"), position: "absolute", left: x0, top: 0, width: L - x0, height: A, clipPath: `polygon(${corte * 100}% 0, 100% 0, 100% 100%, 0 100%)`, background: `linear-gradient(150deg, ${E.azulClaro}, ${E.azul} 55%, ${E.navy2})` })}>
+      <div {...e("painel", 0, { position: "absolute", left: x0, top: 0, width: L - x0, height: A, clipPath: `polygon(${corte * 100}% 0, 100% 0, 100% 100%, 0 100%)`, background: `linear-gradient(150deg, ${E.azulClaro}, ${E.azul} 55%, ${E.navy2})` })}>
         {ARTE.capa ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={ARTE.capa} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "60% 40%" }} />
+          <img src={ARTE.capa} alt="" className={animar ? "esp-respira" : undefined} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "60% 40%" }} />
         ) : (
           <>
             <div aria-hidden="true" style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(rgba(255,255,255,.14) 2.4px, transparent 2.6px)", backgroundSize: "30px 30px" }} />
@@ -384,12 +359,12 @@ function Capa({ ano, meses }: { ano: string; meses: string }) {
       </div>
       <div style={{ position: "absolute", left: M, top: 330, width: 800 }}>
         <div {...e("esquerda", 2, { fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>Reunião do comitê</div>
-        <div {...e("esquerda", 3)}>
+        <div {...e("revela", 3)}>
           <Linha as="h1" style={{ margin: "18px 0 0", fontFamily: DISPLAY, fontSize: 210, fontWeight: 900, lineHeight: 0.86, textTransform: "uppercase", color: "#fff" }}>
             <T k="capa.titulo" />
           </Linha>
         </div>
-        <div {...e("esquerda", 4)}>
+        <div {...e("revela", 4)}>
           <Linha style={{ fontFamily: DISPLAY, fontSize: 210, fontWeight: 900, lineHeight: 0.9, color: E.lime }}>{ano}</Linha>
         </div>
         <div {...e("cresce", 6, { marginTop: 34, display: "inline-flex", alignItems: "center", padding: "14px 30px", borderRadius: 999, background: E.lime, color: E.navy, fontSize: 34, fontWeight: 700 })}>{meses}</div>
@@ -402,16 +377,15 @@ function Capa({ ano, meses }: { ano: string; meses: string }) {
 
 function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura }: { sobretitulo: string; titulo: string; subtitulo: string; fundo: FundoDivisoria; moldura?: MolduraSlide }) {
   const e = useEntrada();
-  const morph = useMorph();
   const { animar } = useContext(ContextoSlide);
   const arte = ARTE.secao[fundo];
   const numero = moldura?.secao ? String(moldura.secao).padStart(2, "0") : null;
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="nenhuma" pontos={false}>
-      <div {...e("painel", 0, { ...morph("painel"), position: "absolute", left: 1040, top: 0, width: L - 1040, height: A, clipPath: "polygon(18% 0, 100% 0, 100% 100%, 0 100%)", background: `linear-gradient(160deg, ${E.azul}, ${E.navy2})` })}>
+      <div {...e("painel", 0, { position: "absolute", left: 1040, top: 0, width: L - 1040, height: A, clipPath: "polygon(18% 0, 100% 0, 100% 100%, 0 100%)", background: `linear-gradient(160deg, ${E.azul}, ${E.navy2})` })}>
         {arte ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={arte} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <img src={arte} alt="" className={animar ? "esp-respira" : undefined} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         ) : (
           <div aria-hidden="true" style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(rgba(255,255,255,.12) 2.4px, transparent 2.6px)", backgroundSize: "30px 30px" }} />
         )}
@@ -429,8 +403,7 @@ function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura }: { sobreti
       <div style={{ position: "absolute", left: M, top: 0, bottom: 0, width: 860, display: "flex", flexDirection: "column", justifyContent: "center" }}>
         {numero ? <div {...e("impacto", 1, { fontFamily: DISPLAY, fontSize: 230, fontWeight: 900, lineHeight: 0.8, color: E.lime, fontVariantNumeric: "tabular-nums", transformOrigin: "left bottom" })}>{numero}</div> : null}
         {sobretitulo ? <div {...e("esquerda", 3, { marginTop: numero ? 36 : 0, fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{sobretitulo}</div> : null}
-        {/* O nome da seção encolhe até virar o rótulo do slide seguinte. */}
-        <div {...e("esquerda", 4, morph("secao"))}>
+        <div {...e("revela", 4)}>
           <Linha as="h2" style={{ margin: "12px 0 0", fontFamily: DISPLAY, fontSize: titulo.length > 16 ? 132 : 164, fontWeight: 900, lineHeight: 0.92, textTransform: "uppercase", color: "#fff" }}>
             {titulo}
           </Linha>
@@ -557,7 +530,7 @@ function PodioEsportivo({ titulo, rotulo, lugares, fotos, revelados, lateral }: 
                   <div className={entra("podio-revela")} style={{ position: "relative", display: "flex", gap: 24, ...comAtraso(320) }}>
                     {d.pessoas.map((p) => (
                       <div key={p.id} style={{ position: "relative" }}>
-                        <Foto nome={p.nome} foto={fotos[p.id]} deslizaComo={p.id} raio="50%" fonte={foto * 0.34} style={{ width: foto, height: foto, boxShadow: `0 0 0 ${primeiro ? 10 : 8}px ${m.cor}, 0 24px 50px rgba(0,0,0,.45)` }} />
+                        <Foto nome={p.nome} foto={fotos[p.id]} raio="50%" fonte={foto * 0.34} style={{ width: foto, height: foto, boxShadow: `0 0 0 ${primeiro ? 10 : 8}px ${m.cor}, 0 24px 50px rgba(0,0,0,.45)` }} />
                       </div>
                     ))}
                     <Medalha posicao={d.posicao} tamanho={primeiro ? 112 : 92} className={entra("esp-medalha")} style={{ position: "absolute", right: dupla ? -30 : -14, bottom: -14, ...comAtraso(620) }} />
@@ -619,8 +592,6 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
   const e = useEntrada();
   /** Ao vivo com revelação, quem manda é o clique; senão, a entrada do slide. */
   const junto = (tipo: Entrada, ordem: number, style: CSSProperties) => (aoVivo ? { style } : e(tipo, ordem, style));
-  // A mesma pessoa pode ganhar duas categorias: só a primeira foto desliza no "Transformar".
-  const primeiraVez = (k: number) => itens.findIndex((x) => x.atleta.id === itens[k].atleta.id) === k;
 
   if (itens.length === 1) {
     const d = itens[0];
@@ -629,7 +600,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
       <Quadro tom="azul" moldura={moldura} pontos={false} rodapeEsquerda={860}>
         <div {...junto("esquerda", 0, { position: "absolute", left: 0, top: 0, width: 780, height: A, clipPath: "polygon(0 0, 100% 0, 84% 100%, 0 100%)", background: E.navy2 })}>
           {mostra ? (
-            <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} deslizaComo={d.atleta.id} fonte={260} style={{ width: "100%", height: "100%" }} />
+            <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} fonte={260} respira style={{ width: "100%", height: "100%" }} />
           ) : (
             <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: DISPLAY, fontSize: 360, fontWeight: 900, color: "rgba(255,255,255,.18)" }}>?</div>
           )}
@@ -710,7 +681,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
             return (
               <div key={d.id} className={vira(k) ?? entrada.className} style={{ position: "relative", minWidth: 0, borderRadius: 24, overflow: "hidden", background: E.navy2, boxShadow: "0 24px 50px rgba(7,27,54,.18)", ...(vira(k) ? {} : entrada.style) }}>
                 <div style={{ position: "absolute", inset: 0 }}>
-                  <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} deslizaComo={primeiraVez(k) ? d.atleta.id : undefined} fonte={180} style={{ width: "100%", height: "100%" }} />
+                  <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} fonte={180} style={{ width: "100%", height: "100%" }} />
                 </div>
                 <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "120px 32px 30px", background: "linear-gradient(180deg, rgba(7,27,54,0) 0%, rgba(7,27,54,.88) 42%, rgba(7,27,54,.96) 100%)", color: "#fff" }}>
                   <div style={{ display: "inline-block", padding: "6px 14px", borderRadius: 8, background: E.lime, color: E.navy, fontSize: 24, fontWeight: 700, maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rotuloDe(d)}</div>
@@ -735,7 +706,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
           return (
             <div key={d.id} className={vira(k) ?? entrada.className} style={{ ...(vira(k) ? {} : entrada.style), position: "relative", minWidth: 0, display: "flex", borderRadius: 20, overflow: "hidden", background: "#fff", boxShadow: "0 1px 0 rgba(7,27,54,.06), 0 16px 36px rgba(7,27,54,.08)" }}>
               <div style={{ width: Math.round(alturaCartao * (colunas === 2 ? 0.9 : 0.78)), flexShrink: 0 }}>
-                <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} deslizaComo={primeiraVez(k) ? d.atleta.id : undefined} fonte={72} style={{ width: "100%", height: "100%" }} />
+                <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} fonte={72} style={{ width: "100%", height: "100%" }} />
               </div>
               <div style={{ flex: 1, minWidth: 0, padding: colunas === 2 ? "22px 36px" : "18px 24px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
                 <div style={{ fontSize: colunas === 2 ? 28 : 24, fontWeight: 700, lineHeight: 1.15, color: E.azul }}>{rotuloDe(d)}</div>
@@ -949,7 +920,7 @@ function Pessoas({ titulo, rotulo, atletas, fotos, extra, moldura, selo }: { tit
         {atletas.map((a, i) => (
           <div key={a.id} {...e("cresce", 1.5 + i * 0.5, { width: larguraCartao })}>
             <div style={{ position: "relative" }}>
-              <Foto nome={a.nome} foto={fotos[a.id]} deslizaComo={a.id} raio={18} fonte={larguraCartao * 0.3} style={{ width: larguraCartao, height: alturaFoto }} />
+              <Foto nome={a.nome} foto={fotos[a.id]} raio={18} fonte={larguraCartao * 0.3} style={{ width: larguraCartao, height: alturaFoto }} />
               {selo?.(a.id) ? <span style={{ position: "absolute", left: 14, top: 14, padding: "8px 18px", borderRadius: 999, background: E.lime, color: E.navy, fontFamily: DISPLAY, fontSize: 32, fontWeight: 800, lineHeight: 1 }}>{selo(a.id)}</span> : null}
             </div>
             <Linha minimo={0.7} style={{ marginTop: 14, fontFamily: DISPLAY, fontSize: 40, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.navy }}>
@@ -1007,10 +978,10 @@ function ComQr({ rotulo, linha1, linha2, qr, vazio, abaixo, lateral, moldura }: 
     <Quadro tom="escuro" moldura={moldura} faixas="grandes">
       <div style={{ position: "absolute", left: M, top: 0, bottom: 0, width: 920, display: "flex", flexDirection: "column", justifyContent: "center" }}>
         <div {...e("aparece", 0, { fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{rotulo}</div>
-        <div {...e("esquerda", 1)}>
+        <div {...e("revela", 1)}>
           <Linha as="h2" style={{ margin: "16px 0 0", fontFamily: DISPLAY, fontSize: 150, fontWeight: 900, lineHeight: 0.9, textTransform: "uppercase", color: "#fff" }}>{linha1}</Linha>
         </div>
-        <div {...e("esquerda", 2)}>
+        <div {...e("revela", 2)}>
           <Linha style={{ fontFamily: DISPLAY, fontSize: 150, fontWeight: 900, lineHeight: 0.9, textTransform: "uppercase", color: E.lime }}>{linha2}</Linha>
         </div>
         {abaixo ? <div {...e("subir", 4, { marginTop: 40 })}>{abaixo}</div> : null}
@@ -1038,7 +1009,7 @@ function Obrigado({ moldura }: { moldura?: MolduraSlide }) {
             <T k="obrigado.linha1" />
           </Linha>
         </div>
-        <div {...e("esquerda", 4)}>
+        <div {...e("revela", 4)}>
           <Linha style={{ marginTop: 10, fontFamily: DISPLAY, fontSize: 150, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.lime }}>
             <T k="obrigado.linha2" />
           </Linha>
@@ -1058,7 +1029,7 @@ function Fala({ nome, cargo, apoio, foto, moldura }: { nome: string; cargo: stri
   return (
     <Quadro tom="escuro" moldura={moldura} pontos={false} rodapeEsquerda={900}>
       <div {...e("esquerda", 0, { position: "absolute", left: 0, top: 0, width: 820, height: A, clipPath: "polygon(0 0, 100% 0, 84% 100%, 0 100%)", background: E.navy2 })}>
-        <Foto nome={nome || "?"} foto={foto} fonte={260} style={{ width: "100%", height: "100%" }} />
+        <Foto nome={nome || "?"} foto={foto} fonte={260} respira style={{ width: "100%", height: "100%" }} />
       </div>
       <svg width={L} height={A} viewBox={`0 0 ${L} ${A}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }} aria-hidden="true">
         <line x1={820 + 14} y1={-10} x2={820 * 0.84 + 14} y2={A + 10} stroke={E.lime} strokeWidth={12} className={animar ? "esp-traco" : undefined} />
@@ -1126,7 +1097,7 @@ export function SorteioEsportivo({
           <div style={{ display: "flex", alignItems: "center", gap: 72, textAlign: "left" }}>
             <div className="podio-revela" style={{ position: "relative" }}>
               <div aria-hidden="true" className="esp-brilho" style={{ position: "absolute", inset: -160, borderRadius: "50%", background: "radial-gradient(circle, rgba(156,195,31,.35), rgba(156,195,31,0) 65%)" }} />
-              <Foto nome={revelado.nome} foto={fotos[revelado.id]} deslizaComo={revelado.id} raio="50%" fonte={120} style={{ width: 380, height: 380, boxShadow: `0 0 0 12px ${E.lime}, 0 30px 70px rgba(0,0,0,.5)` }} />
+              <Foto nome={revelado.nome} foto={fotos[revelado.id]} raio="50%" fonte={120} style={{ width: 380, height: 380, boxShadow: `0 0 0 12px ${E.lime}, 0 30px 70px rgba(0,0,0,.5)` }} />
             </div>
             <div className="podio-revela-texto">
               <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: E.lime }}>Parabéns!</div>

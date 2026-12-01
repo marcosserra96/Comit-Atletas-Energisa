@@ -9,9 +9,8 @@ const TRANSICOES: { valor: TransicaoSlide; nome: string }[] = [
   { valor: "esmaecer", nome: "Esmaecer" },
   { valor: "deslizar", nome: "Deslizar" },
   { valor: "zoom", nome: "Aproximar" },
+  { valor: "varrer", nome: "Faixa" },
 ];
-
-const DICA_TRANSFORMAR = "Como o Transformar do PowerPoint, só onde há ligação: o nome da seção vira o título do slide seguinte, a tabela troca de página sem o cabeçalho sair do lugar, a foto do atleta vai do pódio para o destaque dele.";
 
 const VELOCIDADES: { valor: VelocidadeAnimacao; nome: string }[] = [
   { valor: "lenta", nome: "Lenta" },
@@ -121,7 +120,7 @@ export function TemaApresentacao({ tema: salvo, onChange }: { tema: Partial<Tema
 
       <div className="flex flex-col gap-1.5">
         <p className="text-xs font-semibold text-text-light">Transição entre slides</p>
-        <div className={cn(grupo, "grid-cols-4")} role="radiogroup" aria-label="Transição entre slides">
+        <div className={cn(grupo, "grid-cols-3")} role="radiogroup" aria-label="Transição entre slides">
           {TRANSICOES.map((t) => (
             <button key={t.valor} type="button" role="radio" aria-checked={tema.transicao === t.valor} onClick={() => mudar({ transicao: t.valor })} className={opcao(tema.transicao === t.valor)}>
               {t.nome}
@@ -164,15 +163,7 @@ export function TemaApresentacao({ tema: salvo, onChange }: { tema: Partial<Tema
           </div>
           <Switch ativo={tema.revelarPodio} onChange={(revelarPodio) => mudar({ revelarPodio })} rotulo="Revelar o pódio no clique" />
         </div>
-        {tema.estilo === "esportivo" ? (
-          <div className="flex items-center gap-3 px-3 py-2.5">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-text">Transformar entre slides ligados</p>
-              <p className="text-xs text-text-light">O que se repete desliza em vez de trocar: a seção vira o título seguinte, a tabela muda de página, a foto do atleta vai do pódio ao destaque.</p>
-            </div>
-            <Switch ativo={tema.transformar} onChange={(transformar) => mudar({ transformar })} rotulo="Transformar entre slides ligados" />
-          </div>
-        ) : null}
+
       </div>
 
       <p className="text-xs text-text-muted">
@@ -221,7 +212,7 @@ export function TemaNaFaixa({ tema: salvo, onChange }: { tema: Partial<TemaReuni
       <div className={cn("w-px shrink-0 self-stretch bg-border", tema.estilo === "esportivo" && "hidden")} aria-hidden="true" />
       <section className="flex shrink-0 flex-col justify-between gap-1">
         <div className="flex flex-col gap-1.5">
-          <div className={cn(grupo, "grid-cols-4")} role="radiogroup" aria-label="Transição entre slides">
+          <div className={cn(grupo, "grid-cols-5")} role="radiogroup" aria-label="Transição entre slides">
             {TRANSICOES.map((t) => (
               <button key={t.valor} type="button" role="radio" aria-checked={tema.transicao === t.valor} onClick={() => mudar({ transicao: t.valor })} className={cn(opcao(tema.transicao === t.valor), "min-h-7 px-2.5")}>
                 {t.nome}
@@ -249,12 +240,7 @@ export function TemaNaFaixa({ tema: salvo, onChange }: { tema: Partial<TemaReuni
             <Switch ativo={tema.revelarPodio} onChange={(revelarPodio) => mudar({ revelarPodio })} rotulo="Revelar o pódio no clique" />
             Revelar o pódio no clique
           </label>
-          {tema.estilo === "esportivo" ? (
-            <label className="flex items-center gap-2 text-xs font-semibold text-text" title={DICA_TRANSFORMAR}>
-              <Switch ativo={tema.transformar} onChange={(transformar) => mudar({ transformar })} rotulo="Transformar entre slides ligados" />
-              Transformar entre slides ligados
-            </label>
-          ) : null}
+
         </div>
         <h3 className={rotulo}>Animações</h3>
       </section>

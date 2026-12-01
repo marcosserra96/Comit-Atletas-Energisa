@@ -408,9 +408,18 @@ input[type="number"]::-webkit-inner-spin-button {
   70% { opacity: 1; scale: 1.08; }
   100% { opacity: 1; scale: 1; }
 }
+/* Troca de slide: o novo entra por cima do que sai (que fica embaixo e, em algumas, também se move). */
 @keyframes transicao-esmaecer { from { opacity: 0; } to { opacity: 1; } }
-@keyframes transicao-deslizar { from { opacity: 0; translate: 8% 0; } to { opacity: 1; translate: 0 0; } }
-@keyframes transicao-zoom { from { opacity: 0; scale: 0.92; } to { opacity: 1; scale: 1; } }
+@keyframes transicao-deslizar { from { translate: 100% 0; box-shadow: -40px 0 80px rgba(0, 0, 0, 0.45); } to { translate: 0 0; box-shadow: -40px 0 80px rgba(0, 0, 0, 0); } }
+@keyframes saida-deslizar { from { translate: 0 0; opacity: 1; } to { translate: -30% 0; opacity: 0.35; } }
+@keyframes transicao-zoom { from { opacity: 0; scale: 0.88; } to { opacity: 1; scale: 1; } }
+@keyframes saida-zoom { from { opacity: 1; scale: 1; } to { opacity: 0; scale: 1.12; } }
+/* Faixa: o novo slide é revelado por uma borda diagonal; a faixa lime e laranja vai junto com a borda. */
+@keyframes transicao-varrer {
+  from { clip-path: polygon(0 0, 0 0, -480px 1080px, 0 1080px); }
+  to { clip-path: polygon(0 0, 2400px 0, 1920px 1080px, 0 1080px); }
+}
+@keyframes faixa-varre { from { translate: -560px 0; } to { translate: 1980px 0; } }
 /* Durações vêm da velocidade escolhida na reunião (variáveis no slide); sem elas, a normal.
    Longhands com var() direto: o compilador de CSS não aceita calc(var()) no atalho. */
 .slide-animado > * { animation-name: slide-entra; animation-duration: var(--t-entra, 650ms); animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); animation-fill-mode: both; }
@@ -421,10 +430,17 @@ input[type="number"]::-webkit-inner-spin-button {
 .slide-animado > *:nth-child(n + 6) { animation-delay: var(--t-d6, 600ms); }
 .podio-revela { animation-name: podio-revela; animation-duration: var(--t-podio, 750ms); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1); animation-fill-mode: both; }
 .podio-revela-texto { animation-name: slide-entra; animation-duration: var(--t-podio-texto, 500ms); animation-delay: var(--t-podio-atraso, 250ms); animation-timing-function: ease-out; animation-fill-mode: both; }
-.transicao-esmaecer, .transicao-deslizar, .transicao-zoom { animation-duration: var(--t-transicao, 480ms); animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); animation-fill-mode: both; }
-.transicao-esmaecer { animation-name: transicao-esmaecer; }
+.transicao-esmaecer, .transicao-deslizar, .transicao-zoom, .transicao-varrer, .saida-deslizar, .saida-zoom, .faixa-varre > span { animation-duration: var(--t-transicao, 620ms); animation-timing-function: cubic-bezier(0.65, 0, 0.25, 1); animation-fill-mode: both; }
+.transicao-esmaecer { animation-name: transicao-esmaecer; animation-timing-function: ease-out; }
 .transicao-deslizar { animation-name: transicao-deslizar; }
-.transicao-zoom { animation-name: transicao-zoom; }
+.saida-deslizar { animation-name: saida-deslizar; }
+.transicao-zoom { animation-name: transicao-zoom; animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); }
+.saida-zoom { animation-name: saida-zoom; animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+.transicao-varrer { animation-name: transicao-varrer; }
+.faixa-varre { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.faixa-varre > span { position: absolute; top: 0; bottom: 0; left: 0; transform-origin: bottom left; transform: skewX(-24deg); animation-name: faixa-varre; }
+.faixa-varre > span:first-child { width: 46px; background: #9cc31f; }
+.faixa-varre > span:last-child { left: 62px; width: 16px; background: #f37021; }
 /* Estilo Esportivo: faixas que se desenham, degrau do pódio que sobe, medalha que cai e brilho do campeão. */
 @keyframes esp-traco { from { stroke-dashoffset: 2600; } to { stroke-dashoffset: 0; } }
 @keyframes esp-degrau { from { scale: 1 0; } to { scale: 1 1; } }
@@ -439,16 +455,6 @@ input[type="number"]::-webkit-inner-spin-button {
 .esp-degrau { transform-origin: bottom; animation-name: esp-degrau; animation-duration: var(--t-podio, 750ms); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1); animation-fill-mode: both; }
 .esp-medalha { animation-name: esp-medalha; animation-duration: var(--t-podio, 750ms); animation-delay: var(--t-podio-atraso, 250ms); animation-timing-function: cubic-bezier(0.3, 0.7, 0.3, 1); animation-fill-mode: both; }
 .esp-brilho { animation-name: esp-brilho; animation-duration: var(--t-podio, 750ms); animation-delay: var(--t-podio-atraso, 250ms); animation-timing-function: ease-out; animation-fill-mode: both; }
-/* Transição "Transformar" (View Transitions): o que tem o mesmo nome nos dois slides desliza. */
-::view-transition-group(*) { animation-duration: var(--t-morph, 700ms); animation-timing-function: cubic-bezier(0.3, 0.7, 0.2, 1); }
-::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--t-morph, 700ms); }
-/* Fotos e painéis trocam de proporção: mantém a imagem cheia durante o movimento. */
-::view-transition-old(*.foto), ::view-transition-new(*.foto) { height: 100%; object-fit: cover; }
-/* O slide que sai some na primeira metade: menos texto sobreposto no meio do movimento. */
-::view-transition-old(root) { animation-duration: var(--t-morph-saida, 350ms); }
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none; }
-}
 /* Entradas do Esportivo: cada slide combina estas, em vez de tudo subir igual. */
 @keyframes esp-esquerda { from { opacity: 0; translate: -90px 0; } to { opacity: 1; translate: 0 0; } }
 @keyframes esp-direita { from { opacity: 0; translate: 90px 0; } to { opacity: 1; translate: 0 0; } }
@@ -459,6 +465,14 @@ input[type="number"]::-webkit-inner-spin-button {
 @keyframes esp-painel { from { opacity: 0; translate: 18% 0; } to { opacity: 1; translate: 0 0; } }
 @keyframes esp-barra { from { scale: 0 1; } to { scale: 1 1; } }
 @keyframes esp-aparece { from { opacity: 0; } to { opacity: 1; } }
+/* Título que sobe de trás de uma "máscara" (tipografia em movimento). */
+@keyframes esp-revela {
+  from { clip-path: polygon(-5% 100%, 105% 100%, 105% 140%, -5% 140%); translate: 0 55%; }
+  to { clip-path: polygon(-5% -40%, 105% -40%, 105% 140%, -5% 140%); translate: 0 0; }
+}
+/* Foto que "respira": aproxima devagar enquanto o slide está na tela. */
+@keyframes esp-respira { from { scale: 1; } to { scale: 1.07; } }
+.esp-respira { animation-name: esp-respira; animation-duration: 14s; animation-timing-function: ease-out; animation-fill-mode: both; transform-origin: 60% 40%; }
 /* Carta do destaque que vira no clique: gira até ficar de lado com a capa, e volta já aberta. */
 @keyframes esp-vira {
   0% { transform: perspective(1800px) rotateY(0deg); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
@@ -479,15 +493,17 @@ input[type="number"]::-webkit-inner-spin-button {
 .esp-painel { animation-name: esp-painel; animation-duration: var(--t-podio, 750ms); }
 .esp-barra { animation-name: esp-barra; transform-origin: left; animation-duration: var(--t-traco, 1200ms); }
 .esp-aparece { animation-name: esp-aparece; }
+.esp-revela { animation-name: esp-revela; animation-duration: var(--t-podio, 750ms); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
 @media (prefers-reduced-motion: reduce) {
   .esp-anim { animation: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .esp-traco, .esp-degrau, .esp-medalha, .esp-brilho, .esp-vira { animation: none; }
+  .esp-traco, .esp-degrau, .esp-medalha, .esp-brilho, .esp-vira, .esp-respira { animation: none; }
   /* Sem movimento, a capa só some. */
   .esp-capa-sai { animation: none; opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pulso-ao-vivo, .numero-sobe, .slide-animado > *, .podio-revela, .podio-revela-texto,
-  .transicao-esmaecer, .transicao-deslizar, .transicao-zoom { animation: none; }
+  .transicao-esmaecer, .transicao-deslizar, .transicao-zoom, .transicao-varrer, .saida-deslizar, .saida-zoom { animation: none; }
+  .faixa-varre { display: none; }
 }
