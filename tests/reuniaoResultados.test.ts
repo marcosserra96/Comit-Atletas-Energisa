@@ -521,3 +521,21 @@ test("assistente: acrescenta extras antes do encerramento e reordena", () => {
   assert.equal(desceu.secoes.findIndex((x) => x.id === capa.id), base.secoes.findIndex((x) => x.id === capa.id) + 1);
   assert.equal(moverNoRoteiro(base, base.secoes[0].id, -1), base, "a primeira não sobe");
 });
+
+test("retrospectiva: a organização (eventos e frases) é salva e limitada", () => {
+  const r = reuniaoPadrao({ nome: "Ano", inicio: "2026-01-01", fim: "2026-12-31" }, null);
+  const { reuniao } = acrescentarAoRoteiro(r, "retrospectiva");
+  const retro = reuniao.livres.find((l) => l.layout === "retrospectiva")!;
+  retro.retro = {
+    repetir: true,
+    capitulos: [{ nome: "Pedal", titulo: "Pedal das águas", texto: "x".repeat(500) }, { nome: 5 as unknown as string }],
+    frases: { "Retro/Pedal/a.jpg:123": "Chegamos!", vazia: "   " },
+  };
+  const v = validarReuniao(reuniao);
+  assert.ok("dados" in v);
+  const salvo = v.dados.livres.find((l) => l.id === retro.id)!.retro!;
+  assert.equal(salvo.repetir, true);
+  assert.deepEqual(salvo.capitulos?.map((c) => c.nome), ["Pedal"]);
+  assert.equal(salvo.capitulos?.[0].texto?.length, 140);
+  assert.deepEqual(salvo.frases, { "Retro/Pedal/a.jpg:123": "Chegamos!" });
+});

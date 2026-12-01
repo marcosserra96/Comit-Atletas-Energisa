@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { iniciais } from "@/lib/fotoRegras";
 import { carregarPasta, useRetrospectiva } from "@/lib/retrospectivaFotos";
-import { montarCenas, SEGUNDOS_ABERTURA, type Cena, type ItemRetro, type OpcoesRetro } from "@/lib/retrospectiva";
+import { montarCenas, SEGUNDOS_ABERTURA, type Cena, type ItemRetro, type OpcoesRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
 
 /*
  * Dois slides de pessoas e momentos, no tamanho nativo (1920 × 1080):
@@ -336,7 +336,7 @@ function CenaVideo({ item, pausado, comSom }: { item: ItemRetro; pausado: boolea
   );
 }
 
-function CenaCapitulo({ titulo, fotos }: { titulo: string; fotos: ItemRetro[] }) {
+function CenaCapitulo({ titulo, texto, fotos }: { titulo: string; texto: string | null; fotos: ItemRetro[] }) {
   return (
     <div style={{ position: "absolute", inset: 0, background: `radial-gradient(ellipse at 75% 40%, #164a8f, ${COR.navyEscuro} 65%)`, animation: "retro-entra 700ms ease both" }}>
       <div style={{ position: "absolute", right: 120, top: 150, width: 760, height: 780 }}>
@@ -349,6 +349,7 @@ function CenaCapitulo({ titulo, fotos }: { titulo: string; fotos: ItemRetro[] })
       <div className="retro-mov" style={{ position: "absolute", left: 140, top: 0, bottom: 0, width: 860, display: "flex", flexDirection: "column", justifyContent: "center", color: "#fff", animation: "retro-sobe 900ms cubic-bezier(.2,.7,.2,1) both" }}>
         <div style={{ width: 120, height: 10, borderRadius: 5, marginBottom: 34, background: `linear-gradient(90deg, ${COR.laranja}, ${COR.lima})` }} />
         <div style={{ fontSize: titulo.length > 28 ? 92 : 124, fontWeight: 900, lineHeight: 0.95 }}>{titulo}</div>
+        {texto ? <div style={{ marginTop: 30, fontSize: texto.length > 80 ? 40 : 48, fontWeight: 600, lineHeight: 1.25, color: "rgba(255,255,255,.85)", textWrap: "pretty" } as CSSProperties}>{texto}</div> : null}
       </div>
     </div>
   );
@@ -476,14 +477,30 @@ function useTeclasDaRetrospectiva(raiz: React.RefObject<HTMLDivElement | null>, 
  * Com música, ela toca junto e abaixa sozinha no fim.
  * Nas miniaturas e no PDF, só a abertura (com um mosaico, se já houver fotos).
  */
-export function SlideRetrospectiva({ livreId, titulo, subtitulo, opcoes, aoVivo, familia }: { livreId: string; titulo: string; subtitulo: string; opcoes: OpcoesRetro; aoVivo: boolean; familia?: string }) {
+export function SlideRetrospectiva({
+  livreId,
+  titulo,
+  subtitulo,
+  opcoes,
+  organizacao,
+  aoVivo,
+  familia,
+}: {
+  livreId: string;
+  titulo: string;
+  subtitulo: string;
+  opcoes: OpcoesRetro;
+  organizacao?: OrganizacaoRetro;
+  aoVivo: boolean;
+  familia?: string;
+}) {
   const { itens, musica, preparando } = useRetrospectiva(livreId);
   // Ainda preparando: começa com o que já está pronto, sem o encerramento (as próximas fotos chegam no fim da fila).
   const chegando = !!preparando;
   const { cenas } = useMemo(() => {
-    const r = montarCenas(itens, opcoes, musica?.duracao);
+    const r = montarCenas(itens, opcoes, musica?.duracao, organizacao);
     return chegando ? { ...r, cenas: r.cenas.filter((c) => c.tipo !== "encerramento") } : r;
-  }, [itens, opcoes, musica?.duracao, chegando]);
+  }, [itens, opcoes, musica?.duracao, chegando, organizacao]);
   const visiveis = useMemo(() => itens.filter((i) => !i.oculta && i.tipo === "foto"), [itens]);
   const [pos, setPos] = useState(-1);
   const [decorrido, setDecorrido] = useState(0);
@@ -569,6 +586,7 @@ export function SlideRetrospectiva({ livreId, titulo, subtitulo, opcoes, aoVivo,
   }, [mouse]);
 
   const legenda = cena && "legenda" in cena ? cena.legenda : null;
+  const frase = cena && "frase" in cena ? cena.frase : null;
   const botao: CSSProperties = { width: 76, height: 76, borderRadius: "50%", border: "none", background: "rgba(0,0,0,.45)", color: "#fff", fontSize: 30, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: F };
 
   return (
@@ -584,7 +602,7 @@ export function SlideRetrospectiva({ livreId, titulo, subtitulo, opcoes, aoVivo,
           {cena.tipo === "grade" ? <CenaGrade key={`c-${pos}`} itens={cena.itens} duracao={cena.duracao} /> : null}
           {cena.tipo === "faixa" ? <CenaFaixa key={`c-${pos}`} itens={cena.itens} duracao={cena.duracao} /> : null}
           {cena.tipo === "video" ? <CenaVideo key={`c-${pos}`} item={cena.item} pausado={pausado} comSom={!musica} /> : null}
-          {cena.tipo === "capitulo" ? <CenaCapitulo key={`c-${pos}`} titulo={cena.titulo} fotos={cena.fotos} /> : null}
+          {cena.tipo === "capitulo" ? <CenaCapitulo key={`c-${pos}`} titulo={cena.titulo} texto={cena.texto} fotos={cena.fotos} /> : null}
           {cena.tipo === "encerramento" ? <Encerramento titulo={titulo} fotos={visiveis} /> : null}
           {cena.tipo !== "capitulo" && cena.tipo !== "encerramento" ? (
             <div style={{ position: "absolute", left: 60, top: 48, display: "flex", alignItems: "center", gap: 16, color: "#fff", fontSize: 30, fontWeight: 800, textShadow: "0 2px 12px rgba(0,0,0,.5)" }}>
@@ -592,7 +610,16 @@ export function SlideRetrospectiva({ livreId, titulo, subtitulo, opcoes, aoVivo,
               {titulo}
             </div>
           ) : null}
-          {legenda ? (
+          {frase ? (
+            // Frase da foto: em cima de uma sombra embaixo, grande, com o mês (se houver) pequeno acima.
+            <div key={`f-${pos}`} style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "160px 60px 64px", background: "linear-gradient(180deg, rgba(4,16,36,0), rgba(4,16,36,.78) 60%)" }}>
+              <div className="retro-mov" style={{ maxWidth: 1400, color: "#fff", animation: "retro-sobe 800ms cubic-bezier(.2,.7,.2,1) 350ms both" }}>
+                {legenda ? <div style={{ marginBottom: 12, fontSize: 28, fontWeight: 800, color: COR.lima }}>{legenda}</div> : null}
+                <div style={{ width: 90, height: 8, borderRadius: 4, marginBottom: 20, background: `linear-gradient(90deg, ${COR.laranja}, ${COR.lima})` }} />
+                <div style={{ fontSize: frase.length > 70 ? 52 : 68, fontWeight: 900, lineHeight: 1.08, textShadow: "0 2px 18px rgba(0,0,0,.45)", textWrap: "balance" } as CSSProperties}>{frase}</div>
+              </div>
+            </div>
+          ) : legenda ? (
             <div key={`l-${pos}`} className="retro-mov" style={{ position: "absolute", left: 60, bottom: 54, padding: "14px 28px", borderRadius: 999, background: "rgba(7,29,64,.72)", color: "#fff", fontSize: 34, fontWeight: 800, animation: "retro-sobe 700ms ease 300ms both" }}>
               {legenda}
             </div>

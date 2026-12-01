@@ -1,12 +1,12 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { EyeOff, FolderOpen, Images, Music, Star } from "lucide-react";
+import { ChevronDown, ChevronUp, EyeOff, FolderOpen, Images, Music, Star } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { GRADE_EDITOR } from "@/components/reuniao/estiloEditor";
-import { duracaoLegivel, montarCenas, ordenarItens, tituloDoCapitulo, type ItemRetro } from "@/lib/retrospectiva";
+import { duracaoLegivel, montarCenas, ordenarItens, tituloDoCapitulo, type ItemRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
 import { carregarPasta, definirMusica, limparFotos, marcarItem, tirarMusica, useRetrospectiva } from "@/lib/retrospectivaFotos";
-import { opcoesDaRetrospectiva, type SlideLivre } from "@/lib/reuniaoResultados";
+import { LIMITES_RETRO, opcoesDaRetrospectiva, organizacaoDaRetrospectiva, type SlideLivre } from "@/lib/reuniaoResultados";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -28,81 +28,141 @@ function Opcao({ titulo, dica, ativo, onChange, disabled }: { titulo: string; di
   );
 }
 
-/** Grade para revisar: tocar na foto tira ou põe de volta; a estrela deixa mais tempo na tela. */
-function RevisarFotos({ livreId, itens, aberto, onFechar }: { livreId: string; itens: ItemRetro[]; aberto: boolean; onFechar: () => void }) {
+/**
+ * Organizar a retrospectiva: a ordem dos eventos (subpastas), o título e uma
+ * frase de cada um, e por foto: tirar, dar estrela e escrever uma frase.
+ * A organização fica salva na reunião; as fotos, só neste computador.
+ */
+function OrganizarFotos({ livre, onChange, itens, aberto, onFechar }: { livre: SlideLivre; onChange: (l: SlideLivre) => void; itens: ItemRetro[]; aberto: boolean; onFechar: () => void }) {
+  const org = organizacaoDaRetrospectiva(livre);
   const grupos = useMemo(() => {
     const m = new Map<string, ItemRetro[]>();
-    for (const i of ordenarItens(itens)) m.set(i.capitulo, [...(m.get(i.capitulo) ?? []), i]);
+    for (const i of ordenarItens(itens, org.capitulos?.map((c) => c.nome))) m.set(i.capitulo, [...(m.get(i.capitulo) ?? []), i]);
     return [...m.entries()];
-  }, [itens]);
+  }, [itens, org.capitulos]);
+  const eventos = grupos.map(([nome]) => nome).filter(Boolean);
   const ocultas = itens.filter((i) => i.oculta).length;
-  const favoritas = itens.filter((i) => i.favorita).length;
+  const comFrase = itens.filter((i) => org.frases?.[i.id]?.trim()).length;
+  const salvar = (novo: Partial<OrganizacaoRetro>) => onChange({ ...livre, retro: { ...livre.retro, ...org, ...novo } });
+  const dadosDo = (nome: string) => org.capitulos?.find((c) => c.nome === nome) ?? { nome };
+  // A lista de eventos guarda a ordem atual inteira (com os textos de cada um).
+  const salvarEventos = (ordem: string[], mudanca?: { nome: string; campo: "titulo" | "texto"; valor: string }) =>
+    salvar({ capitulos: ordem.map((n) => ({ ...dadosDo(n), ...(mudanca?.nome === n ? { [mudanca.campo]: mudanca.valor } : {}) })) });
+  const mover = (nome: string, d: -1 | 1) => {
+    const i = eventos.indexOf(nome);
+    const j = i + d;
+    if (j < 0 || j >= eventos.length) return;
+    const ordem = [...eventos];
+    [ordem[i], ordem[j]] = [ordem[j], ordem[i]];
+    salvarEventos(ordem);
+  };
+  const mudarFrase = (id: string, valor: string) => {
+    const frases = { ...org.frases };
+    if (valor.trim()) frases[id] = valor.slice(0, LIMITES_RETRO.frase);
+    else delete frases[id];
+    salvar({ frases });
+  };
+
   return (
     <Modal
       open={aberto}
       onClose={onFechar}
-      title="Revisar as fotos"
-      description="Toque na foto para tirar da retrospectiva (ou pôr de volta). A estrela deixa a foto mais tempo na tela."
+      title="Organizar a retrospectiva"
+      description="Mude a ordem dos eventos, dê um título e uma frase para cada um e escreva frases nas fotos. Tocar na foto tira ou põe de volta; a estrela deixa mais tempo na tela."
       size="xl"
       mobileSheet
       footer={
         <div className="flex w-full items-center justify-between gap-3">
           <span className="text-sm text-text-secondary">
-            {itens.length - ocultas} de {itens.length} entram{favoritas ? ` · ${favoritas} com estrela` : ""}
+            {itens.length - ocultas} de {itens.length} entram{comFrase ? ` · ${comFrase} com frase` : ""}
           </span>
           <Button onClick={onFechar}>Pronto</Button>
         </div>
       }
     >
-      <div className="flex flex-col gap-5">
-        {grupos.map(([capitulo, lista]) => (
-          <section key={capitulo || "_"} className="flex flex-col gap-2">
-            {grupos.length > 1 ? <h3 className="text-sm font-bold text-text">{capitulo ? tituloDoCapitulo(capitulo) : "Fotos soltas na pasta"}</h3> : null}
-            <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-6">
-              {lista.map((i) => (
-                <li key={i.id} className="relative">
-                  <button
-                    type="button"
-                    onClick={() => marcarItem(livreId, i.id, "oculta")}
-                    aria-pressed={!i.oculta}
-                    aria-label={`${i.oculta ? "Pôr de volta" : "Tirar"} ${i.nome}`}
-                    className={cn(
-                      "relative block aspect-square w-full overflow-hidden rounded-[var(--radius-sm)] bg-bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      i.oculta && "opacity-35 grayscale",
-                    )}
-                  >
-                    {i.tipo === "video" ? (
-                      <video src={i.url} muted preload="metadata" className="size-full object-cover" />
-                    ) : (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={i.url} alt="" loading="lazy" className="size-full object-cover" />
-                    )}
-                    {i.tipo === "video" ? <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white">vídeo</span> : null}
-                    {i.oculta ? (
-                      <span className="absolute inset-0 flex items-center justify-center">
-                        <EyeOff className="size-6 text-text" aria-hidden="true" />
-                      </span>
-                    ) : null}
-                  </button>
-                  {!i.oculta ? (
-                    <button
-                      type="button"
-                      onClick={() => marcarItem(livreId, i.id, "favorita")}
-                      aria-pressed={!!i.favorita}
-                      aria-label={`${i.favorita ? "Tirar a estrela de" : "Dar estrela para"} ${i.nome}`}
-                      className={cn(
-                        "absolute right-1 top-1 flex size-8 items-center justify-center rounded-full backdrop-blur-sm",
-                        i.favorita ? "bg-[var(--color-ranking-gold)] text-white" : "bg-black/35 text-white hover:bg-black/55",
-                      )}
-                    >
-                      <Star className={cn("size-4", i.favorita && "fill-current")} aria-hidden="true" />
+      <div className="flex flex-col gap-6">
+        {grupos.map(([capitulo, lista]) => {
+          const k = eventos.indexOf(capitulo);
+          const dados = dadosDo(capitulo);
+          return (
+            <section key={capitulo || "_"} className="flex flex-col gap-3 rounded-[var(--radius)] border border-border p-3">
+              {capitulo ? (
+                <div className="flex items-start gap-2">
+                  <div className="flex shrink-0 flex-col pt-6">
+                    <button type="button" onClick={() => mover(capitulo, -1)} disabled={k <= 0} aria-label={`Subir o evento ${dados.titulo || tituloDoCapitulo(capitulo)}`} className="flex size-8 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text disabled:opacity-30">
+                      <ChevronUp className="size-4" aria-hidden="true" />
                     </button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+                    <button type="button" onClick={() => mover(capitulo, 1)} disabled={k >= eventos.length - 1} aria-label={`Descer o evento ${dados.titulo || tituloDoCapitulo(capitulo)}`} className="flex size-8 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text disabled:opacity-30">
+                      <ChevronDown className="size-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+                    <TextField label={`Evento ${k + 1}`} value={dados.titulo ?? ""} placeholder={tituloDoCapitulo(capitulo)} maxLength={LIMITES_RETRO.titulo} onChange={(e) => salvarEventos(eventos, { nome: capitulo, campo: "titulo", valor: e.target.value })} />
+                    <TextField label="Frase do evento (opcional)" value={dados.texto ?? ""} placeholder="Ex.: 120 km juntos debaixo de chuva" maxLength={LIMITES_RETRO.texto} onChange={(e) => salvarEventos(eventos, { nome: capitulo, campo: "texto", valor: e.target.value })} />
+                  </div>
+                </div>
+              ) : grupos.length > 1 ? (
+                <h3 className="text-sm font-bold text-text">Fotos soltas na pasta (abrem a retrospectiva)</h3>
+              ) : null}
+              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {lista.map((i) => (
+                  <li key={i.id} className="flex flex-col gap-1.5">
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => marcarItem(livre.id, i.id, "oculta")}
+                        aria-pressed={!i.oculta}
+                        aria-label={`${i.oculta ? "Pôr de volta" : "Tirar"} ${i.nome}`}
+                        className={cn(
+                          "relative block aspect-[4/3] w-full overflow-hidden rounded-[var(--radius-sm)] bg-bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                          i.oculta && "opacity-35 grayscale",
+                        )}
+                      >
+                        {i.tipo === "video" ? (
+                          <video src={i.url} muted preload="metadata" className="size-full object-cover" />
+                        ) : (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={i.url} alt="" loading="lazy" className="size-full object-cover" />
+                        )}
+                        {i.tipo === "video" ? <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white">vídeo</span> : null}
+                        {i.oculta ? (
+                          <span className="absolute inset-0 flex items-center justify-center">
+                            <EyeOff className="size-6 text-text" aria-hidden="true" />
+                          </span>
+                        ) : null}
+                      </button>
+                      {!i.oculta ? (
+                        <button
+                          type="button"
+                          onClick={() => marcarItem(livre.id, i.id, "favorita")}
+                          aria-pressed={!!i.favorita}
+                          aria-label={`${i.favorita ? "Tirar a estrela de" : "Dar estrela para"} ${i.nome}`}
+                          className={cn(
+                            "absolute right-1 top-1 flex size-8 items-center justify-center rounded-full backdrop-blur-sm",
+                            i.favorita ? "bg-[var(--color-ranking-gold)] text-white" : "bg-black/35 text-white hover:bg-black/55",
+                          )}
+                        >
+                          <Star className={cn("size-4", i.favorita && "fill-current")} aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </div>
+                    {!i.oculta ? (
+                      <input
+                        type="text"
+                        value={org.frases?.[i.id] ?? ""}
+                        onChange={(e) => mudarFrase(i.id, e.target.value)}
+                        maxLength={LIMITES_RETRO.frase}
+                        placeholder="Frase na foto (opcional)"
+                        aria-label={`Frase na foto ${i.nome}`}
+                        className="h-9 w-full rounded-[var(--radius-sm)] border border-border bg-bg px-2.5 text-sm text-text outline-none placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary/15"
+                      />
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
       </div>
     </Modal>
   );
@@ -118,9 +178,10 @@ export function EditorRetrospectiva({ livre, onChange }: { livre: SlideLivre; on
   const opcoes = opcoesDaRetrospectiva(livre);
   const mudar = (campos: Partial<typeof opcoes>) => {
     const novo = { ...opcoes, ...campos };
-    onChange({ ...livre, segundos: novo.segundos, retro: { repetir: novo.repetir, embaralhar: novo.embaralhar, legendas: novo.legendas, ajustarMusica: novo.ajustarMusica, montagens: novo.montagens } });
+    onChange({ ...livre, segundos: novo.segundos, retro: { ...livre.retro, repetir: novo.repetir, embaralhar: novo.embaralhar, legendas: novo.legendas, ajustarMusica: novo.ajustarMusica, montagens: novo.montagens } });
   };
-  const { cenas, total } = useMemo(() => montarCenas(itens, opcoes, musica?.duracao), [itens, opcoes, musica?.duracao]);
+  const organizacao = useMemo(() => organizacaoDaRetrospectiva(livre), [livre]);
+  const { cenas, total } = useMemo(() => montarCenas(itens, opcoes, musica?.duracao, organizacao), [itens, opcoes, musica?.duracao, organizacao]);
   const entram = itens.filter((i) => !i.oculta);
   const videos = entram.filter((i) => i.tipo === "video").length;
   const capitulos = cenas.filter((c) => c.tipo === "capitulo").length;
@@ -183,7 +244,7 @@ export function EditorRetrospectiva({ livre, onChange }: { livre: SlideLivre; on
 
       <div className="flex flex-col gap-3 rounded-[var(--radius)] bg-bg-inset/60 p-3">
         <p className="text-sm text-text [text-wrap:pretty]">
-          Fotos, vídeos e música <b>não são enviados ao portal</b>: ficam guardados só neste computador, mesmo recarregando a página. Escolha a pasta no computador em que vai apresentar. Subpastas viram capítulos; numere (01, 02…) para mandar na ordem.
+          Fotos, vídeos e música <b>não são enviados ao portal</b>: ficam guardados só neste computador, mesmo recarregando a página. Escolha a pasta no computador em que vai apresentar. Cada subpasta vira um evento; a ordem, os títulos e as frases você ajusta em “Organizar fotos e eventos”.
         </p>
         <input ref={pasta} type="file" multiple accept={ACEITA} className="sr-only" aria-label="Escolher a pasta" onChange={(e) => void receber(e.target.files).finally(() => (e.target.value = ""))} {...({ webkitdirectory: "", directory: "" } as Record<string, string>)} />
         <input
@@ -216,7 +277,7 @@ export function EditorRetrospectiva({ livre, onChange }: { livre: SlideLivre; on
             {itens.length ? (
               <Button type="button" size="sm" variant="secondary" onClick={() => setRevisar(true)}>
                 <Images className="size-4" aria-hidden="true" />
-                Revisar fotos
+                Organizar fotos e eventos
               </Button>
             ) : null}
           </div>
@@ -257,7 +318,7 @@ export function EditorRetrospectiva({ livre, onChange }: { livre: SlideLivre; on
         ) : null}
       </div>
       <p className="text-xs text-text-light">Ao vivo: espaço pausa e as setas trocam a foto. Para ir ao próximo slide, use o passador (Page Down) ou Enter.</p>
-      <RevisarFotos livreId={livre.id} itens={itens} aberto={revisar} onFechar={() => setRevisar(false)} />
+      <OrganizarFotos livre={livre} onChange={onChange} itens={itens} aberto={revisar} onFechar={() => setRevisar(false)} />
     </div>
   );
 }
