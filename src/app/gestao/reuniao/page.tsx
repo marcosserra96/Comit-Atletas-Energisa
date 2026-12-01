@@ -62,8 +62,6 @@ import {
   periodosDeApuracao,
   regrasParaSlide,
   resultadosDaEquipe,
-  reuniaoPadrao,
-  reuniaoDoModelo,
   verificarAntesDeApresentar,
   resumoParaAtletas,
   temaDaReuniao,
@@ -72,10 +70,10 @@ import {
   FATOR_VELOCIDADE,
   passosDoSlide,
   pessoasNosSlides,
-  type ModeloDeReuniao,
   type ReuniaoResultadosDoc,
 } from "@/lib/reuniaoResultados";
 import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReuniao";
+import { GaleriaDeApresentacoes } from "@/components/reuniao/GaleriaDeApresentacoes";
 import { CopiaDeSeguranca, ForaDaApresentacao, NumerosDaReuniao, PessoasDaSecao } from "@/components/reuniao/AjustesDaReuniao";
 import type { AtletaDoc, EventoDoc, HistoricoMensalDoc, HistoricoPontoDoc, RegraPontuacaoDoc } from "@/lib/types";
 
@@ -316,7 +314,8 @@ export default function ReuniaoResultadosPage() {
   const [apresentando, setApresentando] = useState<number | null>(null);
   const [exportando, setExportando] = useState<number | null>(null);
   const [formato, setFormato] = useState<"pdf" | "pptx">("pdf");
-  const [apagando, setApagando] = useState(false);
+  // Apresentação a apagar (a aberta ou uma da galeria).
+  const [apagando, setApagando] = useState<{ id: string; titulo: string } | null>(null);
   const [envio, setEnvio] = useState<{ versao: number; aberto: boolean }>({ versao: 0, aberto: false });
   const podeEnviar = temPermissao(usuario, "noticias");
   const nosPdf = useRef<(HTMLDivElement | null)[]>([]);
@@ -335,34 +334,46 @@ export default function ReuniaoResultadosPage() {
   // "Nova" abre o assistente (tipo, período e reunião da agenda).
   const criarNova = useCallback(() => setAssistente((a) => ({ aberto: true, versao: a.versao + 1 })), []);
 
-  function criarDoModelo(modelo: ModeloDeReuniao, periodo: { nome: string; inicio: string; fim: string }, eventoId: string | null) {
-    setRascunho(reuniaoDoModelo(modelo, { nome: periodo.nome, inicio: periodo.inicio, fim: periodo.fim }, eventoId));
+  /**
+   * Abre uma apresentação no editor. Entra no histórico do navegador: o
+   * "voltar" do navegador (ou o botão Apresentações) volta para a galeria.
+   */
+  function abrirNoEditor(r: Rascunho, nova: boolean) {
+    if (r.id) baseDoServidor.current.set(r.id, r.atualizadoEm ?? null);
+    setConflito(null);
+    setErroSalvar(null);
+    setRascunho(r);
+    setAlterado(nova);
+    if (nova) versao.current += 1;
     limparHistorico();
     setSelecao({ secao: null, chave: null });
-    versao.current += 1;
-    setAlterado(true);
-    setAssistente((a) => ({ ...a, aberto: false }));
     setAba("inicio");
+    if (window.history.state?.reuniao) window.history.replaceState({ reuniao: true }, "", r.id ? `?id=${r.id}` : "?nova=1");
+    else window.history.pushState({ reuniao: true }, "", r.id ? `?id=${r.id}` : "?nova=1");
+  }
+
+  function criarPeloAssistente(r: Rascunho) {
+    setAssistente((a) => ({ ...a, aberto: false }));
+    abrirNoEditor(r, true);
     show("success", "Apresentação criada. Ela salva sozinha; clique num slide para ajustar.");
   }
 
-  // Próxima reunião a partir desta: roteiro, slides escritos, textos e aparência iguais.
-  function duplicar() {
-    if (!rascunho || !dados.calendario || !dados.eventos) return;
-    setRascunho(duplicarReuniao(rascunho, periodoPadrao(dados.calendario, hoje), reuniaoDaAgenda(dados.eventos, hoje)?.id ?? null));
-    limparHistorico();
-    versao.current += 1;
-    setAlterado(true);
+  // Próxima reunião a partir de uma: roteiro, slides escritos, textos e aparência iguais.
+  function duplicar(origem?: Rascunho | null) {
+    const base = origem ?? rascunho;
+    if (!base || !dados.calendario || !dados.eventos) return;
+    abrirNoEditor(duplicarReuniao(base, periodoPadrao(dados.calendario, hoje), reuniaoDaAgenda(dados.eventos, hoje)?.id ?? null), true);
     show("success", "Cópia criada com o período e a reunião da agenda atuais. Ela salva sozinha.");
   }
 
-  // Sem nada aberto: a última reunião salva ou, sem nenhuma, uma nova pelo roteiro padrão.
-  const inicial = useMemo<Rascunho | null>(() => {
-    if (salvas === null || !dados.calendario || !dados.eventos) return null;
-    return salvas[0] ?? reuniaoPadrao(periodoPadrao(dados.calendario, hoje), reuniaoDaAgenda(dados.eventos, hoje)?.id ?? null);
-  }, [salvas, dados.calendario, dados.eventos, hoje]);
-  const rascunho = rascunhoEditado ?? inicial;
-  const pendente = alterado || (!rascunhoEditado && !!inicial && !inicial.id);
+  const abrirNoEditorRef = useRef((r: Rascunho) => abrirNoEditor(r, false));
+  useEffect(() => {
+    abrirNoEditorRef.current = (r: Rascunho) => abrirNoEditor(r, false);
+  });
+
+  // Nada aberto: a galeria de apresentações.
+  const rascunho = rascunhoEditado;
+  const pendente = alterado;
 
   function atualizar(campos: Partial<Rascunho>) {
     // Guarda como estava para o Desfazer (mudanças em menos de 0,8 s se juntam numa só).
@@ -378,8 +389,7 @@ export default function ReuniaoResultadosPage() {
       setPilhas({ desfazer: h.passado.length, refazer: 0 });
     }
     setRascunho((r) => {
-      const base = r ?? inicial;
-      return base ? { ...base, ...campos } : r;
+      return r ? { ...r, ...campos } : r;
     });
     versao.current += 1;
     setAlterado(true);
@@ -679,6 +689,53 @@ export default function ReuniaoResultadosPage() {
     const t = setTimeout(() => void salvar(true), 2000);
     return () => clearTimeout(t);
   }, [rascunho, alterado, salvando, erroSalvar, salvar]);
+
+  /** Volta para a galeria (salvando antes o que faltar). */
+  const fecharEditor = useCallback(async () => {
+    if (alteradoRef.current && rascunhoAtual.current) await salvar(true);
+    setRascunho(null);
+    setAlterado(false);
+    setConflito(null);
+    setErroSalvar(null);
+    setEditando(false);
+    limparHistorico();
+    setSelecao({ secao: null, chave: null });
+  }, [salvar]);
+  const fecharRef = useRef(fecharEditor);
+  useEffect(() => {
+    fecharRef.current = fecharEditor;
+  });
+  // "Voltar" do navegador no editor: volta para a galeria.
+  useEffect(() => {
+    const aoVoltar = () => {
+      if (!window.history.state?.reuniao) void fecharRef.current();
+    };
+    window.addEventListener("popstate", aoVoltar);
+    return () => window.removeEventListener("popstate", aoVoltar);
+  }, []);
+  function voltarParaGaleria() {
+    if (window.history.state?.reuniao) window.history.back();
+    else void fecharEditor();
+  }
+  // Apresentação nova que acabou de ganhar id: o endereço passa a apontar para ela.
+  const idAberto = rascunho?.id;
+  useEffect(() => {
+    if (idAberto && window.history.state?.reuniao && !window.location.search.includes(idAberto)) window.history.replaceState({ reuniao: true }, "", `?id=${idAberto}`);
+  }, [idAberto]);
+  // Link direto (?id=…): abre essa apresentação; o voltar leva à galeria.
+  const abriuDoEndereco = useRef(false);
+  useEffect(() => {
+    if (abriuDoEndereco.current || salvas === null) return;
+    abriuDoEndereco.current = true;
+    const id = new URLSearchParams(window.location.search).get("id");
+    const r = id ? salvas.find((x) => x.id === id) : undefined;
+    if (!r) {
+      if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+      return;
+    }
+    window.history.replaceState(null, "", window.location.pathname);
+    abrirNoEditorRef.current(r);
+  }, [salvas]);
 
   // Saindo com algo por salvar: o navegador pergunta antes.
   useEffect(() => {
@@ -1032,11 +1089,72 @@ export default function ReuniaoResultadosPage() {
     />
   ) : null;
 
+  const modalAssistente = dados.calendario ? (
+        <AssistenteNovaReuniao
+          key={assistente.versao}
+          aberto={assistente.aberto}
+          onFechar={() => setAssistente((a) => ({ ...a, aberto: false }))}
+          periodos={[
+            ...trimestres.map((t) => ({ id: t.id, nome: t.nome, inicio: t.inicio, fim: t.fim, anual: false })),
+            ...periodosAnuais.map((p) => ({ id: `ano:${p.ano}`, nome: hoje <= p.fim && hoje >= p.inicio ? `${p.ano} até agora` : `Fechamento de ${p.ano}`, inicio: p.inicio, fim: p.fim, anual: true })),
+          ]}
+          periodoTrimestre={trimestreSugerido}
+          periodoAno={`ano:${hoje.slice(0, 4)}`}
+          reunioes={reunioesAgenda.map((e) => ({ id: e.id, titulo: e.titulo, data: e.data }))}
+          reuniaoPadrao={dados.eventos ? (reuniaoDaAgenda(dados.eventos, hoje)?.id ?? null) : null}
+          onCriar={criarPeloAssistente}
+        />
+      ) : null;
+
+  const modalApagar = (
+    <ConfirmActionModal
+      open={!!apagando}
+      title="Apagar esta apresentação?"
+      description={`"${apagando?.titulo ?? ""}": o roteiro e as imagens dos slides escritos serão apagados. Os resultados do portal não mudam.`}
+      confirmLabel="Apagar"
+      onClose={() => setApagando(null)}
+      onConfirm={async () => {
+        if (!apagando) return;
+        await apagarReuniao(apagando.id);
+        setSalvas((await listarReunioes()).map(completarSecoes));
+        // Apagou a que estava aberta: volta para a galeria.
+        if (rascunho?.id === apagando.id) {
+          setAlterado(false);
+          voltarParaGaleria();
+        }
+        setApagando(null);
+        show("success", "Apresentação apagada.");
+      }}
+    />
+  );
+
+  if (!rascunho) {
+    return (
+      <>
+        <GaleriaDeApresentacoes
+          salvas={salvas}
+          eventos={dados.eventos}
+          podeCriar={!!dados.calendario}
+          onNova={criarNova}
+          onAbrir={(r) => abrirNoEditor(r, false)}
+          onDuplicar={(r) => duplicar(r)}
+          onApagar={(r) => setApagando({ id: r.id, titulo: r.titulo })}
+        />
+        {modalAssistente}
+        {modalApagar}
+      </>
+    );
+  }
+
   return (
     // No computador, a tela inteira cabe na janela (como o PowerPoint): o slide se ajusta ao espaço que sobra.
     <div className="flex flex-col gap-2.5 lg:h-[calc(100dvh-108px)]">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
+          <button type="button" onClick={voltarParaGaleria} className="-ml-1 mb-0.5 inline-flex min-h-7 items-center gap-1 rounded px-1 text-xs font-semibold text-text-light hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <ChevronLeft className="size-3.5" aria-hidden="true" />
+            Apresentações
+          </button>
           <h1 className="text-lg font-extrabold leading-tight text-text sm:truncate">{rascunho?.titulo ?? "Reunião de resultados"}</h1>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-text-light">
             <span>{rascunho ? `${rascunho.periodo.nome} · ${formatShortDate(rascunho.periodo.inicio)} a ${formatShortDate(rascunho.periodo.fim)}` : "Carregando…"}</span>
@@ -1173,8 +1291,8 @@ export default function ReuniaoResultadosPage() {
           <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1">
             <GrupoDaFaixa nome="Apresentação">
               <BotaoDaFaixa icone={<FilePlus2 />} rotulo="Nova" onClick={criarNova} disabled={!dados.calendario} title="Assistente: tipo, período e reunião da agenda" />
-              <BotaoDaFaixa icone={<Copy />} rotulo="Duplicar" onClick={duplicar} disabled={!dados.calendario || !rascunho.id} title="Nova reunião com o mesmo roteiro, slides escritos, textos e aparência" />
-              <BotaoDaFaixa icone={<Trash2 />} rotulo="Apagar" onClick={() => setApagando(true)} disabled={!rascunho.id} />
+              <BotaoDaFaixa icone={<Copy />} rotulo="Duplicar" onClick={() => duplicar()} disabled={!dados.calendario || !rascunho.id} title="Nova reunião com o mesmo roteiro, slides escritos, textos e aparência" />
+              <BotaoDaFaixa icone={<Trash2 />} rotulo="Apagar" onClick={() => rascunho.id && setApagando({ id: rascunho.id, titulo: rascunho.titulo })} disabled={!rascunho.id} />
             </GrupoDaFaixa>
             <SeparadorDaFaixa />
             <GrupoDaFaixa nome="Dados da reunião">
@@ -1209,15 +1327,7 @@ export default function ReuniaoResultadosPage() {
                       value={rascunho.id ?? ""}
                       onChange={(e) => {
                         const r = salvas.find((x) => x.id === e.target.value);
-                        if (r) {
-                          if (r.id) baseDoServidor.current.set(r.id, r.atualizadoEm ?? null);
-                          setConflito(null);
-                          setErroSalvar(null);
-                          setRascunho(r);
-                          setAlterado(false);
-                          limparHistorico();
-                          setSelecao({ secao: null, chave: null });
-                        }
+                        if (r) abrirNoEditor(r, false);
                       }}
                     >
                       {!rascunho.id ? <option value="">Nova (não salva)</option> : null}
@@ -1525,22 +1635,7 @@ export default function ReuniaoResultadosPage() {
         {dados.atletas && rascunho ? <ForaDaApresentacao atletas={dados.atletas} excluidos={rascunho.excluidos ?? []} onChange={(excluidos) => atualizar({ excluidos })} /> : null}
       </Modal>
 
-      {dados.calendario ? (
-        <AssistenteNovaReuniao
-          key={assistente.versao}
-          aberto={assistente.aberto}
-          onFechar={() => setAssistente((a) => ({ ...a, aberto: false }))}
-          periodos={[
-            ...trimestres.map((t) => ({ id: t.id, nome: t.nome, inicio: t.inicio, fim: t.fim, anual: false })),
-            ...periodosAnuais.map((p) => ({ id: `ano:${p.ano}`, nome: hoje <= p.fim && hoje >= p.inicio ? `${p.ano} até agora` : `Fechamento de ${p.ano}`, inicio: p.inicio, fim: p.fim, anual: true })),
-          ]}
-          periodoTrimestre={trimestreSugerido}
-          periodoAno={`ano:${hoje.slice(0, 4)}`}
-          reunioes={reunioesAgenda.map((e) => ({ id: e.id, titulo: e.titulo, data: e.data }))}
-          reuniaoPadrao={dados.eventos ? (reuniaoDaAgenda(dados.eventos, hoje)?.id ?? null) : null}
-          onCriar={(modelo, periodo, evento) => criarDoModelo(modelo, periodo, evento)}
-        />
-      ) : null}
+      {modalAssistente}
 
       <Modal
         open={revisao !== null}
@@ -1600,23 +1695,7 @@ export default function ReuniaoResultadosPage() {
         </div>
       ) : null}
 
-      <ConfirmActionModal
-        open={apagando}
-        title="Apagar esta reunião?"
-        description="O roteiro e as imagens dos slides livres desta reunião serão apagados. Os resultados do portal não mudam."
-        confirmLabel="Apagar"
-        onClose={() => setApagando(false)}
-        onConfirm={async () => {
-          if (!rascunho?.id) return;
-          await apagarReuniao(rascunho.id);
-          const lista = await listarReunioes();
-          setSalvas(lista);
-          setRascunho(null);
-          limparHistorico();
-          setApagando(false);
-          show("success", "Reunião apagada.");
-        }}
-      />
+      {modalApagar}
     </div>
   );
 }

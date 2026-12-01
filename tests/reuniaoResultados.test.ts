@@ -34,6 +34,8 @@ import {
   periodoDoAnoAte,
   textoDoSlide,
   duplicarReuniao,
+  acrescentarAoRoteiro,
+  moverNoRoteiro,
 } from "../src/lib/reuniaoResultados";
 import type { AtletaDoc, EventoDoc, HistoricoPontoDoc, RegraPontuacaoDoc } from "../src/lib/types";
 
@@ -499,4 +501,23 @@ test("destaques revelados aos poucos: um passo por cartão, independente do pód
   });
   assert.ok("dados" in v);
   if ("dados" in v) assert.deepEqual(v.dados.secoes.map((x) => x.revelar), ["suspense", undefined, undefined]);
+});
+
+test("assistente: acrescenta extras antes do encerramento e reordena", () => {
+  const base = reuniaoPadrao({ nome: "3º Trimestre", inicio: "2026-07-01", fim: "2026-09-30" }, null);
+  const tipos = (r: typeof base) => r.secoes.map((x) => x.tipo);
+  const { reuniao: comFala, id } = acrescentarAoRoteiro(base, "fala");
+  assert.equal(comFala.livres.find((l) => l.id === id)?.layout, "fala");
+  assert.equal(tipos(comFala).indexOf("livre", tipos(comFala).indexOf("agenda")) < tipos(comFala).indexOf("app"), true);
+  assert.equal(comFala.secoes[comFala.secoes.findIndex((x) => x.id === id) + 1].tipo, "app", "entra antes do app e do obrigado");
+
+  const { reuniao: comPremio, id: idPremio } = acrescentarAoRoteiro(base, "atleta-do-ano");
+  const i = comPremio.secoes.findIndex((x) => x.id === idPremio);
+  assert.equal(comPremio.secoes[i - 1].tipo, "premiacao", "o Atleta do ano vem logo depois da premiação");
+  assert.equal(comPremio.premios?.length, 1);
+
+  const capa = base.secoes.find((x) => x.tipo === "capa")!;
+  const desceu = moverNoRoteiro(base, capa.id, 1);
+  assert.equal(desceu.secoes.findIndex((x) => x.id === capa.id), base.secoes.findIndex((x) => x.id === capa.id) + 1);
+  assert.equal(moverNoRoteiro(base, base.secoes[0].id, -1), base, "a primeira não sobe");
 });
