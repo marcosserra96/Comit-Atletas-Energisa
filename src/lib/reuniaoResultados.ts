@@ -12,7 +12,7 @@ import type { AtividadeConsolidada, RegrasDeTreino } from "@/lib/activityConsoli
 import { formatKmTotal, formatNumero, formatPontos, plural } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
 import { opcoesDaEnquete } from "@/lib/enquete";
-import { OPCOES_PADRAO, type OpcoesRetro } from "@/lib/retrospectiva";
+import { OPCOES_PADRAO, type OpcoesRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
 import { novoPremio, pesosNormalizados, rotuloDoCriterio, textoDoValor, validarPremio, type PremioPersonalizado, type ResultadoPremio } from "@/lib/premiacaoPersonalizada";
 import type { AtletaDoc, EventoDoc, HistoricoMensalDoc, HistoricoPontoDoc, Modalidade, RegraPontuacaoDoc } from "@/lib/types";
 
@@ -91,8 +91,8 @@ export interface SlideLivre {
   pesquisaId?: string | null;
   /** Retrospectiva: segundos de cada foto. */
   segundos?: number;
-  /** Retrospectiva: repetir, embaralhar, legenda do mês e ajustar à música. */
-  retro?: Partial<Omit<OpcoesRetro, "segundos">>;
+  /** Retrospectiva: repetir, embaralhar, legenda do mês e ajustar à música; a ordem e os textos dos eventos e as frases nas fotos. */
+  retro?: Partial<Omit<OpcoesRetro, "segundos">> & OrganizacaoRetro;
 }
 
 // ---------- formatação dos slides livres ----------
@@ -534,6 +534,27 @@ export function opcoesDaRetrospectiva(l: Partial<Pick<SlideLivre, "segundos" | "
   };
 }
 
+/** Limites da organização da retrospectiva (cabe no documento da reunião). */
+export const LIMITES_RETRO = { capitulos: 60, titulo: 60, texto: 140, frases: 400, frase: 120, id: 300 } as const;
+
+/** A organização da retrospectiva, limpa e dentro dos limites. */
+export function organizacaoDaRetrospectiva(l: Partial<Pick<SlideLivre, "retro">>): OrganizacaoRetro {
+  const r = l.retro && typeof l.retro === "object" ? l.retro : {};
+  const corta = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+  const capitulos = (Array.isArray(r.capitulos) ? r.capitulos : [])
+    .filter((c) => c && typeof c.nome === "string" && c.nome.length <= LIMITES_RETRO.id)
+    .slice(0, LIMITES_RETRO.capitulos)
+    .map((c) => ({ nome: c.nome, ...(corta(c.titulo, LIMITES_RETRO.titulo).trim() ? { titulo: corta(c.titulo, LIMITES_RETRO.titulo) } : {}), ...(corta(c.texto, LIMITES_RETRO.texto).trim() ? { texto: corta(c.texto, LIMITES_RETRO.texto) } : {}) }));
+  const frases: Record<string, string> = {};
+  if (r.frases && typeof r.frases === "object") {
+    for (const [id, f] of Object.entries(r.frases).slice(0, LIMITES_RETRO.frases)) {
+      const t = corta(f, LIMITES_RETRO.frase);
+      if (id.length <= LIMITES_RETRO.id && t.trim()) frases[id] = t;
+    }
+  }
+  return { ...(capitulos.length ? { capitulos } : {}), ...(Object.keys(frases).length ? { frases } : {}) };
+}
+
 export function novoSlideLivre(layout: SlideLivre["layout"]): SlideLivre {
   if (layout === "fala") {
     return { id: novoId("l"), layout, sobretitulo: "", titulo: "", texto: "", imagemId: null };
@@ -570,7 +591,7 @@ export function validarReuniao(entrada: unknown): { erro: string } | { dados: Om
     ...(layoutDe(l?.layout) === "retrospectiva"
       ? (() => {
           const o = opcoesDaRetrospectiva(l ?? {});
-          return { segundos: o.segundos, retro: { repetir: o.repetir, embaralhar: o.embaralhar, legendas: o.legendas, ajustarMusica: o.ajustarMusica, montagens: o.montagens } };
+          return { segundos: o.segundos, retro: { repetir: o.repetir, embaralhar: o.embaralhar, legendas: o.legendas, ajustarMusica: o.ajustarMusica, montagens: o.montagens, ...organizacaoDaRetrospectiva(l ?? {}) } };
         })()
       : {}),
     ...(() => {
@@ -855,7 +876,7 @@ export type SlideDef = (
   | { chave: string; tipo: "conteudo"; titulo: string; texto: string; imagemId: string | null; estilo: EstiloLivre }
   | { chave: string; tipo: "enquete"; livreId: string; pergunta: string; opcoes: string[]; pesquisaId: string | null }
   | { chave: string; tipo: "fala"; nome: string; cargo: string; frase: string; imagemId: string | null }
-  | { chave: string; tipo: "retrospectiva"; livreId: string; titulo: string; subtitulo: string; opcoes: OpcoesRetro }
+  | { chave: string; tipo: "retrospectiva"; livreId: string; titulo: string; subtitulo: string; opcoes: OpcoesRetro; organizacao?: OrganizacaoRetro }
   | { chave: string; tipo: "regras"; regras: LinhaRegra[]; periodos: PeriodoApuracao[] }
   | {
       chave: string;
@@ -1317,7 +1338,7 @@ export function montarRoteiro(params: {
         } else if (l.layout === "fala") {
           slides.push({ chave: k, tipo: "fala", nome: l.titulo, cargo: l.sobretitulo, frase: l.texto, imagemId: l.imagemId });
         } else if (l.layout === "retrospectiva") {
-          slides.push({ chave: k, tipo: "retrospectiva", livreId: l.id, titulo: l.titulo, subtitulo: l.texto, opcoes: opcoesDaRetrospectiva(l) });
+          slides.push({ chave: k, tipo: "retrospectiva", livreId: l.id, titulo: l.titulo, subtitulo: l.texto, opcoes: opcoesDaRetrospectiva(l), organizacao: organizacaoDaRetrospectiva(l) });
         } else if (l.layout === "divisoria") {
           slides.push({ chave: k, tipo: "divisoria", sobretitulo: l.sobretitulo, titulo: l.titulo, subtitulo: l.texto, fundo: "divisoria", estilo: estiloDoLivre(l) });
         } else {

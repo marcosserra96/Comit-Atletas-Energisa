@@ -109,3 +109,23 @@ test("textos auxiliares e opções salvas", () => {
     assert.deepEqual(r.dados.livres[0].retro, { repetir: true, embaralhar: false, legendas: true, ajustarMusica: false, montagens: true });
   }
 });
+
+test("organização: ordem dos eventos, título e frase do evento e frase na foto", () => {
+  const itens = [
+    item("c1", "2026-03-01", { capitulo: "Corrida de março" }),
+    item("c2", "2026-03-02", { capitulo: "Corrida de março" }),
+    item("b1", "2026-05-01", { capitulo: "Pedal do lago" }),
+    item("b2", "2026-05-02", { capitulo: "Pedal do lago" }),
+  ];
+  const org = {
+    capitulos: [{ nome: "Pedal do lago", titulo: "Pedal das águas", texto: "120 km juntos" }, { nome: "Corrida de março" }],
+    frases: { b2: "Chegamos!" },
+  };
+  const { cenas } = montarCenas(itens, { ...OPCOES_PADRAO, montagens: false, legendas: false }, null, org);
+  const capitulos = cenas.filter((c) => c.tipo === "capitulo");
+  assert.deepEqual(capitulos.map((c) => c.titulo), ["Pedal das águas", "Corrida de março"], "a ordem escolhida manda");
+  assert.equal(capitulos[0].tipo === "capitulo" && capitulos[0].texto, "120 km juntos");
+  const comFrase = cenas.find((c) => c.tipo === "foto" && c.item.id === "b2");
+  assert.equal(comFrase?.tipo === "foto" && comFrase.frase, "Chegamos!");
+  assert.equal(comFrase?.tipo === "foto" && comFrase.duracao, OPCOES_PADRAO.segundos * 1.6, "foto com frase fica mais tempo");
+});

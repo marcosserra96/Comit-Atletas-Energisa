@@ -35,6 +35,17 @@ export interface OpcoesRetro {
   montagens: boolean;
 }
 
+/**
+ * Como o comitê organizou a retrospectiva (fica salvo na reunião; as fotos
+ * ficam só no computador). Capítulos = os eventos (subpastas): a ordem da
+ * lista manda, com título e uma frase de cada um. Frases nas fotos, pelo id
+ * do arquivo (caminho e tamanho: o mesmo em qualquer computador).
+ */
+export interface OrganizacaoRetro {
+  capitulos?: { nome: string; titulo?: string; texto?: string }[];
+  frases?: Record<string, string>;
+}
+
 export const OPCOES_PADRAO: OpcoesRetro = { segundos: 5, repetir: false, embaralhar: false, legendas: true, ajustarMusica: false, montagens: true };
 
 /** Cenas que mostram fotos (o tempo delas se ajusta à música). */
@@ -42,8 +53,9 @@ export const CENAS_DE_FOTO = ["foto", "dupla", "mosaico", "colagem", "grade", "f
 const ehCenaDeFoto = (c: Cena): c is Extract<Cena, { tipo: (typeof CENAS_DE_FOTO)[number] }> => (CENAS_DE_FOTO as readonly string[]).includes(c.tipo);
 
 export type Cena =
-  | { tipo: "capitulo"; titulo: string; quantidade: number; fotos: ItemRetro[]; duracao: number }
-  | { tipo: "foto"; item: ItemRetro; legenda: string | null; duracao: number }
+  | { tipo: "capitulo"; titulo: string; texto: string | null; quantidade: number; fotos: ItemRetro[]; duracao: number }
+  /** `frase`: o que o comitê escreveu para esta foto. */
+  | { tipo: "foto"; item: ItemRetro; legenda: string | null; frase: string | null; duracao: number }
   | { tipo: "dupla"; itens: [ItemRetro, ItemRetro]; legenda: string | null; duracao: number }
   | { tipo: "mosaico"; itens: ItemRetro[]; legenda: string | null; duracao: number }
   /** Fotos impressas caindo sobre a mesa, uma a uma (4 ou 5). */
@@ -52,7 +64,7 @@ export type Cena =
   | { tipo: "grade"; itens: ItemRetro[]; legenda: string | null; duracao: number }
   /** Tira de filme passando de lado (4 a 6). */
   | { tipo: "faixa"; itens: ItemRetro[]; legenda: string | null; duracao: number }
-  | { tipo: "video"; item: ItemRetro; legenda: string | null; duracao: number }
+  | { tipo: "video"; item: ItemRetro; legenda: string | null; frase: string | null; duracao: number }
   | { tipo: "encerramento"; total: number; duracao: number };
 
 export const SEGUNDOS_ABERTURA = 4;
@@ -92,11 +104,12 @@ export function tituloDoCapitulo(nome: string) {
 const porNome = (a: string, b: string) => a.localeCompare(b, "pt-BR", { numeric: true, sensitivity: "base" });
 
 /**
- * Ordem: fotos soltas primeiro; depois os capítulos. Se todos começam com
- * número ("01 - …"), vale o número; senão, a data da primeira foto de cada um.
+ * Ordem: fotos soltas primeiro; depois os capítulos. Com uma ordem escolhida
+ * pelo comitê, vale ela (capítulos fora dela vão para o fim). Senão: se todos
+ * começam com número ("01 - …"), o número; senão, a data da primeira foto.
  * Dentro do capítulo: data e, empatando, nome.
  */
-export function ordenarItens(itens: readonly ItemRetro[]) {
+export function ordenarItens(itens: readonly ItemRetro[], ordemEscolhida?: readonly string[]) {
   const grupos = new Map<string, ItemRetro[]>();
   for (const i of itens) grupos.set(i.capitulo, [...(grupos.get(i.capitulo) ?? []), i]);
   for (const lista of grupos.values()) lista.sort((a, b) => a.data - b.data || porNome(a.nome, b.nome));
@@ -104,6 +117,13 @@ export function ordenarItens(itens: readonly ItemRetro[]) {
   const numerados = nomes.length > 0 && nomes.every((n) => /^\s*\d/.test(n));
   const inicio = (n: string) => grupos.get(n)![0].data;
   nomes.sort((a, b) => (numerados ? porNome(a, b) : inicio(a) - inicio(b) || porNome(a, b)));
+  if (ordemEscolhida?.length) {
+    const lugar = (n: string) => {
+      const i = ordemEscolhida.indexOf(n);
+      return i < 0 ? ordemEscolhida.length : i;
+    };
+    nomes.sort((a, b) => lugar(a) - lugar(b));
+  }
   return [...(grupos.get("") ?? []), ...nomes.flatMap((n) => grupos.get(n)!)];
 }
 
@@ -151,8 +171,13 @@ const QUANTAS: Record<"colagem" | "grade" | "mosaico" | "faixa", { min: number; 
  * mais tempo e sempre sozinhas. Com música e "ajustar", o tempo das fotos
  * (não dos vídeos) é esticado ou encolhido para acabar junto com ela.
  */
-export function montarCenas(todos: readonly ItemRetro[], opcoes: OpcoesRetro, duracaoMusica?: number | null): { cenas: Cena[]; total: number } {
-  const ordenados = ordenarItens(todos.filter((i) => !i.oculta));
+export function montarCenas(todos: readonly ItemRetro[], opcoes: OpcoesRetro, duracaoMusica?: number | null, organizacao?: OrganizacaoRetro): { cenas: Cena[]; total: number } {
+  const ordenados = ordenarItens(
+    todos.filter((i) => !i.oculta),
+    organizacao?.capitulos?.map((c) => c.nome),
+  );
+  const doCapitulo = new Map((organizacao?.capitulos ?? []).map((c) => [c.nome, c]));
+  const fraseDe = (i: ItemRetro) => organizacao?.frases?.[i.id]?.trim() || null;
   // Embaralhar mexe dentro de cada capítulo: os capítulos continuam na ordem.
   const itens = opcoes.embaralhar
     ? [...new Set(ordenados.map((i) => i.capitulo))].flatMap((c) =>
@@ -174,19 +199,30 @@ export function montarCenas(todos: readonly ItemRetro[], opcoes: OpcoesRetro, du
     mesAnterior = mes;
     return mes;
   };
-  const livre = (i: ItemRetro | undefined, capitulo: string) => !!i && i.tipo === "foto" && !i.favorita && i.capitulo === capitulo;
+  // Foto com frase fica sozinha (a frase é dela).
+  const livre = (i: ItemRetro | undefined, capitulo: string) => !!i && i.tipo === "foto" && !i.favorita && !fraseDe(i) && i.capitulo === capitulo;
 
   for (let k = 0; k < itens.length; ) {
     const i = itens[k];
     const anterior = itens[k - 1];
     if (temCapitulos && i.capitulo && (!anterior || anterior.capitulo !== i.capitulo)) {
-      const doCapitulo = itens.filter((x) => x.capitulo === i.capitulo);
-      cenas.push({ tipo: "capitulo", titulo: tituloDoCapitulo(i.capitulo), quantidade: doCapitulo.length, fotos: doCapitulo.filter((x) => x.tipo === "foto").slice(0, 3), duracao: SEGUNDOS_CAPITULO });
+      const fotosDoCapitulo = itens.filter((x) => x.capitulo === i.capitulo);
+      const org = doCapitulo.get(i.capitulo);
+      const texto = org?.texto?.trim() || null;
+      cenas.push({
+        tipo: "capitulo",
+        titulo: org?.titulo?.trim() || tituloDoCapitulo(i.capitulo),
+        texto,
+        quantidade: fotosDoCapitulo.length,
+        fotos: fotosDoCapitulo.filter((x) => x.tipo === "foto").slice(0, 3),
+        // Com frase, o cartão do evento fica um pouco mais para dar tempo de ler.
+        duracao: texto ? SEGUNDOS_CAPITULO + 1.5 : SEGUNDOS_CAPITULO,
+      });
       mesAnterior = "";
     }
     if (i.tipo === "video") {
       // Vídeo não tem a data em que foi gravado (só a do arquivo): não puxa legenda.
-      cenas.push({ tipo: "video", item: i, legenda: null, duracao: Math.min(MAX_SEGUNDOS_VIDEO, Math.max(2, i.duracao ?? s)) });
+      cenas.push({ tipo: "video", item: i, legenda: null, frase: fraseDe(i), duracao: Math.min(MAX_SEGUNDOS_VIDEO, Math.max(2, i.duracao ?? s)) });
       k += 1;
       continue;
     }
@@ -214,7 +250,9 @@ export function montarCenas(todos: readonly ItemRetro[], opcoes: OpcoesRetro, du
       k += 2;
       continue;
     }
-    cenas.push({ tipo: "foto", item: i, legenda: legendaDe(i), duracao: i.favorita ? s * 1.6 : s });
+    const frase = fraseDe(i);
+    // Foto com frase fica um pouco mais na tela (dá para ler).
+    cenas.push({ tipo: "foto", item: i, legenda: legendaDe(i), frase, duracao: i.favorita || frase ? s * 1.6 : s });
     k += 1;
   }
   if (!opcoes.repetir && itens.length > 0) cenas.push({ tipo: "encerramento", total: itens.length, duracao: 0 });
