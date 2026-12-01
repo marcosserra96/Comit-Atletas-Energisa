@@ -149,6 +149,7 @@ function duracoes(fator: number): CSSProperties {
     "--t-podio-atraso": ms(250),
     "--t-transicao": ms(480),
     "--t-traco": ms(1200),
+    "--t-vira": ms(900),
   } as CSSProperties;
 }
 
