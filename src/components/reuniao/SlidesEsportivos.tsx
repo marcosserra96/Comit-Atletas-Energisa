@@ -665,11 +665,20 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
   }
 
   const grade = itens.length >= 4;
-  const colunas = grade ? 3 : itens.length;
+  // Quatro cartões em 2×2 (no slide da equipe: a Corrida em cima, a Bike embaixo); cinco e seis em 3 colunas.
+  const colunas = grade ? (itens.length === 4 ? 2 : 3) : itens.length;
   const comDesafios = desafios.length > 0;
   const topo = 280;
   const base = comDesafios ? 230 : 130;
-  const linhas = grade ? Math.ceil(itens.length / 3) : 1;
+  const linhas = Math.ceil(itens.length / colunas);
+  // Categoria repetida no slide ("Treino mais longo" da Corrida e da Bike): diz de qual equipe é.
+  const rotuloDe = (d: (typeof itens)[number]) => {
+    const repetida = itens.filter((x) => x.titulo === d.titulo).length > 1;
+    return repetida ? `${d.titulo} · ${modalidadeLabel[d.atleta.modalidade]}` : d.titulo;
+  };
+  /** Revelar com suspense: a carta fica virada até o clique, e então gira. */
+  const virada = (k: number) => revelar === "suspense" && aoVivo && !visivel(k);
+  const vira = (k: number) => (revelar === "suspense" && aoVivo && visivel(k) && k === revelados! - 1 ? "esp-vira" : undefined);
   const gap = grade ? 32 : 40;
   const alturaCartao = Math.floor((A - topo - base - gap * (linhas - 1)) / linhas);
   return (
@@ -680,70 +689,64 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
           const mostra = visivel(k);
           if (!mostra && revelar === "um") return <div key={d.id} aria-hidden="true" />;
           const anima = aoVivo ? "podio-revela" : undefined;
-          const suspense = aoVivo && revelar === "suspense" ? "podio-revela-texto" : undefined;
           // Um por clique: o cartão pula quando chega a vez. Senão, cartões entram em sequência.
           const entrada: { className?: string; style?: CSSProperties } = revelar === "um" && aoVivo ? { className: anima } : grade ? junto("subir", 1 + k * 0.8, {}) : junto("cresce", 1 + k * 1.5, {});
+          if (virada(k)) {
+            // Carta virada: só a categoria e um "?" grande, sem repetir "Quem será?" em todas.
+            return (
+              <div key={d.id} className={entrada.className} style={{ ...entrada.style, position: "relative", minWidth: 0, borderRadius: grade ? 20 : 24, overflow: "hidden", background: `linear-gradient(150deg, ${E.navy2}, ${E.navy})`, boxShadow: "0 16px 36px rgba(7,27,54,.18)", display: "flex", flexDirection: grade ? "row" : "column", alignItems: "center", justifyContent: "center", gap: grade ? 36 : 28, padding: 28 }}>
+                <div aria-hidden="true" style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(rgba(255,255,255,.09) 2.2px, transparent 2.4px)", backgroundSize: "24px 24px" }} />
+                <div aria-hidden="true" style={{ position: "absolute", inset: 14, borderRadius: grade ? 12 : 16, border: `2px solid ${E.lime}55` }} />
+                <span aria-hidden="true" style={{ position: "relative", fontFamily: DISPLAY, fontSize: grade ? 170 : 260, fontWeight: 900, lineHeight: 0.8, color: "transparent", WebkitTextStroke: `4px ${E.lime}` }}>?</span>
+                <span style={{ position: "relative", maxWidth: grade ? 360 : "100%", fontFamily: DISPLAY, fontSize: grade ? 44 : 52, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: "#fff", textAlign: grade ? "left" : "center", textWrap: "balance" } as CSSProperties}>{rotuloDe(d)}</span>
+              </div>
+            );
+          }
           if (!grade) {
             // Cartão de atleta: a foto ocupa o cartão inteiro, o texto vem por cima, embaixo.
             return (
-              <div key={d.id} className={entrada.className} style={{ position: "relative", minWidth: 0, borderRadius: 24, overflow: "hidden", background: E.navy2, boxShadow: "0 24px 50px rgba(7,27,54,.18)", ...entrada.style }}>
-                {mostra ? (
-                  <div className={revelar === "suspense" ? anima : undefined} style={{ position: "absolute", inset: 0 }}>
-                    <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} deslizaComo={primeiraVez(k) ? d.atleta.id : undefined} fonte={180} style={{ width: "100%", height: "100%" }} />
-                  </div>
-                ) : (
-                  <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", paddingBottom: 160, fontFamily: DISPLAY, fontSize: 260, fontWeight: 900, color: "rgba(255,255,255,.14)" }}>?</div>
-                )}
+              <div key={d.id} className={vira(k) ?? entrada.className} style={{ position: "relative", minWidth: 0, borderRadius: 24, overflow: "hidden", background: E.navy2, boxShadow: "0 24px 50px rgba(7,27,54,.18)", ...(vira(k) ? {} : entrada.style) }}>
+                <div style={{ position: "absolute", inset: 0 }}>
+                  <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} deslizaComo={primeiraVez(k) ? d.atleta.id : undefined} fonte={180} style={{ width: "100%", height: "100%" }} />
+                </div>
                 <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "120px 32px 30px", background: "linear-gradient(180deg, rgba(7,27,54,0) 0%, rgba(7,27,54,.88) 42%, rgba(7,27,54,.96) 100%)", color: "#fff" }}>
-                  <div style={{ display: "inline-block", padding: "6px 14px", borderRadius: 8, background: E.lime, color: E.navy, fontSize: 24, fontWeight: 700, maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d.titulo}</div>
-                  {mostra ? (
-                    <div className={suspense}>
-                      <div style={{ marginTop: 12, display: "flex", alignItems: "baseline", gap: 14 }}>
-                        <span style={{ fontFamily: DISPLAY, fontSize: itens.length === 2 ? 150 : 128, fontWeight: 900, lineHeight: 0.9, color: E.lime, fontVariantNumeric: "tabular-nums" }}>
-                          <Numero texto={d.valor} />
-                        </span>
-                        <span style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.1 }}>{d.unidade}</span>
-                      </div>
-                      <Linha minimo={0.7} style={{ marginTop: 8, fontFamily: DISPLAY, fontSize: 56, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}>
-                        {nomeCurto(d.atleta.nome, 22)}
-                      </Linha>
-                      <div style={{ marginTop: 6, fontSize: 24, fontWeight: 500, lineHeight: 1.3, color: "rgba(255,255,255,.8)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{d.detalhe}</div>
+                  <div style={{ display: "inline-block", padding: "6px 14px", borderRadius: 8, background: E.lime, color: E.navy, fontSize: 24, fontWeight: 700, maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rotuloDe(d)}</div>
+                  <div className={vira(k) ? "podio-revela-texto" : undefined}>
+                    <div style={{ marginTop: 12, display: "flex", alignItems: "baseline", gap: 14 }}>
+                      <span style={{ fontFamily: DISPLAY, fontSize: itens.length === 2 ? 150 : 128, fontWeight: 900, lineHeight: 0.9, color: E.lime, fontVariantNumeric: "tabular-nums" }}>
+                        <Numero texto={d.valor} />
+                      </span>
+                      <span style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.1 }}>{d.unidade}</span>
                     </div>
-                  ) : (
-                    <div style={{ marginTop: 14, fontFamily: DISPLAY, fontSize: 72, fontWeight: 800, color: "rgba(255,255,255,.4)" }}>QUEM SERÁ?</div>
-                  )}
+                    <Linha minimo={0.7} style={{ marginTop: 8, fontFamily: DISPLAY, fontSize: 56, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}>
+                      {nomeCurto(d.atleta.nome, 22)}
+                    </Linha>
+                    <div style={{ marginTop: 6, fontSize: 24, fontWeight: 500, lineHeight: 1.3, color: "rgba(255,255,255,.8)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{d.detalhe}</div>
+                  </div>
                 </div>
               </div>
             );
           }
           // Grade (4 a 6): foto encostada à esquerda, de cima a baixo do cartão.
           return (
-            <div key={d.id} className={entrada.className} style={{ ...entrada.style, minWidth: 0, display: "flex", borderRadius: 20, overflow: "hidden", background: "#fff", boxShadow: "0 1px 0 rgba(7,27,54,.06), 0 16px 36px rgba(7,27,54,.08)" }}>
-              <div className={revelar === "suspense" && mostra ? anima : undefined} style={{ width: Math.round(alturaCartao * 0.78), flexShrink: 0 }}>
-                {mostra ? (
-                  <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} deslizaComo={primeiraVez(k) ? d.atleta.id : undefined} fonte={72} style={{ width: "100%", height: "100%" }} />
-                ) : (
-                  <div style={{ width: "100%", height: "100%", background: "#e3eaf3", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: DISPLAY, fontSize: 120, fontWeight: 900, color: "#b5c4d6" }}>?</div>
-                )}
+            <div key={d.id} className={vira(k) ?? entrada.className} style={{ ...(vira(k) ? {} : entrada.style), minWidth: 0, display: "flex", borderRadius: 20, overflow: "hidden", background: "#fff", boxShadow: "0 1px 0 rgba(7,27,54,.06), 0 16px 36px rgba(7,27,54,.08)" }}>
+              <div style={{ width: Math.round(alturaCartao * (colunas === 2 ? 0.9 : 0.78)), flexShrink: 0 }}>
+                <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} deslizaComo={primeiraVez(k) ? d.atleta.id : undefined} fonte={72} style={{ width: "100%", height: "100%" }} />
               </div>
-              <div style={{ flex: 1, minWidth: 0, padding: "18px 24px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.15, color: E.azul }}>{d.titulo}</div>
-                {mostra ? (
-                  <div className={suspense}>
-                    <div style={{ marginTop: 4, display: "flex", alignItems: "baseline", gap: 10, color: E.navy }}>
-                      <span style={{ fontFamily: DISPLAY, fontSize: 92, fontWeight: 900, lineHeight: 0.95, fontVariantNumeric: "tabular-nums" }}>
-                        <Numero texto={d.valor} />
-                      </span>
-                      <span style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.1 }}>{d.unidade}</span>
-                    </div>
-                    <Linha minimo={0.7} style={{ marginTop: 4, fontFamily: DISPLAY, fontSize: 42, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.navy }}>
-                      {nomeCurto(d.atleta.nome, 20)}
-                    </Linha>
-                    <div style={{ marginTop: 6, fontSize: 24, fontWeight: 500, lineHeight: 1.25, color: E.cinza, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{d.detalhe}</div>
+              <div style={{ flex: 1, minWidth: 0, padding: colunas === 2 ? "22px 36px" : "18px 24px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                <div style={{ fontSize: colunas === 2 ? 28 : 24, fontWeight: 700, lineHeight: 1.15, color: E.azul }}>{rotuloDe(d)}</div>
+                <div className={vira(k) ? "podio-revela-texto" : undefined}>
+                  <div style={{ marginTop: 4, display: "flex", alignItems: "baseline", gap: 10, color: E.navy }}>
+                    <span style={{ fontFamily: DISPLAY, fontSize: colunas === 2 ? 112 : 92, fontWeight: 900, lineHeight: 0.95, fontVariantNumeric: "tabular-nums" }}>
+                      <Numero texto={d.valor} />
+                    </span>
+                    <span style={{ fontSize: colunas === 2 ? 30 : 24, fontWeight: 700, lineHeight: 1.1 }}>{d.unidade}</span>
                   </div>
-                ) : (
-                  <div style={{ marginTop: 10, fontFamily: DISPLAY, fontSize: 60, fontWeight: 800, color: "#b5c4d6" }}>QUEM SERÁ?</div>
-                )}
+                  <Linha minimo={0.7} style={{ marginTop: 4, fontFamily: DISPLAY, fontSize: colunas === 2 ? 52 : 42, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.navy }}>
+                    {nomeCurto(d.atleta.nome, 22)}
+                  </Linha>
+                  <div style={{ marginTop: 6, fontSize: colunas === 2 ? 26 : 24, fontWeight: 500, lineHeight: 1.25, color: E.cinza, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{d.detalhe}</div>
+                </div>
               </div>
             </div>
           );
