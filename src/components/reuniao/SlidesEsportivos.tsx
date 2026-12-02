@@ -12,9 +12,10 @@ import "@fontsource/inter/latin-700.css";
 import "@fontsource/inter/latin-800.css";
 import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { iniciais } from "@/lib/fotoRegras";
+import { idDoAtleta } from "@/lib/modalidade";
 import { formatNumero, formatPontos } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
-import { textoDoSlide, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
+import { ENQUADRAMENTO_PADRAO, textoDoSlide, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
 import { ContextoSlide, Linha, T, kmInteiro, nomeCurto, type MolduraSlide } from "@/components/reuniao/slideComum";
 
 /**
@@ -247,13 +248,15 @@ function Numero({ texto, duracao = 900 }: { texto: string; duracao?: number }) {
 }
 
 /** Foto do atleta como ela é (sem filtro); sem foto, as iniciais. Corte centrado no rosto. */
-function Foto({ nome, foto, style, raio = 0, fonte, respira = false }: { nome: string; foto?: string; style?: CSSProperties; raio?: number | string; fonte?: number; respira?: boolean }) {
-  const { animar } = useContext(ContextoSlide);
+function Foto({ nome, foto, style, raio = 0, fonte, respira = false, atletaId }: { nome: string; foto?: string; style?: CSSProperties; raio?: number | string; fonte?: number; respira?: boolean; atletaId?: string }) {
+  const { animar, enquadramentos } = useContext(ContextoSlide);
+  // Enquadramento escolhido no editor (o mesmo para a pessoa em qualquer slide).
+  const q = (atletaId ? enquadramentos?.[idDoAtleta(atletaId)] : undefined) ?? ENQUADRAMENTO_PADRAO;
   return (
     <div style={{ position: "relative", overflow: "hidden", borderRadius: raio, background: `linear-gradient(160deg, ${E.azulClaro}, ${E.azul})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontFamily: DISPLAY, fontWeight: 800, fontSize: fonte ?? 96, flexShrink: 0, ...style }}>
       {foto ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={foto} alt="" className={respira && animar ? "esp-respira" : undefined} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "50% 24%" }} />
+        <img src={foto} alt="" className={respira && animar ? "esp-respira" : undefined} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: `${q.x}% ${q.y}%`, transform: q.zoom !== 1 ? `scale(${q.zoom})` : undefined, transformOrigin: `${q.x}% ${q.y}%` }} />
       ) : (
         iniciais(nome)
       )}
@@ -531,7 +534,7 @@ function PodioEsportivo({ titulo, rotulo, lugares, fotos, revelados, lateral }: 
                   <div className={entra("podio-revela")} style={{ position: "relative", display: "flex", gap: 24, ...comAtraso(320) }}>
                     {d.pessoas.map((p) => (
                       <div key={p.id} style={{ position: "relative" }}>
-                        <Foto nome={p.nome} foto={fotos[p.id]} raio="50%" fonte={foto * 0.34} style={{ width: foto, height: foto, boxShadow: `0 0 0 ${primeiro ? 10 : 8}px ${m.cor}, 0 24px 50px rgba(0,0,0,.45)` }} />
+                        <Foto nome={p.nome} foto={fotos[p.id]} atletaId={p.id} raio="50%" fonte={foto * 0.34} style={{ width: foto, height: foto, boxShadow: `0 0 0 ${primeiro ? 10 : 8}px ${m.cor}, 0 24px 50px rgba(0,0,0,.45)` }} />
                       </div>
                     ))}
                     <Medalha posicao={d.posicao} tamanho={primeiro ? 112 : 92} className={entra("esp-medalha")} style={{ position: "absolute", right: dupla ? -30 : -14, bottom: -14, ...comAtraso(620) }} />
@@ -603,7 +606,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
       <Quadro tom="azul" moldura={moldura} pontos={false} rodapeEsquerda={860}>
         <div {...junto("esquerda", 0, { position: "absolute", left: 0, top: 0, width: 780, height: A, clipPath: "polygon(0 0, 100% 0, 84% 100%, 0 100%)", background: E.navy2 })}>
           {mostra ? (
-            <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} fonte={260} respira style={{ width: "100%", height: "100%" }} />
+            <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} atletaId={d.atleta.id} fonte={260} respira style={{ width: "100%", height: "100%" }} />
           ) : (
             <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: DISPLAY, fontSize: 360, fontWeight: 900, color: "rgba(255,255,255,.18)" }}>?</div>
           )}
@@ -655,7 +658,6 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
   const vira = (k: number) => (animarRevelacao && revelar === "suspense" && aoVivo && visivel(k) && k === revelados! - 1 ? "esp-vira" : undefined);
   const gap = grade ? 32 : 40;
   const alturaCartao = Math.floor((A - topo - base - gap * (linhas - 1)) / linhas);
-  const larguraCartao = Math.floor((L - 2 * M - gap * (colunas - 1)) / colunas);
   return (
     <Quadro tom="claro" moldura={moldura}>
       <Cabecalho tom="claro" rotulo={periodo} titulo={nomeTitulo} extra={extra} />
@@ -681,26 +683,27 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
           // O número conta quando a carta vira (não escondido, embaixo da capa).
           const chaveNumero = virada(k) ? "virada" : "aberta";
           if (!grade) {
-            // Cartão de atleta. A foto do portal é quadrada (rosto no meio): aparece inteira, sem
-            // cortar a cabeça. Dois cartões: foto à esquerda e texto ao lado; três: foto em cima.
-            const lado = itens.length === 2 ? Math.min(alturaCartao - 56, Math.round(larguraCartao * 0.44)) : Math.min(larguraCartao - 56, alturaCartao - 56 - 22 - 290);
-            const deitado = itens.length === 2;
+            // Cartão de atleta: a foto ocupa o cartão inteiro, o texto vem por cima, embaixo.
+            // O enquadramento da foto se ajusta no editor ("Quem aparece" → Enquadrar).
             return (
-              <div key={d.id} className={vira(k) ?? entrada.className} style={{ position: "relative", minWidth: 0, borderRadius: 24, overflow: "hidden", background: `linear-gradient(160deg, ${E.navy2}, ${E.navy})`, boxShadow: "0 24px 50px rgba(7,27,54,.18)", display: "flex", flexDirection: deitado ? "row" : "column", alignItems: deitado ? "center" : "stretch", gap: deitado ? 36 : 22, padding: 28, color: "#fff", ...(vira(k) ? {} : entrada.style) }}>
-                <div aria-hidden="true" style={{ position: "absolute", right: 0, top: 0, width: 260, height: 180, backgroundImage: "radial-gradient(rgba(255,255,255,.08) 2.2px, transparent 2.4px)", backgroundSize: "24px 24px" }} />
-                <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} raio={18} fonte={lado * 0.36} style={{ width: lado, height: lado, alignSelf: deitado ? "center" : "center", boxShadow: `0 0 0 6px ${E.lime}` }} />
-                <div style={{ position: "relative", flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                  <div style={{ alignSelf: "flex-start", padding: "6px 14px", borderRadius: 8, background: E.lime, color: E.navy, fontSize: 24, fontWeight: 700, maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rotuloDe(d)}</div>
-                  <div style={{ marginTop: 12, display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
-                    <span style={{ fontFamily: DISPLAY, fontSize: deitado ? 150 : 110, fontWeight: 900, lineHeight: 0.9, color: E.lime, fontVariantNumeric: "tabular-nums" }}>
-                      <Numero key={chaveNumero} texto={d.valor} />
-                    </span>
-                    <span style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.1 }}>{d.unidade}</span>
+              <div key={d.id} className={vira(k) ?? entrada.className} style={{ position: "relative", minWidth: 0, borderRadius: 24, overflow: "hidden", background: E.navy2, boxShadow: "0 24px 50px rgba(7,27,54,.18)", ...(vira(k) ? {} : entrada.style) }}>
+                <div style={{ position: "absolute", inset: 0 }}>
+                  <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} atletaId={d.atleta.id} fonte={180} style={{ width: "100%", height: "100%" }} />
+                </div>
+                <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "120px 32px 30px", background: "linear-gradient(180deg, rgba(7,27,54,0) 0%, rgba(7,27,54,.88) 42%, rgba(7,27,54,.96) 100%)", color: "#fff" }}>
+                  <div style={{ display: "inline-block", padding: "6px 14px", borderRadius: 8, background: E.lime, color: E.navy, fontSize: 24, fontWeight: 700, maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rotuloDe(d)}</div>
+                  <div>
+                    <div style={{ marginTop: 12, display: "flex", alignItems: "baseline", gap: 14 }}>
+                      <span style={{ fontFamily: DISPLAY, fontSize: itens.length === 2 ? 150 : 128, fontWeight: 900, lineHeight: 0.9, color: E.lime, fontVariantNumeric: "tabular-nums" }}>
+                        <Numero key={chaveNumero} texto={d.valor} />
+                      </span>
+                      <span style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.1 }}>{d.unidade}</span>
+                    </div>
+                    <Linha minimo={0.7} style={{ marginTop: 8, fontFamily: DISPLAY, fontSize: 56, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}>
+                      {nomeCurto(d.atleta.nome, 22)}
+                    </Linha>
+                    <div style={{ marginTop: 6, fontSize: 24, fontWeight: 500, lineHeight: 1.3, color: "rgba(255,255,255,.8)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{d.detalhe}</div>
                   </div>
-                  <Linha minimo={0.6} style={{ marginTop: 8, fontFamily: DISPLAY, fontSize: deitado ? 60 : 52, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}>
-                    {nomeCurto(d.atleta.nome, 22)}
-                  </Linha>
-                  <div style={{ marginTop: 6, fontSize: 24, fontWeight: 500, lineHeight: 1.3, color: "rgba(255,255,255,.8)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{d.detalhe}</div>
                 </div>
                 {capa}
               </div>
@@ -710,7 +713,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
           return (
             <div key={d.id} className={vira(k) ?? entrada.className} style={{ ...(vira(k) ? {} : entrada.style), position: "relative", minWidth: 0, display: "flex", borderRadius: 20, overflow: "hidden", background: "#fff", boxShadow: "0 1px 0 rgba(7,27,54,.06), 0 16px 36px rgba(7,27,54,.08)" }}>
               <div style={{ width: Math.round(alturaCartao * (colunas === 2 ? 0.9 : 0.78)), flexShrink: 0 }}>
-                <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} fonte={72} style={{ width: "100%", height: "100%" }} />
+                <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} atletaId={d.atleta.id} fonte={72} style={{ width: "100%", height: "100%" }} />
               </div>
               <div style={{ flex: 1, minWidth: 0, padding: colunas === 2 ? "22px 36px" : "18px 24px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
                 <div style={{ fontSize: colunas === 2 ? 28 : 24, fontWeight: 700, lineHeight: 1.15, color: E.azul }}>{rotuloDe(d)}</div>
@@ -924,7 +927,7 @@ function Pessoas({ titulo, rotulo, atletas, fotos, extra, moldura, selo }: { tit
         {atletas.map((a, i) => (
           <div key={a.id} {...e("cresce", 1.5 + i * 0.5, { width: larguraCartao })}>
             <div style={{ position: "relative" }}>
-              <Foto nome={a.nome} foto={fotos[a.id]} raio={18} fonte={larguraCartao * 0.3} style={{ width: larguraCartao, height: alturaFoto }} />
+              <Foto nome={a.nome} foto={fotos[a.id]} atletaId={a.id} raio={18} fonte={larguraCartao * 0.3} style={{ width: larguraCartao, height: alturaFoto }} />
               {selo?.(a.id) ? <span style={{ position: "absolute", left: 14, top: 14, padding: "8px 18px", borderRadius: 999, background: E.lime, color: E.navy, fontFamily: DISPLAY, fontSize: 32, fontWeight: 800, lineHeight: 1 }}>{selo(a.id)}</span> : null}
             </div>
             <Linha minimo={0.7} style={{ marginTop: 14, fontFamily: DISPLAY, fontSize: 40, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.navy }}>
@@ -1102,7 +1105,7 @@ export function SorteioEsportivo({
           <div style={{ display: "flex", alignItems: "center", gap: 72, textAlign: "left" }}>
             <div className={animar ? "podio-revela" : undefined} style={{ position: "relative" }}>
               <div aria-hidden="true" className={animar ? "esp-brilho" : undefined} style={{ position: "absolute", inset: -160, borderRadius: "50%", background: "radial-gradient(circle, rgba(156,195,31,.35), rgba(156,195,31,0) 65%)" }} />
-              <Foto nome={revelado.nome} foto={fotos[revelado.id]} raio="50%" fonte={120} style={{ width: 380, height: 380, boxShadow: `0 0 0 12px ${E.lime}, 0 30px 70px rgba(0,0,0,.5)` }} />
+              <Foto nome={revelado.nome} foto={fotos[revelado.id]} atletaId={revelado.id} raio="50%" fonte={120} style={{ width: 380, height: 380, boxShadow: `0 0 0 12px ${E.lime}, 0 30px 70px rgba(0,0,0,.5)` }} />
             </div>
             <div className={animar ? "podio-revela-texto" : undefined}>
               <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: E.lime }}>Parabéns!</div>

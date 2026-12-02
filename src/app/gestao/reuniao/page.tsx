@@ -70,11 +70,13 @@ import {
   FATOR_VELOCIDADE,
   passosDoSlide,
   pessoasNosSlides,
+  ENQUADRAMENTO_PADRAO,
+  type PessoaNoSlide,
   type ReuniaoResultadosDoc,
 } from "@/lib/reuniaoResultados";
 import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReuniao";
 import { GaleriaDeApresentacoes } from "@/components/reuniao/GaleriaDeApresentacoes";
-import { CopiaDeSeguranca, ForaDaApresentacao, NumerosDaReuniao, PessoasDaSecao } from "@/components/reuniao/AjustesDaReuniao";
+import { CopiaDeSeguranca, EnquadrarFoto, ForaDaApresentacao, NumerosDaReuniao, PessoasDaSecao } from "@/components/reuniao/AjustesDaReuniao";
 import type { AtletaDoc, EventoDoc, HistoricoMensalDoc, HistoricoPontoDoc, RegraPontuacaoDoc } from "@/lib/types";
 
 type Rascunho = Omit<ReuniaoResultadosDoc, "id"> & { id?: string };
@@ -297,6 +299,7 @@ export default function ReuniaoResultadosPage() {
   const [galeria, setGaleria] = useState(false);
   // Janelas da aba Reunião e o painel de edição do slide (à direita, como o "Formatar" do PowerPoint).
   const [janela, setJanela] = useState<null | "periodo" | "novos" | "revisar" | "numeros" | "fora">(null);
+  const [enquadrando, setEnquadrando] = useState<PessoaNoSlide | null>(null);
   const [fechandoNumeros, setFechandoNumeros] = useState(false);
   // O aviso "entraram lançamentos depois do fechamento" pode ser dispensado nesta visita.
   const [avisoMudancasVisto, setAvisoMudancasVisto] = useState<string | null>(null);
@@ -560,6 +563,15 @@ export default function ReuniaoResultadosPage() {
   const qrApp = useQrDataUrl(typeof window !== "undefined" ? `${window.location.origin}/instalar` : "", 800) || null;
 
   const tema = useMemo(() => temaDaReuniao(rascunho?.tema), [rascunho?.tema]);
+  // As fotos vêm pelo id do slide (que pode ter a modalidade junto); o enquadramento é por atleta.
+  const fotoDe = useCallback(
+    (id: string) => {
+      const chave = Object.keys(fotos).find((k) => idDoAtleta(k) === id);
+      return chave ? fotos[chave] : undefined;
+    },
+    [fotos],
+  );
+  const ajustadas = useMemo(() => new Set(Object.keys(rascunho?.enquadramentos ?? {})), [rascunho?.enquadramentos]);
   const textos = rascunho?.textos;
   // Rodapé e número da seção (estilo Esportivo): "Reunião de resultados · 3º Trimestre 2026", "02".
   const molduras = useMemo(() => {
@@ -585,6 +597,7 @@ export default function ReuniaoResultadosPage() {
           sorteio={paraPdf ? undefined : sorteio.estado}
           tema={tema}
           moldura={molduras[i]}
+          enquadramentos={rascunho?.enquadramentos}
           passo={aoVivo && (tema.revelarPodio || calculo.slides[i].tipo === "destaques") ? aoVivo.passo : undefined}
           animar={!!aoVivo?.aoVivo && !aoVivo.saindo && tema.animacoes}
           aoVivo={!!aoVivo?.aoVivo}
@@ -592,7 +605,7 @@ export default function ReuniaoResultadosPage() {
           enquetes={enquetes}
         />
       ) : null,
-    [calculo, fotos, imagens, qrPresenca, semPermissao, qrApp, urlApp, presentes, sorteio.estado, tema, textos, enquetes, molduras],
+    [calculo, fotos, imagens, qrPresenca, semPermissao, qrApp, urlApp, presentes, sorteio.estado, tema, textos, enquetes, molduras, rascunho?.enquadramentos],
   );
   const renderNaApresentacao = useCallback((i: number, opcoes?: { passo?: number; aoVivo?: boolean; saindo?: boolean }) => renderSlide(i, false, opcoes ?? {}), [renderSlide]);
   const passosNaApresentacao = useCallback((i: number) => passosDoSlide(calculo?.slides[i], tema), [calculo, tema]);
@@ -1496,6 +1509,7 @@ export default function ReuniaoResultadosPage() {
                     quantosFora={rascunho.excluidos?.length ?? 0}
                     onTirar={tirarDaApresentacao}
                     onVerFora={() => setJanela("fora")}
+                    {...(tema.estilo === "esportivo" ? { fotoDe, ajustadas, onEnquadrar: setEnquadrando } : {})}
                   />
                 </div>
               ) : null}
@@ -1696,6 +1710,20 @@ export default function ReuniaoResultadosPage() {
       ) : null}
 
       {modalApagar}
+      {rascunho ? (
+        <EnquadrarFoto
+          aberto={!!enquadrando}
+          nome={enquadrando?.nome ?? ""}
+          foto={enquadrando ? fotoDe(enquadrando.id) : undefined}
+          valor={(enquadrando && rascunho.enquadramentos?.[enquadrando.id]) || ENQUADRAMENTO_PADRAO}
+          onChange={(e) => {
+            if (!enquadrando) return;
+            const resto = Object.fromEntries(Object.entries(rascunho.enquadramentos ?? {}).filter(([k]) => k !== enquadrando.id));
+            atualizar({ enquadramentos: e ? { ...resto, [enquadrando.id]: e } : resto });
+          }}
+          onFechar={() => setEnquadrando(null)}
+        />
+      ) : null}
     </div>
   );
 }

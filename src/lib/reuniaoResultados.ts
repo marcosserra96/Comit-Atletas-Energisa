@@ -236,6 +236,8 @@ export interface ReuniaoResultadosDoc {
    * equipes continuam contando os treinos dessas pessoas.
    */
   excluidos?: string[];
+  /** Enquadramento das fotos nesta apresentação, por atleta (ajustado no editor). */
+  enquadramentos?: Record<string, Enquadramento>;
   /**
    * Números fechados: os cálculos usam só os lançamentos até este instante
    * (ISO). O que entrar ou for estornado depois não muda os slides até o
@@ -378,6 +380,8 @@ export function duplicarReuniao(
     tempos: remapear(origem.tempos),
     contagem: origem.contagem,
     notas: remapear(origem.notas),
+    // A foto de cada atleta é a mesma na próxima reunião: o enquadramento vai junto.
+    ...(origem.enquadramentos ? { enquadramentos: origem.enquadramentos } : {}),
   };
 }
 
@@ -452,6 +456,33 @@ export function reuniaoDoModelo(modelo: ModeloDeReuniao, periodo: { nome: string
     return { ...base, titulo: `Fechamento de ${periodo.fim.slice(0, 4)}`, secoes, livres: [...base.livres, retro], premios: [premio] };
   }
   return base;
+}
+
+/**
+ * Onde a foto do atleta fica no quadro: o ponto que aparece (x e y, em % da
+ * foto, como no object-position) e o quanto aproxima (1 = sem zoom).
+ */
+export interface Enquadramento {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export const ENQUADRAMENTO_PADRAO: Enquadramento = { x: 50, y: 24, zoom: 1 };
+export const ZOOM_MAXIMO = 2.5;
+
+/** Enquadramentos válidos (números dentro dos limites; os iguais ao padrão saem). */
+export function enquadramentosValidos(v: unknown): Record<string, Enquadramento> {
+  const out: Record<string, Enquadramento> = {};
+  if (!v || typeof v !== "object") return out;
+  const num = (n: unknown, min: number, max: number, padrao: number) => (typeof n === "number" && Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n * 10) / 10)) : padrao);
+  for (const [id, e] of Object.entries(v as Record<string, unknown>).slice(0, 400)) {
+    if (!id || id.length > 128 || !e || typeof e !== "object") continue;
+    const q = e as Partial<Enquadramento>;
+    const novo = { x: num(q.x, 0, 100, ENQUADRAMENTO_PADRAO.x), y: num(q.y, 0, 100, ENQUADRAMENTO_PADRAO.y), zoom: num(q.zoom, 1, ZOOM_MAXIMO, 1) };
+    if (novo.x !== ENQUADRAMENTO_PADRAO.x || novo.y !== ENQUADRAMENTO_PADRAO.y || novo.zoom !== 1) out[id] = novo;
+  }
+  return out;
 }
 
 /** O que o assistente oferece acrescentar ao roteiro do modelo. */
@@ -635,6 +666,7 @@ export function validarReuniao(entrada: unknown): { erro: string } | { dados: Om
       novosIncluir: ids(e.novosIncluir),
       novosExcluir: ids(e.novosExcluir),
       excluidos: ids(e.excluidos),
+      enquadramentos: enquadramentosValidos(e.enquadramentos),
       ...(() => {
         const ate = typeof e.numerosAte === "string" && !Number.isNaN(Date.parse(e.numerosAte)) ? new Date(e.numerosAte).toISOString() : null;
         return { numerosAte: ate, numerosFechadosPorNome: ate && typeof e.numerosFechadosPorNome === "string" ? e.numerosFechadosPorNome.slice(0, 80) : null };
