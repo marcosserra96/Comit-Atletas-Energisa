@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { formatPontos } from "@/lib/format";
-import { textoDoSlide, type ChaveTexto } from "@/lib/reuniaoResultados";
+import { textoDoSlide, type ChaveTexto, type Enquadramento } from "@/lib/reuniaoResultados";
 
 /** Peças comuns aos dois estilos de slide (Clássico e Esportivo). */
 
@@ -17,7 +17,7 @@ export interface MolduraSlide {
 }
 
 /** Fonte e estilo da apresentação, e se os elementos entram animados (só ao vivo). */
-export const ContextoSlide = createContext<{ familia?: string; animar: boolean; textos?: Record<string, string>; esportivo?: boolean; moldura?: MolduraSlide }>({ animar: false });
+export const ContextoSlide = createContext<{ familia?: string; animar: boolean; textos?: Record<string, string>; esportivo?: boolean; moldura?: MolduraSlide; enquadramentos?: Record<string, Enquadramento> }>({ animar: false });
 
 /** Texto fixo do slide, trocável pelo comitê no roteiro. */
 export function T({ k }: { k: ChaveTexto }) {

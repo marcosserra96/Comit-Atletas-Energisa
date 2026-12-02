@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lancamentosAte, mensaisAte, msDoCarimbo, mudancasDesde, textoDasMudancas, diaDoFechamento } from "../src/lib/numerosFechados";
-import { pessoasNosSlides, resultadosDaEquipe, validarReuniao, type SlideDef } from "../src/lib/reuniaoResultados";
+import { enquadramentosValidos, pessoasNosSlides, resultadosDaEquipe, validarReuniao, type SlideDef } from "../src/lib/reuniaoResultados";
 import { calcularPremio, novoPremio } from "../src/lib/premiacaoPersonalizada";
 import type { AtletaDoc, HistoricoMensalDoc, HistoricoPontoDoc } from "../src/lib/types";
 
@@ -93,4 +93,16 @@ test("a reunião guarda quem saiu e o fechamento dos números", () => {
   assert.ok("dados" in vivo);
   assert.equal(vivo.dados.numerosAte, null);
   assert.equal(vivo.dados.numerosFechadosPorNome, null);
+});
+
+test("enquadramento: limita valores, descarta o padrão e lixo", () => {
+  const r = enquadramentosValidos({
+    a: { x: 30, y: 10, zoom: 1.5 },
+    b: { x: 50, y: 24, zoom: 1 },
+    c: { x: -20, y: 140, zoom: 9 },
+    d: "lixo",
+    [""]: { x: 10, y: 10, zoom: 1 },
+  });
+  assert.deepEqual(r, { a: { x: 30, y: 10, zoom: 1.5 }, c: { x: 0, y: 100, zoom: 2.5 } });
+  assert.deepEqual(enquadramentosValidos(null), {});
 });
