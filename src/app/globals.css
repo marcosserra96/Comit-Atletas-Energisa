@@ -409,11 +409,14 @@ input[type="number"]::-webkit-inner-spin-button {
   100% { opacity: 1; scale: 1; }
 }
 /* Troca de slide: o novo entra por cima do que sai (que fica embaixo e, em algumas, também se move). */
-@keyframes transicao-esmaecer { from { opacity: 0; } to { opacity: 1; } }
+/* Esmaecer e Aproximar passam pelo azul-escuro: o anterior sai antes de o novo aparecer,
+   para as palavras dos dois nunca ficarem uma sobre a outra (o "fantasma"). */
+@keyframes transicao-esmaecer { 0%, 42% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes saida-esmaecer { 0% { opacity: 1; } 45%, 100% { opacity: 0; } }
 @keyframes transicao-deslizar { from { translate: 100% 0; box-shadow: -40px 0 80px rgba(0, 0, 0, 0.45); } to { translate: 0 0; box-shadow: -40px 0 80px rgba(0, 0, 0, 0); } }
 @keyframes saida-deslizar { from { translate: 0 0; opacity: 1; } to { translate: -30% 0; opacity: 0.35; } }
-@keyframes transicao-zoom { from { opacity: 0; scale: 0.88; } to { opacity: 1; scale: 1; } }
-@keyframes saida-zoom { from { opacity: 1; scale: 1; } to { opacity: 0; scale: 1.12; } }
+@keyframes transicao-zoom { 0%, 40% { opacity: 0; scale: 0.92; } 100% { opacity: 1; scale: 1; } }
+@keyframes saida-zoom { 0% { opacity: 1; scale: 1; } 45%, 100% { opacity: 0; scale: 1.1; } }
 /* Faixa: o novo slide é revelado por uma borda diagonal; a faixa lime e laranja vai junto com a borda. */
 @keyframes transicao-varrer {
   from { clip-path: polygon(0 0, 0 0, -480px 1080px, 0 1080px); }
@@ -422,20 +425,22 @@ input[type="number"]::-webkit-inner-spin-button {
 @keyframes faixa-varre { from { translate: -560px 0; } to { translate: 1980px 0; } }
 /* Durações vêm da velocidade escolhida na reunião (variáveis no slide); sem elas, a normal.
    Longhands com var() direto: o compilador de CSS não aceita calc(var()) no atalho. */
-.slide-animado > * { animation-name: slide-entra; animation-duration: var(--t-entra, 650ms); animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); animation-fill-mode: both; }
-.slide-animado > *:nth-child(2) { animation-delay: var(--t-d2, 120ms); }
-.slide-animado > *:nth-child(3) { animation-delay: var(--t-d3, 240ms); }
-.slide-animado > *:nth-child(4) { animation-delay: var(--t-d4, 360ms); }
-.slide-animado > *:nth-child(5) { animation-delay: var(--t-d5, 480ms); }
-.slide-animado > *:nth-child(n + 6) { animation-delay: var(--t-d6, 600ms); }
+.slide-animado > * { animation-name: slide-entra; animation-duration: var(--t-entra, 650ms); animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); animation-fill-mode: both; animation-delay: var(--atraso-entrada, 0ms); }
+/* --atraso-entrada: o conteúdo só começa a entrar quando o slide termina de chegar. */
+.slide-animado > *:nth-child(2) { animation-delay: calc(var(--atraso-entrada, 0ms) + var(--t-d2, 120ms)); }
+.slide-animado > *:nth-child(3) { animation-delay: calc(var(--atraso-entrada, 0ms) + var(--t-d3, 240ms)); }
+.slide-animado > *:nth-child(4) { animation-delay: calc(var(--atraso-entrada, 0ms) + var(--t-d4, 360ms)); }
+.slide-animado > *:nth-child(5) { animation-delay: calc(var(--atraso-entrada, 0ms) + var(--t-d5, 480ms)); }
+.slide-animado > *:nth-child(n + 6) { animation-delay: calc(var(--atraso-entrada, 0ms) + var(--t-d6, 600ms)); }
 .podio-revela { animation-name: podio-revela; animation-duration: var(--t-podio, 750ms); animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1); animation-fill-mode: both; }
 .podio-revela-texto { animation-name: slide-entra; animation-duration: var(--t-podio-texto, 500ms); animation-delay: var(--t-podio-atraso, 250ms); animation-timing-function: ease-out; animation-fill-mode: both; }
-.transicao-esmaecer, .transicao-deslizar, .transicao-zoom, .transicao-varrer, .saida-deslizar, .saida-zoom, .faixa-varre > span { animation-duration: var(--t-transicao, 620ms); animation-timing-function: cubic-bezier(0.65, 0, 0.25, 1); animation-fill-mode: both; }
+.transicao-esmaecer, .saida-esmaecer, .transicao-deslizar, .transicao-zoom, .transicao-varrer, .saida-deslizar, .saida-zoom, .faixa-varre > span { animation-duration: var(--t-transicao, 620ms); animation-timing-function: cubic-bezier(0.65, 0, 0.25, 1); animation-fill-mode: both; }
 .transicao-esmaecer { animation-name: transicao-esmaecer; animation-timing-function: ease-out; }
+.saida-esmaecer { animation-name: saida-esmaecer; animation-timing-function: ease-in; }
 .transicao-deslizar { animation-name: transicao-deslizar; }
 .saida-deslizar { animation-name: saida-deslizar; }
-.transicao-zoom { animation-name: transicao-zoom; animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); }
-.saida-zoom { animation-name: saida-zoom; animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+.transicao-zoom { animation-name: transicao-zoom; animation-timing-function: ease-out; }
+.saida-zoom { animation-name: saida-zoom; animation-timing-function: ease-in; }
 .transicao-varrer { animation-name: transicao-varrer; }
 .faixa-varre { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .faixa-varre > span { position: absolute; top: 0; bottom: 0; left: 0; transform-origin: bottom left; transform: skewX(-24deg); animation-name: faixa-varre; }
@@ -504,6 +509,6 @@ input[type="number"]::-webkit-inner-spin-button {
 }
 @media (prefers-reduced-motion: reduce) {
   .pulso-ao-vivo, .numero-sobe, .slide-animado > *, .podio-revela, .podio-revela-texto,
-  .transicao-esmaecer, .transicao-deslizar, .transicao-zoom, .transicao-varrer, .saida-deslizar, .saida-zoom { animation: none; }
+  .transicao-esmaecer, .saida-esmaecer, .transicao-deslizar, .transicao-zoom, .transicao-varrer, .saida-deslizar, .saida-zoom { animation: none; }
   .faixa-varre { display: none; }
 }
