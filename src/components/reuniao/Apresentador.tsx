@@ -211,6 +211,8 @@ export function Apresentador({
   const [parte, setParte] = useState(() => ({ id: secao?.(pos.indice)?.id ?? "", em: Date.now() }));
   // O slide que sai fica embaixo do novo enquanto a transição acontece (empurrar, faixa, aproximar).
   const [saindo, setSaindo] = useState<{ indice: number; passo: number; vez: number } | null>(null);
+  // O conteúdo do slide novo espera ele chegar (fica com o slide até a próxima troca, para não pular).
+  const [atrasoEntrada, setAtrasoEntrada] = useState<{ indice: number; ms: number } | null>(null);
   const fimDaSaida = useRef<ReturnType<typeof setTimeout> | null>(null);
   const transicaoRef = useRef({ transicao, velocidade });
   useEffect(() => {
@@ -224,6 +226,8 @@ export function Apresentador({
     const { transicao: t, velocidade: v } = transicaoRef.current;
     if (prox.indice !== antes.indice && t !== "nenhuma" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       setSaindo({ indice: antes.indice, passo: antes.passo, vez: Date.now() });
+      // Esmaecer e Aproximar mostram o novo na segunda metade; Deslizar e Faixa, quando ele assenta.
+      setAtrasoEntrada({ indice: prox.indice, ms: Math.round(TRANSICAO_MS * v * (t === "esmaecer" || t === "zoom" ? 0.5 : 0.6)) });
       if (fimDaSaida.current) clearTimeout(fimDaSaida.current);
       fimDaSaida.current = setTimeout(() => setSaindo(null), TRANSICAO_MS * v + 80);
     }
@@ -355,13 +359,14 @@ export function Apresentador({
    */
   const classe = transicao === "nenhuma" ? undefined : `transicao-${transicao}`;
   const slideAoVivo = () => (
-    <div style={{ position: "relative", width: SLIDE_L, height: SLIDE_A, overflow: "hidden", ...duracoes(velocidade) }}>
+    // Fundo azul-escuro: é por onde Esmaecer e Aproximar passam entre um slide e outro.
+    <div style={{ position: "relative", width: SLIDE_L, height: SLIDE_A, overflow: "hidden", background: "#071b36", ...duracoes(velocidade) }}>
       {saindo && saindo.indice !== indice ? (
         <div key={`sai-${saindo.vez}`} className={`saida-${transicao}`} style={{ position: "absolute", inset: 0 }} aria-hidden="true">
           {renderSlide(saindo.indice, { passo: saindo.passo, aoVivo: true, saindo: true })}
         </div>
       ) : null}
-      <div key={indice} className={saindo ? classe : undefined} style={{ position: "absolute", inset: 0 }}>
+      <div key={indice} className={saindo ? classe : undefined} style={{ position: "absolute", inset: 0, ...(atrasoEntrada?.indice === indice ? ({ "--atraso-entrada": `${atrasoEntrada.ms}ms` } as CSSProperties) : {}) }}>
         {renderSlide(indice, { passo, aoVivo: true })}
       </div>
       {saindo && transicao === "varrer" ? (

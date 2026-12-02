@@ -95,7 +95,7 @@ type Entrada = "esquerda" | "direita" | "subir" | "cresce" | "impacto" | "linha"
 function useEntrada() {
   const { animar } = useContext(ContextoSlide);
   return (tipo: Entrada, ordem = 0, style?: CSSProperties, passo = 1): { className?: string; style?: CSSProperties } =>
-    animar ? { className: `esp-anim esp-${tipo}`, style: { ...style, animationDelay: `calc(var(--t-d2, 120ms) * ${Math.round(ordem * passo * 100) / 100})` } } : { style };
+    animar ? { className: `esp-anim esp-${tipo}`, style: { ...style, animationDelay: `calc(var(--atraso-entrada, 0ms) + var(--t-d2, 120ms) * ${Math.round(ordem * passo * 100) / 100})` } } : { style };
 }
 
 // ---------------- peças ----------------
