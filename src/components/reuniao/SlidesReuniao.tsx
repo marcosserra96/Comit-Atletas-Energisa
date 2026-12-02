@@ -648,6 +648,8 @@ const MEDALHA: Record<number, string> = { 1: COR.ouro, 2: COR.prata, 3: COR.bron
 const MEDALHA_TEXTO: Record<number, string> = { 1: "#f5bd2e", 2: "#d4dde8", 3: "#ef9a5e" };
 
 function Podio({ modalidade, podio, fotos, periodo, revelados }: Extract<SlideDef, { tipo: "podio" }> & { fotos: Record<string, string>; revelados?: number }) {
+  // Só o slide ao vivo anima a revelação (a cópia que sai na transição fica parada).
+  const { animar: animarRevelacao } = useContext(ContextoSlide);
   // Revelação no clique: o 3º lugar primeiro, o 1º por último. Sem `revelados`, tudo à vista.
   const ordemDeRevelar = [...podio].sort((a, b) => b.posicao - a.posicao).map((d) => d.posicao);
   const aparece = (posicao: number) => revelados === undefined || ordemDeRevelar.indexOf(posicao) < revelados;
@@ -690,7 +692,7 @@ function Podio({ modalidade, podio, fotos, periodo, revelados }: Extract<SlideDe
           }
           return (
             <div key={d.posicao} style={{ position: "relative", flex: `0 1 ${largura}px`, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
-              <div className={revelados !== undefined ? "podio-revela" : undefined} style={{ display: "flex", gap: dupla ? 40 : 0, marginBottom: 40 }}>
+              <div className={revelados !== undefined && animarRevelacao ? "podio-revela" : undefined} style={{ display: "flex", gap: dupla ? 40 : 0, marginBottom: 40 }}>
                 {d.atletas.map((a) => (
                   <div key={a.id} style={{ position: "relative" }}>
                     <Avatar nome={a.nome} foto={fotos[a.id]} tamanho={foto} anel={cor} />
@@ -715,7 +717,7 @@ function Podio({ modalidade, podio, fotos, periodo, revelados }: Extract<SlideDe
                   gap: 24,
                   color: "#fff",
                 }}
-                className={revelados !== undefined ? "podio-revela-texto" : undefined}
+                className={revelados !== undefined && animarRevelacao ? "podio-revela-texto" : undefined}
               >
                 {d.atletas.map((a, i) => (
                   <div key={a.id} style={{ flex: 1, minWidth: 0, textAlign: "center", borderLeft: i > 0 ? "2px solid rgba(255,255,255,.14)" : "none", paddingLeft: i > 0 ? 24 : 0 }}>
@@ -744,6 +746,8 @@ function Podio({ modalidade, podio, fotos, periodo, revelados }: Extract<SlideDe
 
 /** Premiação com critérios do comitê: pódio pela nota, com a conta à vista (critérios e pesos). */
 function Premio({ titulo, periodo, equipe, sexo, criterios, colocados, fotos, revelados }: Extract<SlideDef, { tipo: "premio" }> & { fotos: Record<string, string>; revelados?: number }) {
+  // Só o slide ao vivo anima a revelação (a cópia que sai na transição fica parada).
+  const { animar: animarRevelacao } = useContext(ContextoSlide);
   const ordemDeRevelar = [...colocados].sort((a, b) => b.posicao - a.posicao).map((c) => c.posicao);
   const aparece = (posicao: number) => revelados === undefined || ordemDeRevelar.indexOf(posicao) < revelados;
   const ordem = (colocados.length === 1 ? [1] : colocados.length === 2 ? [2, 1] : [2, 1, 3]).map((p) => colocados.find((c) => c.posicao === p)).filter((c): c is NonNullable<typeof c> => !!c);
@@ -822,11 +826,11 @@ function Premio({ titulo, periodo, equipe, sexo, criterios, colocados, fotos, re
             const [principal, ...outros] = c.valores;
             return (
               <div key={c.posicao} style={{ flex: `0 1 ${largura}px`, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
-                <div className={revelados !== undefined ? "podio-revela" : undefined} style={{ position: "relative", marginBottom: 40 }}>
+                <div className={revelados !== undefined && animarRevelacao ? "podio-revela" : undefined} style={{ position: "relative", marginBottom: 40 }}>
                   <Avatar nome={c.atleta.nome} foto={fotos[c.atleta.id]} tamanho={foto} anel={cor} />
                   {medalha}
                 </div>
-                <div className={revelados !== undefined ? "podio-revela-texto" : undefined} style={{ ...degrau, padding: "24px 26px 0", textAlign: "center", color: "#fff" }}>
+                <div className={revelados !== undefined && animarRevelacao ? "podio-revela-texto" : undefined} style={{ ...degrau, padding: "24px 26px 0", textAlign: "center", color: "#fff" }}>
                   <Linha minimo={0.7} style={{ fontSize: primeiro ? 40 : 34, fontWeight: 900, lineHeight: 1.1 }}>
                     {nomeCurto(c.atleta.nome, 22)}
                   </Linha>
@@ -987,6 +991,8 @@ function Obrigado() {
 }
 
 function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, revelar = "junto", revelados }: Extract<SlideDef, { tipo: "destaques" }> & { fotos: Record<string, string>; revelados?: number }) {
+  // Só o slide ao vivo anima a revelação (a cópia que sai na transição fica parada).
+  const { animar: animarRevelacao } = useContext(ContextoSlide);
   const largura = itens.length <= 2 ? 560 : itens.length === 3 ? 500 : 400;
   // Ao vivo (revelados definido) e com modo: cartões da esquerda para a direita, um por clique.
   const aoVivo = revelados !== undefined && revelar !== "junto";
@@ -1014,18 +1020,18 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
               </div>
             );
           }
-          const anima = aoVivo ? (revelar === "um" ? "podio-revela" : undefined) : undefined;
+          const anima = aoVivo && animarRevelacao ? (revelar === "um" ? "podio-revela" : undefined) : undefined;
           return (
           <div key={d.id} className={anima} style={estiloCartao}>
             {cabecalho}
-            <div className={aoVivo && revelar === "suspense" ? "podio-revela" : undefined} style={{ marginTop: 34 }}>
+            <div className={aoVivo && animarRevelacao && revelar === "suspense" ? "podio-revela" : undefined} style={{ marginTop: 34 }}>
               <Avatar nome={d.atleta.nome} foto={fotos[d.atleta.id]} tamanho={190} anel={COR.laranja} />
             </div>
-            <div className={aoVivo && revelar === "suspense" ? "podio-revela-texto" : undefined} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+            <div className={aoVivo && animarRevelacao && revelar === "suspense" ? "podio-revela-texto" : undefined} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
             <div style={{ marginTop: 26, padding: "0 24px", fontSize: 40, fontWeight: 900, color: COR.navy, lineHeight: 1.05 }}>{nomeCurto(d.atleta.nome, 20)}</div>
             <div style={{ marginTop: 6, fontSize: 22, fontWeight: 800, letterSpacing: "0.12em", color: COR.cinza }}>{modalidadeLabel[d.atleta.modalidade].toUpperCase()}</div>
             </div>
-            <div className={aoVivo && revelar === "suspense" ? "podio-revela-texto" : undefined} style={{ marginTop: "auto", paddingBottom: 30, display: "flex", flexDirection: "column", alignItems: "center" }}>
+            <div className={aoVivo && animarRevelacao && revelar === "suspense" ? "podio-revela-texto" : undefined} style={{ marginTop: "auto", paddingBottom: 30, display: "flex", flexDirection: "column", alignItems: "center" }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: 10, color: COR.laranja }}>
                 <span style={{ fontSize: 104, fontWeight: 900, lineHeight: 1 }}>{d.valor}</span>
                 <span style={{ fontSize: 30, fontWeight: 800, color: COR.navy }}>{d.unidade}</span>

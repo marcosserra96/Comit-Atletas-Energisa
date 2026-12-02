@@ -503,7 +503,8 @@ function PodioEsportivo({ titulo, rotulo, lugares, fotos, revelados, lateral }: 
   const aparece = (p: number) => revelados === undefined || ordemDeRevelar.indexOf(p) < revelados;
   const ordem = (lugares.length === 1 ? [1] : lugares.length === 2 ? [2, 1] : [2, 1, 3]).map((p) => lugares.find((d) => d.posicao === p)).filter((d): d is Lugar => !!d);
   const altura: Record<number, number> = { 1: 330, 2: 250, 3: 190 };
-  const comMovimento = revelados !== undefined || animar;
+  // Sem animar (slide saindo na transição, ou animações desligadas): nada entra de novo.
+  const comMovimento = animar;
   return (
     <Quadro tom="escuro" rodape={false} faixas="nenhuma">
       <Cabecalho tom="escuro" rotulo={rotulo} titulo={titulo} largura={lateral ? 1000 : 900} tamanho={96} />
@@ -586,6 +587,8 @@ function PodioEsportivo({ titulo, rotulo, lugares, fotos, revelados, lateral }: 
 function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, revelar = "junto", revelados, moldura }: Extract<SlideDef, { tipo: "destaques" }> & { fotos: Record<string, string>; revelados?: number; moldura?: MolduraSlide }) {
   const { textos } = useContext(ContextoSlide);
   const aoVivo = revelados !== undefined && revelar !== "junto";
+  // Só o slide ao vivo anima a revelação; a cópia que sai na transição fica parada.
+  const { animar: animarRevelacao } = useContext(ContextoSlide);
   const visivel = (k: number) => !aoVivo || k < revelados!;
   const nomeTitulo = titulo ?? textoDoSlide(textos, "destaques.titulo");
   const extra = paginas > 1 ? `${pagina}/${paginas}` : undefined;
@@ -614,7 +617,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
           </div>
           {mostra ? (
             <>
-              <div {...(aoVivo ? { className: "podio-revela-texto", style: { marginTop: 24, display: "flex", alignItems: "baseline", gap: 24 } } : e("impacto", 3, { marginTop: 24, display: "flex", alignItems: "baseline", gap: 24, transformOrigin: "left bottom" }))}>
+              <div {...(aoVivo ? { className: animarRevelacao ? "podio-revela-texto" : undefined, style: { marginTop: 24, display: "flex", alignItems: "baseline", gap: 24 } } : e("impacto", 3, { marginTop: 24, display: "flex", alignItems: "baseline", gap: 24, transformOrigin: "left bottom" }))}>
                 <span style={{ fontFamily: DISPLAY, fontSize: 300, fontWeight: 900, lineHeight: 0.82, color: E.lime, fontVariantNumeric: "tabular-nums" }}>
                   <Numero texto={d.valor} duracao={1100} />
                 </span>
@@ -649,9 +652,10 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
   };
   /** Revelar com suspense: a carta fica virada até o clique, e então gira. */
   const virada = (k: number) => revelar === "suspense" && aoVivo && !visivel(k);
-  const vira = (k: number) => (revelar === "suspense" && aoVivo && visivel(k) && k === revelados! - 1 ? "esp-vira" : undefined);
+  const vira = (k: number) => (animarRevelacao && revelar === "suspense" && aoVivo && visivel(k) && k === revelados! - 1 ? "esp-vira" : undefined);
   const gap = grade ? 32 : 40;
   const alturaCartao = Math.floor((A - topo - base - gap * (linhas - 1)) / linhas);
+  const larguraCartao = Math.floor((L - 2 * M - gap * (colunas - 1)) / colunas);
   return (
     <Quadro tom="claro" moldura={moldura}>
       <Cabecalho tom="claro" rotulo={periodo} titulo={nomeTitulo} extra={extra} />
@@ -659,7 +663,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
         {itens.map((d, k) => {
           const mostra = visivel(k);
           if (!mostra && revelar === "um") return <div key={d.id} aria-hidden="true" />;
-          const anima = aoVivo ? "podio-revela" : undefined;
+          const anima = aoVivo && animarRevelacao ? "podio-revela" : undefined;
           // Um por clique: o cartão pula quando chega a vez. Senão, cartões entram em sequência.
           const entrada: { className?: string; style?: CSSProperties } = revelar === "um" && aoVivo ? { className: anima } : grade ? junto("subir", 1 + k * 0.8, {}) : junto("cresce", 1 + k * 1.5, {});
           // Carta virada: o cartão de verdade já está montado embaixo (foto carregada e decodificada),
@@ -677,26 +681,26 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
           // O número conta quando a carta vira (não escondido, embaixo da capa).
           const chaveNumero = virada(k) ? "virada" : "aberta";
           if (!grade) {
-            // Cartão de atleta: a foto ocupa o cartão inteiro, o texto vem por cima, embaixo.
+            // Cartão de atleta. A foto do portal é quadrada (rosto no meio): aparece inteira, sem
+            // cortar a cabeça. Dois cartões: foto à esquerda e texto ao lado; três: foto em cima.
+            const lado = itens.length === 2 ? Math.min(alturaCartao - 56, Math.round(larguraCartao * 0.44)) : Math.min(larguraCartao - 56, alturaCartao - 56 - 22 - 290);
+            const deitado = itens.length === 2;
             return (
-              <div key={d.id} className={vira(k) ?? entrada.className} style={{ position: "relative", minWidth: 0, borderRadius: 24, overflow: "hidden", background: E.navy2, boxShadow: "0 24px 50px rgba(7,27,54,.18)", ...(vira(k) ? {} : entrada.style) }}>
-                <div style={{ position: "absolute", inset: 0 }}>
-                  <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} fonte={180} style={{ width: "100%", height: "100%" }} />
-                </div>
-                <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "120px 32px 30px", background: "linear-gradient(180deg, rgba(7,27,54,0) 0%, rgba(7,27,54,.88) 42%, rgba(7,27,54,.96) 100%)", color: "#fff" }}>
-                  <div style={{ display: "inline-block", padding: "6px 14px", borderRadius: 8, background: E.lime, color: E.navy, fontSize: 24, fontWeight: 700, maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rotuloDe(d)}</div>
-                  <div>
-                    <div style={{ marginTop: 12, display: "flex", alignItems: "baseline", gap: 14 }}>
-                      <span style={{ fontFamily: DISPLAY, fontSize: itens.length === 2 ? 150 : 128, fontWeight: 900, lineHeight: 0.9, color: E.lime, fontVariantNumeric: "tabular-nums" }}>
-                        <Numero key={chaveNumero} texto={d.valor} />
-                      </span>
-                      <span style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.1 }}>{d.unidade}</span>
-                    </div>
-                    <Linha minimo={0.7} style={{ marginTop: 8, fontFamily: DISPLAY, fontSize: 56, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}>
-                      {nomeCurto(d.atleta.nome, 22)}
-                    </Linha>
-                    <div style={{ marginTop: 6, fontSize: 24, fontWeight: 500, lineHeight: 1.3, color: "rgba(255,255,255,.8)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{d.detalhe}</div>
+              <div key={d.id} className={vira(k) ?? entrada.className} style={{ position: "relative", minWidth: 0, borderRadius: 24, overflow: "hidden", background: `linear-gradient(160deg, ${E.navy2}, ${E.navy})`, boxShadow: "0 24px 50px rgba(7,27,54,.18)", display: "flex", flexDirection: deitado ? "row" : "column", alignItems: deitado ? "center" : "stretch", gap: deitado ? 36 : 22, padding: 28, color: "#fff", ...(vira(k) ? {} : entrada.style) }}>
+                <div aria-hidden="true" style={{ position: "absolute", right: 0, top: 0, width: 260, height: 180, backgroundImage: "radial-gradient(rgba(255,255,255,.08) 2.2px, transparent 2.4px)", backgroundSize: "24px 24px" }} />
+                <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} raio={18} fonte={lado * 0.36} style={{ width: lado, height: lado, alignSelf: deitado ? "center" : "center", boxShadow: `0 0 0 6px ${E.lime}` }} />
+                <div style={{ position: "relative", flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                  <div style={{ alignSelf: "flex-start", padding: "6px 14px", borderRadius: 8, background: E.lime, color: E.navy, fontSize: 24, fontWeight: 700, maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rotuloDe(d)}</div>
+                  <div style={{ marginTop: 12, display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
+                    <span style={{ fontFamily: DISPLAY, fontSize: deitado ? 150 : 110, fontWeight: 900, lineHeight: 0.9, color: E.lime, fontVariantNumeric: "tabular-nums" }}>
+                      <Numero key={chaveNumero} texto={d.valor} />
+                    </span>
+                    <span style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.1 }}>{d.unidade}</span>
                   </div>
+                  <Linha minimo={0.6} style={{ marginTop: 8, fontFamily: DISPLAY, fontSize: deitado ? 60 : 52, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}>
+                    {nomeCurto(d.atleta.nome, 22)}
+                  </Linha>
+                  <div style={{ marginTop: 6, fontSize: 24, fontWeight: 500, lineHeight: 1.3, color: "rgba(255,255,255,.8)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{d.detalhe}</div>
                 </div>
                 {capa}
               </div>
@@ -1085,6 +1089,7 @@ export function SorteioEsportivo({
   fotos: Record<string, string>;
   moldura?: MolduraSlide;
 }) {
+  const { animar } = useContext(ContextoSlide);
   return (
     <Quadro tom="escuro" moldura={moldura}>
       <Cabecalho tom="escuro" rotulo={presentes === 0 ? "Registre sua presença para participar" : `Entre os ${presentes} ${presentes === 1 ? "presente" : "presentes"}`} titulo={<T k="sorteio.titulo" />} />
@@ -1095,11 +1100,11 @@ export function SorteioEsportivo({
           </div>
         ) : revelado ? (
           <div style={{ display: "flex", alignItems: "center", gap: 72, textAlign: "left" }}>
-            <div className="podio-revela" style={{ position: "relative" }}>
-              <div aria-hidden="true" className="esp-brilho" style={{ position: "absolute", inset: -160, borderRadius: "50%", background: "radial-gradient(circle, rgba(156,195,31,.35), rgba(156,195,31,0) 65%)" }} />
+            <div className={animar ? "podio-revela" : undefined} style={{ position: "relative" }}>
+              <div aria-hidden="true" className={animar ? "esp-brilho" : undefined} style={{ position: "absolute", inset: -160, borderRadius: "50%", background: "radial-gradient(circle, rgba(156,195,31,.35), rgba(156,195,31,0) 65%)" }} />
               <Foto nome={revelado.nome} foto={fotos[revelado.id]} raio="50%" fonte={120} style={{ width: 380, height: 380, boxShadow: `0 0 0 12px ${E.lime}, 0 30px 70px rgba(0,0,0,.5)` }} />
             </div>
-            <div className="podio-revela-texto">
+            <div className={animar ? "podio-revela-texto" : undefined}>
               <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: E.lime }}>Parabéns!</div>
               <div style={{ marginTop: 10, maxWidth: 900, fontFamily: DISPLAY, fontSize: 140, fontWeight: 900, lineHeight: 0.92, textTransform: "uppercase" }}>{nomeCurto(revelado.nome, 24)}</div>
               {revelado.modalidade ? <div style={{ marginTop: 14, fontSize: 34, fontWeight: 600, color: "rgba(255,255,255,.8)" }}>{revelado.modalidade}</div> : null}
