@@ -557,3 +557,16 @@ test("textos: campos por estilo, padrão do Esportivo e nome dos cartões de des
   assert.equal(nomeDoDestaque({ "destaque.km": "  " }, "km-corrida"), undefined);
   assert.equal(nomeDoDestaque({}, "evolucao"), undefined);
 });
+
+test("agenda: cancelado, adiado, realizado antes da data e logo", () => {
+  const ev = (id: string, data: string, extra: Partial<EventoDoc> = {}) => ({ id, data, modalidade: "corrida", titulo: id, local: "x", ...extra }) as EventoDoc;
+  const [coluna] = agendaDoAno(
+    [ev("cancelado", "2026-05-01", { cancelado: { em: "x", porNome: "y" } }), ev("adiado", "2026-08-10", { adiadoDe: "2026-06-20", logoVersao: 1 }), ev("hoje", "2026-07-01", { realizado: true }), ev("passou", "2026-06-01")],
+    "2026",
+    "2026-07-01",
+  );
+  assert.deepEqual(
+    coluna.eventos.map((e) => [e.id, e.feito, !!e.cancelado, e.adiadoDe ?? null, !!e.logo]),
+    [["cancelado", false, true, null, false], ["passou", true, false, null, false], ["hoje", true, false, null, false], ["adiado", false, false, "2026-06-20", true]],
+  );
+});

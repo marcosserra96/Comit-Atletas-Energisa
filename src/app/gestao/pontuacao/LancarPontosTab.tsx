@@ -149,13 +149,13 @@ export function LancarPontosTab({
     const limiteStr = dataIsoLocal(limite);
 
     const disponiveis = eventos.filter(
-      (e) => !ehReuniao(e) && (e.id === eventoId || !eventosJaLancados.has(e.id)),
+      (e) => !ehReuniao(e) && !e.cancelado && (e.id === eventoId || !eventosJaLancados.has(e.id)),
     );
     const proximos = disponiveis
       .filter((e) => e.data >= hoje)
       .sort((a, b) => a.data.localeCompare(b.data));
     const recentes = disponiveis
-      .filter((e) => e.data < hoje && e.data >= limiteStr)
+      .filter((e) => e.data < hoje && (e.data >= limiteStr || e.id === eventoId))
       .sort((a, b) => b.data.localeCompare(a.data));
     return { proximos, recentes };
   }, [eventos, eventosJaLancados, eventoId]);
@@ -172,6 +172,22 @@ export function LancarPontosTab({
   // marcada como treino, senão a primeira da lista. As outras viram botões menores no celular.
   const regraPrincipal = regrasCompativeis.find((r) => regraContaComoTreino(r)) ?? regrasCompativeis[0];
   const outrasRegras = regrasCompativeis.filter((r) => r.id !== regraPrincipal?.id);
+
+  // Evento com presença conferida: quem foi já vem marcado (uma vez por evento e modalidade).
+  const eventoEscolhido = tipo === "evento" && eventoId ? eventos?.find((e) => e.id === eventoId) : undefined;
+  const foramNoEvento = eventoEscolhido?.presenca?.foram ?? [];
+  const chavePresenca = eventoEscolhido && regraPrincipal && atletas ? `${eventoEscolhido.id}:${modalidade}:${regraPrincipal.id}` : null;
+  const [presencaAplicada, setPresencaAplicada] = useState<string | null>(null);
+  const marcadosPelaPresenca = atletas ? atletas.filter((a) => foramNoEvento.includes(a.id)).length : 0;
+  if (chavePresenca && presencaAplicada !== chavePresenca && foramNoEvento.length > 0) {
+    setPresencaAplicada(chavePresenca);
+    const ids = atletas!.filter((a) => foramNoEvento.includes(a.id)).map((a) => a.id);
+    setMarcados((prev) => {
+      const novo = { ...prev };
+      for (const id of ids) novo[id] = new Set([...(novo[id] ?? []), regraPrincipal!.id]);
+      return novo;
+    });
+  }
 
   const justificativaPorAtleta = useMemo(() => {
     const mapa = new Map<string, JustificativaAusenciaDoc>();
@@ -548,7 +564,9 @@ export function LancarPontosTab({
                 )}
               </Select>
               <p className="text-xs text-text-muted">
-                Eventos já lançados são ocultados para evitar duplicidade.
+                {foramNoEvento.length > 0
+                  ? `Presença conferida: ${plural(marcadosPelaPresenca, "atleta que foi já vem marcado", "atletas que foram já vêm marcados")}${eventoEscolhido?.modalidade === "ambas" ? " (nesta modalidade)" : ""}. Confira e salve.`
+                  : "Eventos já lançados são ocultados para evitar duplicidade."}
               </p>
             </div>
           )}

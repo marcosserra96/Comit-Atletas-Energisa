@@ -258,6 +258,26 @@ export interface EventoDoc {
   /** Último "lembrar quem não respondeu" (ISO) e quem mandou. */
   ultimoLembreteEm?: string;
   ultimoLembretePorNome?: string;
+  /** O evento não vai acontecer (fica na agenda marcado como cancelado). */
+  cancelado?: { em: string; porNome: string; motivo?: string };
+  /** Data original, quando o evento foi adiado (a `data` já é a nova). */
+  adiadoDe?: string;
+  /** O comitê confirmou que o evento aconteceu (sozinho, ou ao conferir a presença). */
+  realizado?: boolean;
+  /** Quem realmente foi: conferido pelo comitê e/ou registrado pelo QR no local. */
+  presenca?: PresencaEvento;
+  /** Logo própria do evento (a imagem fica em `agenda_eventos_logos/{id}`); muda a cada troca. */
+  logoVersao?: number;
+}
+
+export interface PresencaEvento {
+  /** Ids de quem foi (confirmados ou não). */
+  foram: string[];
+  /** Dos que foram, quem registrou pelo QR code no local. */
+  peloApp?: string[];
+  /** Última conferência do comitê (ISO) e quem fez. */
+  conferidoEm?: string;
+  conferidoPorNome?: string;
 }
 
 export interface NoticiaDoc {

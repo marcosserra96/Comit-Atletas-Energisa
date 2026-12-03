@@ -1,6 +1,8 @@
 "use client";
 
 import { CampoLocal } from "@/components/eventos/CampoLocal";
+import { CampoLogo } from "@/components/eventos/CampoLogo";
+import { salvarLogoEvento, useLogosEventos } from "@/lib/logosEventos";
 import type { Coordenadas } from "@/lib/locais";
 import { dispararAvisosAgora } from "@/lib/push/comite";
 import { FormEvent, useId, useState } from "react";
@@ -56,6 +58,10 @@ export function EventoModal({
   const [loading, setLoading] = useState(false);
   const [erros, setErros] = useState<Record<string, string>>({});
   const confirmados = evento?.inscritos?.length ?? 0;
+  // Logo: `undefined` = não mexeu (mostra a salva); `null` = tirou.
+  const logoSalva = useLogosEventos(evento ? [evento] : null)[evento?.id ?? ""] ?? null;
+  const [logoNova, setLogoNova] = useState<string | null | undefined>(undefined);
+  const logo = logoNova === undefined ? logoSalva : logoNova;
 
   // Validação própria (o formulário usa noValidate): a validação nativa de
   // data/hora varia por navegador e acusava "valor inválido" em datas corretas.
@@ -119,6 +125,7 @@ export function EventoModal({
           ...(remarcada ? { checkin: { ativo: evento.checkin?.ativo ?? true, dinamico: evento.checkin?.dinamico ?? false } } : {}),
           atualizadoEm: serverTimestamp(),
         });
+        if (!reuniao && logoNova !== undefined) await salvarLogoEvento(evento.id, logoNova);
         if (reuniao) dispararAvisosAgora();
         show("success", reuniao ? "Reunião atualizada." : "Evento atualizado.");
       } else {
@@ -138,6 +145,7 @@ export function EventoModal({
             atualizadoEm: serverTimestamp(),
           });
         }
+        if (!reuniao && logoNova) await salvarLogoEvento(novoEvento.id, logoNova);
         if (reuniao) dispararAvisosAgora();
         show("success", reuniao ? "Reunião publicada na agenda." : "Evento publicado na agenda.");
       }
@@ -316,6 +324,7 @@ export function EventoModal({
             required
           />
         )}
+        {reuniao ? null : <CampoLogo valor={logo} onChange={setLogoNova} />}
         {editando && confirmados > 0 && (
           <p className="text-xs text-text-muted">
             {confirmados === 1

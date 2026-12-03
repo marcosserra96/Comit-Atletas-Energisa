@@ -15,7 +15,7 @@ import { iniciais } from "@/lib/fotoRegras";
 import { idDoAtleta } from "@/lib/modalidade";
 import { formatNumero, formatPontos } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
-import { ENQUADRAMENTO_PADRAO, type ChaveTexto, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
+import { ENQUADRAMENTO_PADRAO, chaveLogoEvento, type ChaveTexto, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
 import { ContextoSlide, Editavel, Linha, T, cliquePptx, marcaPptx, type EfeitoPptx, kmInteiro, nomeCurto, type MolduraSlide } from "@/components/reuniao/slideComum";
 
 /**
@@ -806,7 +806,7 @@ function Regras({ regras, periodos, moldura }: Extract<SlideDef, { tipo: "regras
   );
 }
 
-function Agenda({ colunas, ano, moldura }: Extract<SlideDef, { tipo: "agenda" }> & { moldura?: MolduraSlide }) {
+function Agenda({ colunas, ano, moldura, imagens }: Extract<SlideDef, { tipo: "agenda" }> & { moldura?: MolduraSlide; imagens: Record<string, string> }) {
   const max = Math.max(1, ...colunas.map((c) => c.eventos.length));
   const linha = Math.min(150, Math.floor(620 / max) - 12);
   const compacta = linha < 90;
@@ -822,21 +822,35 @@ function Agenda({ colunas, ano, moldura }: Extract<SlideDef, { tipo: "agenda" }>
             <div style={{ display: "flex", flexDirection: "column", gap: compacta ? 10 : 14 }}>
               {c.eventos.map((ev, i) => {
                 const data = new Date(`${ev.data}T12:00:00`);
+                const logo = ev.logo ? imagens[chaveLogoEvento(ev.id)] : undefined;
+                const apagado = ev.feito || ev.cancelado;
                 return (
-                  <div key={ev.id} {...e("esquerda", 2 + ci + i * 0.6, { height: linha, display: "flex", alignItems: "center", gap: 24, padding: "0 28px 0 0", borderRadius: 14, background: "#fff", boxShadow: "0 10px 26px rgba(7,27,54,.07)", overflow: "hidden", opacity: ev.feito ? 0.6 : 1 })}>
-                    <span style={{ alignSelf: "stretch", width: 8, background: ev.feito ? E.linha : E.laranja, flexShrink: 0 }} />
+                  <div key={ev.id} {...e("esquerda", 2 + ci + i * 0.6, { height: linha, display: "flex", alignItems: "center", gap: 24, padding: "0 28px 0 0", borderRadius: 14, background: "#fff", boxShadow: "0 10px 26px rgba(7,27,54,.07)", overflow: "hidden", opacity: ev.cancelado ? 0.55 : ev.feito ? 0.6 : 1 })}>
+                    <span style={{ alignSelf: "stretch", width: 8, background: ev.cancelado ? "#c63d3d" : apagado ? E.linha : E.laranja, flexShrink: 0 }} />
                     <span style={{ width: compacta ? 96 : 132, flexShrink: 0, textAlign: "center", color: E.navy }}>
-                      <span style={{ display: "block", fontFamily: DISPLAY, fontSize: compacta ? 52 : 72, fontWeight: 800, lineHeight: 0.9 }}>{ev.data.slice(8, 10)}</span>
+                      <span style={{ display: "block", fontFamily: DISPLAY, fontSize: compacta ? 52 : 72, fontWeight: 800, lineHeight: 0.9, textDecoration: ev.cancelado ? "line-through" : undefined }}>{ev.data.slice(8, 10)}</span>
                       <span style={{ display: "block", marginTop: 4, fontSize: 22, fontWeight: 700, textTransform: "uppercase", whiteSpace: "nowrap", color: E.cinza }}>
                         {MESES[data.getMonth()]}
                         {compacta ? "" : ` · ${SEMANA[data.getDay()]}`}
                       </span>
                     </span>
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <Linha as="span" minimo={0.7} style={{ fontSize: compacta ? 26 : 32, fontWeight: 700, color: E.navy }}>{ev.titulo}</Linha>
-                      {ev.local ? <Linha as="span" minimo={0.8} style={{ fontSize: 24, fontWeight: 500, color: E.cinza }}>{ev.local}</Linha> : null}
+                    <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                      {logo ? (
+                        // Logo própria do evento no lugar do nome.
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={logo} alt={ev.titulo} style={{ display: "block", height: Math.min(linha - (compacta || !ev.local ? 20 : 46), 104), maxWidth: "100%", objectFit: "contain", objectPosition: "left center" }} />
+                      ) : (
+                        <Linha as="span" minimo={0.7} style={{ fontSize: compacta ? 26 : 32, fontWeight: 700, color: E.navy, textDecoration: ev.cancelado ? "line-through" : undefined }}>{ev.titulo}</Linha>
+                      )}
+                      {ev.local && !(logo && compacta) ? <Linha as="span" minimo={0.8} style={{ fontSize: 24, fontWeight: 500, color: E.cinza }}>{ev.adiadoDe && !ev.cancelado ? `Adiado · era ${ev.adiadoDe.slice(8, 10)}/${ev.adiadoDe.slice(5, 7)} · ${ev.local}` : ev.local}</Linha> : null}
                     </span>
-                    {ev.feito ? <span style={{ flexShrink: 0, fontSize: 24, fontWeight: 700, color: "#2f8f4e" }}>✓ Feito</span> : null}
+                    {ev.cancelado ? (
+                      <span style={{ flexShrink: 0, fontSize: 24, fontWeight: 700, color: "#c63d3d" }}>✕ Cancelado</span>
+                    ) : ev.feito ? (
+                      <span style={{ flexShrink: 0, fontSize: 24, fontWeight: 700, color: "#2f8f4e" }}>✓ Feito</span>
+                    ) : ev.adiadoDe && !ev.local ? (
+                      <span style={{ flexShrink: 0, fontSize: 22, fontWeight: 700, color: E.laranja }}>Adiado</span>
+                    ) : null}
                   </div>
                 );
               })}
@@ -1298,7 +1312,7 @@ export function slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemP
     case "regras":
       return <Regras {...slide} moldura={moldura} />;
     case "agenda":
-      return <Agenda {...slide} moldura={moldura} />;
+      return <Agenda {...slide} moldura={moldura} imagens={imagens} />;
     case "classificacao":
       return <Classificacao {...slide} moldura={moldura} />;
     case "novos":

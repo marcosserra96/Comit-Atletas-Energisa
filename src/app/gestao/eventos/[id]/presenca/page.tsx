@@ -1,12 +1,14 @@
 "use client";
 
 import { dispararAvisosAgora } from "@/lib/push/comite";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
+  arrayRemove,
   collection,
   doc,
+  getDocs,
   increment,
   onSnapshot,
   query,
@@ -45,7 +47,7 @@ import {
   urlDoCheckin,
   type SegredoCheckinDoc,
 } from "@/lib/reunioes";
-import type { CheckinReuniao, EventoDoc, HistoricoPontoDoc } from "@/lib/types";
+import type { AtletaDoc, CheckinReuniao, EventoDoc, HistoricoPontoDoc } from "@/lib/types";
 import { AvatarPessoa } from "@/components/atletas/AvatarAtleta";
 
 const SITUACAO_TEXTO = {
@@ -100,6 +102,8 @@ export default function PresencaReuniaoPage() {
   const [trocandoCodigo, setTrocandoCodigo] = useState(false);
   const [removendo, setRemovendo] = useState<HistoricoPontoDoc | null>(null);
   const [agora, setAgora] = useState(() => Date.now());
+  const [nomes, setNomes] = useState<Map<string, string>>(new Map());
+  const [tirandoDoEvento, setTirandoDoEvento] = useState<{ atletaId: string; nome: string } | null>(null);
 
   useEffect(() => {
     const t = setInterval(() => setAgora(Date.now()), 30_000);
@@ -129,6 +133,19 @@ export default function PresencaReuniaoPage() {
     );
   }, [podeEventos, id]);
 
+  // Evento esportivo: a presença fica no próprio evento (ids); os nomes vêm do cadastro.
+  const ehEventoEsportivo = !!evento && evento.tipo !== "reuniao";
+  useEffect(() => {
+    if (!podeEventos || !ehEventoEsportivo) return;
+    let ativo = true;
+    getDocs(collection(db, "atletas"))
+      .then((snap) => ativo && setNomes(new Map(snap.docs.map((d) => [d.id, String((d.data() as AtletaDoc).nome ?? "Atleta")]))))
+      .catch(() => undefined);
+    return () => {
+      ativo = false;
+    };
+  }, [podeEventos, ehEventoEsportivo]);
+
   useEffect(() => {
     if (!podeEventos) return;
     return onSnapshot(
@@ -144,7 +161,15 @@ export default function PresencaReuniaoPage() {
     );
   }, [podeEventos, id]);
 
-  const configAtual: CheckinReuniao = config ?? evento?.checkin ?? { ativo: true, dinamico: false };
+  const reuniao = evento?.tipo === "reuniao";
+  // Evento esportivo não nasce com o QR ligado: o comitê liga quando quiser usar no local.
+  const configAtual: CheckinReuniao = config ?? evento?.checkin ?? { ativo: reuniao, dinamico: false };
+  // Lista da direita: em reunião, os lançamentos de presença; em evento, quem está na presença do evento.
+  const lista = reuniao
+    ? presencas.map((p) => ({ id: p.id, atletaId: p.atletaId, nome: p.atletaNome, peloApp: p.origemPresenca === "qrcode", lancamento: p as HistoricoPontoDoc | null }))
+    : (evento?.presenca?.foram ?? [])
+        .map((atletaId) => ({ id: atletaId, atletaId, nome: nomes.get(atletaId) ?? "Atleta", peloApp: (evento?.presenca?.peloApp ?? []).includes(atletaId), lancamento: null as HistoricoPontoDoc | null }))
+        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   const janela = evento ? janelaDoCheckin({ ...evento, checkin: configAtual }) : null;
   const situacao = evento ? situacaoCheckin({ ...evento, checkin: configAtual }, new Date(agora)) : "desligado";
   const alterado = config !== null;
@@ -155,14 +180,14 @@ export default function PresencaReuniaoPage() {
   const conteudoQr = codigo ? urlDoCheckin(origem, id, codigo) : "";
   const qr = useQrDataUrl(conteudoQr, 640);
   const qrGrande = useQrDataUrl(telaCheia ? conteudoQr : "", 1200);
-  const viaApp = useMemo(() => presencas.filter((p) => p.origemPresenca === "qrcode").length, [presencas]);
+  const viaApp = lista.filter((p) => p.peloApp).length;
 
   if (!podeEventos) return <NotAuthorized />;
   if (evento === undefined) return <Card className="h-96 animate-pulse" />;
-  if (evento === null || evento.tipo !== "reuniao") {
+  if (evento === null || evento.cancelado) {
     return (
       <Card>
-        <EmptyState icon={UsersRound} title="Reunião não encontrada" description="Ela pode ter sido removida da agenda." />
+        <EmptyState icon={UsersRound} title={evento?.cancelado ? "Evento cancelado" : "Evento não encontrado"} description={evento?.cancelado ? "Reative o evento para usar a presença pelo app." : "Ele pode ter sido removido da agenda."} />
       </Card>
     );
   }
@@ -226,6 +251,21 @@ export default function PresencaReuniaoPage() {
     }
   }
 
+  async function tirarDoEvento() {
+    if (!tirandoDoEvento) return;
+    try {
+      await updateDoc(doc(db, "agenda_eventos", id), {
+        "presenca.foram": arrayRemove(tirandoDoEvento.atletaId),
+        "presenca.peloApp": arrayRemove(tirandoDoEvento.atletaId),
+        atualizadoEm: serverTimestamp(),
+      });
+      show("success", "Presença removida.");
+      setTirandoDoEvento(null);
+    } catch {
+      show("error", "Não foi possível remover agora.");
+    }
+  }
+
   function baixarPng() {
     if (!qr) return;
     const link = document.createElement("a");
@@ -248,7 +288,7 @@ export default function PresencaReuniaoPage() {
         </Link>
         <h1 className="text-2xl font-extrabold text-text">{evento.titulo}</h1>
         <p className="mt-1 text-sm text-text-light">
-          {formatShortDate(evento.data)} · {horarioDoEvento(evento)} · {evento.local}
+          {[formatShortDate(evento.data), horarioDoEvento(evento), evento.local].filter(Boolean).join(" · ")}
         </p>
       </div>
 
@@ -258,11 +298,11 @@ export default function PresencaReuniaoPage() {
             <Badge tone={situacao === "aberto" ? "success" : situacao === "antes" ? "primary" : "neutral"}>
               {SITUACAO_TEXTO[situacao]}
             </Badge>
-            <span className="text-sm text-text-light">{plural(presencas.length, "presença", "presenças")}</span>
+            <span className="text-sm text-text-light">{plural(lista.length, "presença", "presenças")}</span>
           </div>
           {qr ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={qr} alt={`QR code de presença da reunião ${evento.titulo}`} className="aspect-square w-full max-w-[320px]" />
+            <img src={qr} alt={`QR code de presença de ${evento.titulo}`} className="aspect-square w-full max-w-[320px]" />
           ) : (
             <div className="aspect-square w-full max-w-[320px] animate-pulse rounded-[var(--radius-lg)] bg-bg-inset" />
           )}
@@ -366,28 +406,28 @@ export default function PresencaReuniaoPage() {
             <div className="flex items-center justify-between gap-2 px-5 pt-5">
               <h2 className="font-bold text-text">Presenças</h2>
               <span className="text-xs text-text-light">
-                {viaApp} pelo app · {presencas.length - viaApp} manuais
+                {viaApp} pelo app · {lista.length - viaApp} {reuniao ? "manuais" : "marcadas pelo comitê"}
               </span>
             </div>
-            {presencas.length === 0 ? (
-              <p className="px-5 pb-5 text-sm text-text-muted">Ninguém confirmou ainda. A lista atualiza sozinha.</p>
+            {lista.length === 0 ? (
+              <p className="px-5 pb-5 text-sm text-text-muted">Ninguém registrou ainda. A lista atualiza sozinha.</p>
             ) : (
               <ul className="max-h-96 divide-y divide-border overflow-y-auto">
-                {presencas.map((p) => (
+                {lista.map((p) => (
                   <li key={p.id} className="flex items-center gap-2 px-5 py-2.5 text-sm">
-                    {p.origemPresenca === "qrcode" ? (
+                    {p.peloApp ? (
                       <Smartphone className="size-4 shrink-0 text-primary" aria-label="Pelo app" />
                     ) : (
                       <Check className="size-4 shrink-0 text-text-muted" aria-label="Manual" />
                     )}
-                    <AvatarPessoa pessoa={{ id: p.atletaId, porId: true }} nome={p.atletaNome} className="size-7 text-[10px]" />
-                    <span className="min-w-0 flex-1 truncate text-text">{p.atletaNome}</span>
-                    {podeRegistrar ? (
+                    <AvatarPessoa pessoa={{ id: p.atletaId, porId: true }} nome={p.nome} className="size-7 text-[10px]" />
+                    <span className="min-w-0 flex-1 truncate text-text">{p.nome}</span>
+                    {(reuniao ? podeRegistrar : podeEventos) ? (
                       <button
                         type="button"
-                        onClick={() => setRemovendo(p)}
+                        onClick={() => (p.lancamento ? setRemovendo(p.lancamento) : setTirandoDoEvento({ atletaId: p.atletaId, nome: p.nome }))}
                         className="flex size-9 items-center justify-center rounded-[var(--radius)] text-text-muted hover:bg-danger/10 hover:text-danger"
-                        aria-label={`Remover presença de ${p.atletaNome}`}
+                        aria-label={`Remover presença de ${p.nome}`}
                       >
                         <Undo2 className="size-4" />
                       </button>
@@ -396,12 +436,18 @@ export default function PresencaReuniaoPage() {
                 ))}
               </ul>
             )}
-            <Link
-              href="/gestao/pontuacao"
-              className="border-t border-border px-5 py-3 text-sm font-semibold text-primary hover:underline"
-            >
-              Marcar presença manual em Lançar pontos → Reunião
-            </Link>
+            {reuniao ? (
+              <Link
+                href="/gestao/pontuacao"
+                className="border-t border-border px-5 py-3 text-sm font-semibold text-primary hover:underline"
+              >
+                Marcar presença manual em Lançar pontos → Reunião
+              </Link>
+            ) : (
+              <Link href="/gestao/eventos" className="border-t border-border px-5 py-3 text-sm font-semibold text-primary hover:underline">
+                Incluir quem foi sem registrar em Eventos → Conferir quem foi
+              </Link>
+            )}
           </Card>
         </div>
       </div>
@@ -432,7 +478,7 @@ export default function PresencaReuniaoPage() {
           <p className="font-mono text-5xl font-black tracking-[0.25em] sm:text-7xl">{formatarCodigo(codigo)}</p>
           <p className={cn("text-xl", configAtual.dinamico ? "" : "opacity-70")}>
             {configAtual.dinamico ? `Muda em ${segundos} s · ` : ""}
-            {plural(presencas.length, "presença confirmada", "presenças confirmadas")}
+            {plural(lista.length, "presença confirmada", "presenças confirmadas")}
           </p>
         </div>
       ) : null}
@@ -444,6 +490,14 @@ export default function PresencaReuniaoPage() {
         confirmLabel="Gerar novo código"
         onClose={() => setTrocandoCodigo(false)}
         onConfirm={trocarCodigo}
+      />
+      <ConfirmActionModal
+        open={tirandoDoEvento !== null}
+        title="Remover presença"
+        description={`Tirar ${tirandoDoEvento?.nome ?? ""} da lista de quem foi?`}
+        confirmLabel="Remover presença"
+        onClose={() => setTirandoDoEvento(null)}
+        onConfirm={tirarDoEvento}
       />
       <ConfirmActionModal
         open={removendo !== null}
