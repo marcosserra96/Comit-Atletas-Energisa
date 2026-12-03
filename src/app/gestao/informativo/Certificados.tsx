@@ -20,10 +20,12 @@ import {
   TAMANHO_CERTIFICADO,
   destinatariosDaMeta,
   destinatariosDoPremio,
+  empatesDosDestinatarios,
   nomeDoArquivoCertificado,
   periodoNaFrase,
   preencher,
   textoColocacao,
+  juntarValores,
   textosPadrao,
   type Destinatario,
   type LayoutCertificado,
@@ -472,6 +474,14 @@ export function PainelCertificados({ dados, regrasTreino, diasTreino }: { dados:
                   ) : null
                 }
               >
+                {origem === "premio"
+                  ? empatesDosDestinatarios(destinatarios).map((e) => (
+                      <p key={`${e.equipe}-${e.colocacao}`} className="rounded-[var(--radius)] bg-info-subtle px-3 py-2 text-xs text-text-secondary [text-wrap:pretty]">
+                        <strong className="font-semibold text-text">Empate no {textoColocacao(e.colocacao)}</strong>
+                        {premio.equipe === "separadas" ? ` (${e.equipe === "bicicleta" ? "Bike" : "Corrida"})` : ""}: {juntarValores(e.nomes)}. Cada um recebe o seu certificado.
+                      </p>
+                    ))
+                  : null}
                 {candidatos.length === 0 ? (
                   <p className="rounded-[var(--radius)] bg-bg-inset/60 px-3 py-2.5 text-sm text-text-light">
                     {origem === "manual" ? "Busque e inclua os atletas acima." : "Ninguém chegou lá nesse período. Mude o período ou o critério."}

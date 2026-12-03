@@ -104,17 +104,37 @@ export function preencher(texto: string, d: Destinatario, ctx: { premio: string;
   return texto.replace(/\{(nome|colocacao|premio|periodo|valores|equipe)\}/g, (m) => valores[m] ?? "");
 }
 
-/** Quem vai ao pódio de uma premiação com critérios (todos os grupos, na ordem). */
+/**
+ * Quem recebe o certificado de uma premiação com critérios. Empate total
+ * (os mesmos números em todos os critérios) divide a colocação, como no
+ * ranking: 1º, 1º, 2º, 3º. Só o certificado segue essa regra; o slide do
+ * prêmio continua com um por lugar.
+ */
 export function destinatariosDoPremio(premio: PremioPersonalizado, resultado: ResultadoPremio): Destinatario[] {
-  return resultado.grupos.flatMap((g) =>
-    g.classificacao.slice(0, premio.quantidade).map((c) => ({
-      id: `${g.equipe}-${c.id}`,
-      nome: c.nome,
-      equipe: c.equipe,
-      colocacao: c.posicao,
-      valores: premio.criterios.map((cr, i) => textoDoValor(cr, c.valores[i])),
-    })),
-  );
+  return resultado.grupos.flatMap((g) => {
+    const lista: Destinatario[] = [];
+    let colocacao = 0;
+    let anterior: string | null = null;
+    for (const c of g.classificacao) {
+      const chave = c.valores.join("|");
+      if (chave !== anterior) colocacao += 1;
+      anterior = chave;
+      if (colocacao > premio.quantidade) break;
+      lista.push({ id: `${g.equipe}-${c.id}`, nome: c.nome, equipe: c.equipe, colocacao, valores: premio.criterios.map((cr, i) => textoDoValor(cr, c.valores[i])) });
+    }
+    return lista;
+  });
+}
+
+/** Colocações divididas na lista: "2º lugar na Corrida: Ana e Bia". */
+export function empatesDosDestinatarios(lista: readonly Destinatario[]) {
+  const grupos = new Map<string, Destinatario[]>();
+  for (const d of lista) {
+    if (!d.colocacao) continue;
+    const k = `${d.equipe ?? ""}-${d.colocacao}`;
+    grupos.set(k, [...(grupos.get(k) ?? []), d]);
+  }
+  return [...grupos.values()].filter((g) => g.length > 1).map((g) => ({ colocacao: g[0].colocacao!, equipe: g[0].equipe, nomes: g.map((d) => d.nome) }));
 }
 
 export interface MetaCertificado {
