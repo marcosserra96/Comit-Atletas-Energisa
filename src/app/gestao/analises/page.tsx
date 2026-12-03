@@ -250,6 +250,7 @@ function Analises() {
     const linhas = resultado.linhas.map((l) => {
       const base: Record<string, unknown> = { [rotuloLinha]: l.rotulo };
       if (l.detalhe) base.Equipe = l.detalhe;
+      if (l.meses != null) base["Meses considerados"] = l.meses;
       if (resultado.colunas) for (const c of resultado.colunas) base[c.rotulo] = l.celulas?.[c.chave] ?? null;
       base[resultado.colunas ? "Total" : medida.rotulo] = l.valor;
       if (comparando) {
@@ -281,7 +282,7 @@ function Analises() {
         <h2 id="prontas-titulo" className="text-sm font-bold text-text">
           Comece por uma pronta
         </h2>
-        <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-5">
+        <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-4 xl:grid-cols-6">
           {PRONTAS.map((p) => (
             <button
               key={p.id}

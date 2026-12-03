@@ -32,6 +32,8 @@ export interface TextosCertificado {
   cargo1: string;
   assinatura2: string;
   cargo2: string;
+  /** Sem linhas de assinatura: fica só a data da entrega, embaixo do texto. */
+  semAssinaturas?: boolean;
 }
 
 export interface Destinatario {

@@ -11,7 +11,9 @@ import type { AtletaDoc, HistoricoMensalDoc, HistoricoPontoDoc, TipoLancamento }
  * (atleta + dia + lançamento = um treino).
  */
 
-export type Medida = "pontos" | "treinos" | "km" | "provas" | "aderencia" | "lancamentos" | "atletas" | "maiorDistancia" | "mesesComTreino";
+export type Medida = "pontos" | "treinos" | "km" | "provas" | "aderencia" | "lancamentos" | "atletas" | "maiorDistancia" | "mesesComTreino" | "mediaMensal";
+/** Média mensal: dividir pelos meses do período ou só pelos meses desde que o atleta começou a treinar. */
+export type BaseMensal = "periodo" | "inicio";
 export type Dimensao = "atleta" | "equipe" | "mes" | "criterio" | "tipo" | "sexo" | "faixaEtaria" | "localidade" | "diaSemana" | "entrada";
 export type Modo = "total" | "media";
 
@@ -41,6 +43,8 @@ export interface ConfigAnalise {
   top: number | null;
   /** Ordem do ranking: pelo valor ou pela variação (só com comparação). */
   ordem?: "valor" | "variacao";
+  /** Só na média mensal de treinos. Sem valor, os meses do período. */
+  baseMensal?: BaseMensal;
 }
 
 export interface MedidaInfo {
@@ -59,6 +63,7 @@ export const MEDIDAS: Record<Medida, MedidaInfo> = {
   km: { rotulo: "Km", curto: "km", unidade: "km", agregacao: "soma", descricao: "Distância informada nos treinos e eventos, mais a do Histórico mensal." },
   aderencia: { rotulo: "Aderência", curto: "aderência", unidade: "%", agregacao: "media", descricao: "Treinos feitos ÷ treinos previstos na agenda. Em grupos, a média dos atletas." },
   provas: { rotulo: "Provas", curto: "provas", unidade: "", agregacao: "soma", descricao: "Participações em eventos (lançamentos do tipo Evento)." },
+  mediaMensal: { rotulo: "Média mensal de treinos", curto: "treinos por mês", unidade: "", agregacao: "media", descricao: "Treinos do atleta ÷ meses considerados. Mede constância. Em grupos, a média dos atletas." },
   mesesComTreino: { rotulo: "Meses com treino", curto: "meses com treino", unidade: "", agregacao: "media", descricao: "Em quantos meses do período o atleta treinou. Mede constância. Em grupos, a média." },
   maiorDistancia: { rotulo: "Maior distância", curto: "maior distância", unidade: "km", agregacao: "maximo", descricao: "O treino ou evento mais longo do período." },
   atletas: { rotulo: "Atletas participantes", curto: "atletas participantes", unidade: "", agregacao: "contagem", descricao: "Quantos atletas tiveram ao menos um lançamento ou resumo mensal." },
@@ -86,6 +91,9 @@ export function combinacaoInvalida(medida: Medida, dim: Dimensao | null): string
   }
   if (medida === "mesesComTreino" && (dim === "mes" || dim === "diaSemana")) {
     return "\"Meses com treino\" já conta meses: use outra medida para ver mês a mês.";
+  }
+  if (medida === "mediaMensal" && (dim === "mes" || dim === "diaSemana")) {
+    return "A média mensal já divide pelos meses: para ver mês a mês, use \"Treinos\".";
   }
   return null;
 }
@@ -138,6 +146,42 @@ export function mesesDoPeriodo(p: Periodo) {
     }
   }
   return lista;
+}
+
+function diasNoMes(competencia: string) {
+  const [a, m] = competencia.split("-").map(Number);
+  return new Date(Date.UTC(a, m, 0)).getUTCDate();
+}
+
+/**
+ * Quantos meses contam na média mensal, de `de` a `ate`: meses inteiros contam
+ * 1 e um mês pela metade conta a fração dos dias (o mês corrente até hoje).
+ * Nunca menos que 1, para quem começou há poucos dias não virar recordista.
+ */
+export function mesesNaMedia(de: string, ate: string) {
+  if (ate < de) return 0;
+  let meses = 0;
+  for (const m of mesesDoPeriodo({ de, ate })) {
+    const total = diasNoMes(m);
+    const ini = de.slice(0, 7) === m ? Number(de.slice(8, 10)) : 1;
+    const fim = ate.slice(0, 7) === m ? Number(ate.slice(8, 10)) : total;
+    meses += (fim - ini + 1) / total;
+  }
+  return Math.max(1, meses);
+}
+
+/**
+ * De quando contar a média de um atleta. "periodo": o começo do período.
+ * "inicio": o mês do primeiro treino dele (ou da entrada na equipe, se ainda
+ * não treinou), quando cai dentro do período. Null: ainda não tinha começado.
+ */
+export function inicioDaMedia(base: BaseMensal, periodo: Periodo, primeiroTreino: string | null | undefined, entrada: string | null | undefined): string | null {
+  if (base === "periodo") return periodo.de;
+  const comeco = primeiroTreino ?? entrada ?? null;
+  if (!comeco) return periodo.de;
+  const mesDoComeco = `${comeco.slice(0, 7)}-01`;
+  if (mesDoComeco > periodo.ate) return null;
+  return mesDoComeco > periodo.de ? mesDoComeco : periodo.de;
 }
 
 interface Chave {
@@ -218,6 +262,8 @@ export interface CelulaResultado {
 export interface LinhaResultado {
   chave: string;
   rotulo: string;
+  /** Média mensal por atleta: em quantos meses dividiu. */
+  meses?: number;
   /** Linha de atleta: a equipe, para dar contexto. */
   detalhe?: string;
   valor: number | null;
@@ -261,7 +307,11 @@ function arred(n: number) {
 }
 
 /** Valor da medida para um atleta, num recorte (bloco) e num período. */
-function valorDoAtleta(medida: Medida, bloco: Bloco, ctx: { atleta: AtletaDoc; dados: DadosAnalise; periodo: Periodo; todosDoAtleta: HistoricoPontoDoc[]; resumosDoAtleta: HistoricoMensalDoc[] }): number | null {
+function valorDoAtleta(
+  medida: Medida,
+  bloco: Bloco,
+  ctx: { atleta: AtletaDoc; dados: DadosAnalise; periodo: Periodo; todosDoAtleta: HistoricoPontoDoc[]; resumosDoAtleta: HistoricoMensalDoc[]; base?: BaseMensal; primeiroTreino?: string | null; meses?: Map<string, number> },
+): number | null {
   const { lancs, resumos } = bloco;
   const regras = ctx.dados.regrasTreino;
   const semFalta = lancs.filter((l) => l.regraId !== "falta_justificada");
@@ -287,6 +337,14 @@ function valorDoAtleta(medida: Medida, bloco: Bloco, ctx: { atleta: AtletaDoc; d
     }
     case "atletas":
       return semFalta.length + resumos.length > 0 ? 1 : 0;
+    case "mediaMensal": {
+      const de = inicioDaMedia(ctx.base ?? "periodo", ctx.periodo, ctx.primeiroTreino, ctx.atleta.entrouNaEquipeEm);
+      if (!de) return null;
+      const meses = mesesNaMedia(de, ctx.periodo.ate);
+      ctx.meses?.set(ctx.atleta.id, Math.round(meses * 10) / 10);
+      const treinos = consolidarAtividades(semFalta, regras).filter((a) => a.tipo === "treino").length + resumos.reduce((s, r) => s + (Number(r.treinos) || 0), 0);
+      return arred(treinos / meses);
+    }
     case "aderencia": {
       const { atleta, dados, periodo } = ctx;
       if (!dados.diasTreino || (atleta.equipe !== "corrida" && atleta.equipe !== "bicicleta")) return null;
@@ -328,6 +386,23 @@ interface Calculo {
   porLinha: Map<string, { chave: Chave; valor: number | null; celulas: Map<string, number | null> }>;
   colunas: Map<string, Chave>;
   total: number | null;
+  /** Média mensal: meses considerados de cada atleta. */
+  meses: Map<string, number>;
+}
+
+/** Primeiro treino de cada atleta, em todo o histórico (lançamentos e resumos mensais). */
+function primeirosTreinos(dados: DadosAnalise) {
+  const primeiro = new Map<string, string>();
+  const marcar = (id: string, data: string) => {
+    const atual = primeiro.get(id);
+    if (!atual || data < atual) primeiro.set(id, data);
+  };
+  for (const l of dados.lancamentos) {
+    if (l.estornado || l.regraId === "falta_justificada" || l.tipoLancamento !== "treino") continue;
+    marcar(l.atletaId, l.dataTreino);
+  }
+  for (const r of dados.resumos) if ((Number(r.treinos) || 0) > 0) marcar(r.atletaId, `${r.competencia}-01`);
+  return primeiro;
 }
 
 function calcular(cfg: ConfigAnalise, dados: DadosAnalise, periodo: Periodo, todos: AtletaDoc[]): Calculo & { semResumoMensal: boolean } {
@@ -364,6 +439,8 @@ function calcular(cfg: ConfigAnalise, dados: DadosAnalise, periodo: Periodo, tod
   }
 
   const ref = periodo.ate;
+  const primeiro = cfg.medida === "mediaMensal" ? primeirosTreinos(dados) : null;
+  const meses = new Map<string, number>();
   const dimL = cfg.linhas;
   const dimC = cfg.colunas;
   // linha -> coluna -> atleta -> bloco
@@ -441,7 +518,16 @@ function calcular(cfg: ConfigAnalise, dados: DadosAnalise, periodo: Periodo, tod
       } else {
         b = { lancs: lancs.filter((l) => l.atletaId === a.id), resumos: resumos.filter((r) => r.atletaId === a.id) };
       }
-      return valorDoAtleta(cfg.medida, b, { atleta: a, dados, periodo: p, todosDoAtleta: todosPorAtleta.get(a.id) ?? [], resumosDoAtleta: resumosPorAtleta.get(a.id) ?? [] });
+      return valorDoAtleta(cfg.medida, b, {
+        atleta: a,
+        dados,
+        periodo: p,
+        todosDoAtleta: todosPorAtleta.get(a.id) ?? [],
+        resumosDoAtleta: resumosPorAtleta.get(a.id) ?? [],
+        base: cfg.baseMensal,
+        primeiroTreino: primeiro?.get(a.id) ?? null,
+        meses,
+      });
     });
     return agregar(cfg.medida, valores, cfg.modo, membros.length);
   };
@@ -452,7 +538,7 @@ function calcular(cfg: ConfigAnalise, dados: DadosAnalise, periodo: Periodo, tod
     if (dimC) for (const kC of colunasChave.keys()) celulas.set(kC, valorDoGrupo(kL, kC));
     porLinha.set(kL, { chave, valor: valorDoGrupo(kL, null), celulas });
   }
-  return { porLinha, colunas: colunasChave, total: valorDoGrupo(null, null), semResumoMensal };
+  return { porLinha, colunas: colunasChave, total: valorDoGrupo(null, null), semResumoMensal, meses };
 }
 
 function ordenarChaves(dim: Dimensao, a: Chave, b: Chave) {
@@ -493,6 +579,7 @@ export function executarAnalise(cfg: ConfigAnalise, entrada: DadosAnalise): Resu
     rotulo: l.chave.rotulo,
     ordem: l.chave.ordem,
     detalhe: cfg.linhas === "atleta" ? equipeLabel[equipePorId.get(chave)!] : undefined,
+    ...(cfg.medida === "mediaMensal" && cfg.linhas === "atleta" && atual.meses.has(chave) ? { meses: atual.meses.get(chave) } : {}),
     valor: l.valor,
     ...(anterior ? { anterior: anteriorPorChave.get(chave) ?? null } : {}),
     ...(cfg.colunas ? { celulas: Object.fromEntries(l.celulas) } : {}),

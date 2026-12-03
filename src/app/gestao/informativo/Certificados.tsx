@@ -37,6 +37,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { Switch } from "@/components/ui/Switch";
 import { TextField } from "@/components/ui/TextField";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -252,7 +253,8 @@ export function PainelCertificados({ dados, regrasTreino, diasTreino }: { dados:
   const pessoa = destinatarios[indice];
 
   const textosBase = textosPorOrigem[origem] ?? textosPadrao(origem, hoje);
-  const mudarTexto = (campo: keyof TextosCertificado, valor: string) => setTextosPorOrigem((t) => ({ ...t, [origem]: { ...textosBase, [campo]: valor } }));
+  const mudarTexto = (campo: Exclude<keyof TextosCertificado, "semAssinaturas">, valor: string) => setTextosPorOrigem((t) => ({ ...t, [origem]: { ...textosBase, [campo]: valor } }));
+  const semAssinaturas = !!textosBase.semAssinaturas;
   const contexto = { premio: premio.titulo, periodo: periodo?.texto ?? "" };
   const textosDe = (d: Destinatario): TextosCertificado => ({ ...textosBase, texto: preencher(textosBase.texto, d, contexto) });
   const exemplo: Destinatario = { id: "exemplo", nome: "Nome do atleta", valores: ["1.240 pontos"], colocacao: origem === "premio" ? 1 : undefined };
@@ -586,16 +588,32 @@ export function PainelCertificados({ dados, regrasTreino, diasTreino }: { dados:
                   </div>
                 }
               />
-              <TextField label="Data" value={textosBase.data} maxLength={40} onChange={(e) => mudarTexto("data", e.target.value)} />
+              <TextField label="Data da entrega" value={textosBase.data} maxLength={40} placeholder="Ex.: 12 de dezembro de 2026" onChange={(e) => mudarTexto("data", e.target.value)} />
             </Grupo>
             <Grupo titulo="Assinaturas">
-              <div className="grid grid-cols-2 gap-3">
-                <TextField label="Nome" value={textosBase.assinatura1} maxLength={40} onChange={(e) => mudarTexto("assinatura1", e.target.value)} />
-                <TextField label="Cargo" value={textosBase.cargo1} maxLength={50} onChange={(e) => mudarTexto("cargo1", e.target.value)} />
-                <TextField label="Segunda assinatura" value={textosBase.assinatura2} maxLength={40} placeholder="Opcional" onChange={(e) => mudarTexto("assinatura2", e.target.value)} />
-                <TextField label="Cargo" value={textosBase.cargo2} maxLength={50} onChange={(e) => mudarTexto("cargo2", e.target.value)} />
+              <div className="flex items-center gap-2">
+                <Switch
+                  ativo={!semAssinaturas}
+                  onChange={(v) => setTextosPorOrigem((t) => ({ ...t, [origem]: { ...textosBase, semAssinaturas: !v } }))}
+                  rotulo="Mostrar assinaturas"
+                  className="-ml-1"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-text">Mostrar assinaturas</p>
+                  <p className="text-xs text-text-light">{semAssinaturas ? "Desligado: o certificado fica só com a data da entrega, embaixo do texto." : "Desligue para deixar só a data da entrega."}</p>
+                </div>
               </div>
-              <p className="text-xs text-text-light">Sem a segunda assinatura, a data ocupa o lugar dela.</p>
+              {semAssinaturas ? null : (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <TextField label="Nome" value={textosBase.assinatura1} maxLength={40} onChange={(e) => mudarTexto("assinatura1", e.target.value)} />
+                    <TextField label="Cargo" value={textosBase.cargo1} maxLength={50} onChange={(e) => mudarTexto("cargo1", e.target.value)} />
+                    <TextField label="Segunda assinatura" value={textosBase.assinatura2} maxLength={40} placeholder="Opcional" onChange={(e) => mudarTexto("assinatura2", e.target.value)} />
+                    <TextField label="Cargo" value={textosBase.cargo2} maxLength={50} onChange={(e) => mudarTexto("cargo2", e.target.value)} />
+                  </div>
+                  <p className="text-xs text-text-light">Sem a segunda assinatura, a data ocupa o lugar dela.</p>
+                </>
+              )}
             </Grupo>
             <button
               type="button"
