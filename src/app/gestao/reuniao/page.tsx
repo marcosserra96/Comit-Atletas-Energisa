@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, Timestamp, updateDoc } from "firebase/firestore";
-import { AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, Palette, Pencil, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, UserMinus, UserPlus, X } from "lucide-react";
+import { AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, Palette, Pencil, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useActiveSession } from "@/lib/session/SessionProvider";
 import { useToast } from "@/components/ui/Toast";
@@ -962,20 +962,18 @@ export default function ReuniaoResultadosPage() {
     setExportando(0);
     try {
       await new Promise((r) => setTimeout(r, 400));
-      const nos = nosPdf.current.slice(0, calculo.slides.length).filter((n): n is HTMLDivElement => !!n);
+      // Um nó por slide, na mesma ordem (sem pular: o índice casa com o slide e as notas).
+      const nos = calculo.slides.map((_, i) => nosPdf.current[i]);
       const { gerarPptxDosSlides } = await import("@/lib/pptxReuniao");
       await gerarPptxDosSlides({
         slides: calculo.slides,
         nos,
         notas: notaDoSlide,
-        imagens,
-        temaFonte: tema.fonte,
-        soImagem: tema.estilo === "esportivo",
         titulo: rascunho.titulo,
         nomeArquivo: `reuniao-resultados-${slug(rascunho.periodo.nome)}-${rascunho.periodo.inicio.slice(0, 4)}.pptx`,
         onProgresso: setExportando,
       });
-      show("success", tema.estilo === "esportivo" ? "PowerPoint gerado." : "PowerPoint gerado. Os slides escritos pelo comitê vêm com texto editável.");
+      show("success", "PowerPoint gerado, com os textos editáveis. Se as letras aparecerem diferentes, instale as fontes do botão Fontes.");
     } catch {
       show("error", "Não foi possível gerar o PowerPoint agora. Tente novamente.");
     } finally {
@@ -1382,7 +1380,18 @@ export default function ReuniaoResultadosPage() {
                 rotulo={exportando !== null && formato === "pptx" ? `PowerPoint ${exportando}/${total}` : "PowerPoint"}
                 onClick={() => void baixarPptx()}
                 disabled={!calculo || exportando !== null}
-                title="Slides escritos com texto editável, slides de números como imagem, anotações incluídas"
+                title="Todos os textos editáveis, nas mesmas posições; fotos e artes no fundo; anotações incluídas"
+              />
+              <BotaoDaFaixa
+                icone={<Type />}
+                rotulo="Fontes"
+                onClick={() => {
+                  const a = document.createElement("a");
+                  a.href = "/reuniao/fontes-da-apresentacao.zip";
+                  a.download = "fontes-da-apresentacao.zip";
+                  a.click();
+                }}
+                title="Instale estas fontes no computador para o PowerPoint ficar igual ao portal"
               />
             </GrupoDaFaixa>
             {podeEnviar ? (

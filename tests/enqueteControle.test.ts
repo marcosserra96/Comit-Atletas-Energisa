@@ -44,11 +44,17 @@ test("controle remoto: estado limpo e comandos em ordem", () => {
   assert.deepEqual(comandosDepois([{ seq: 3, comando: "proximo" }, { seq: 1, comando: "anterior" }, { seq: 2, comando: "acao" }], 1).map((c) => c.seq), [2, 3]);
 });
 
-test("PowerPoint: negrito vira trechos", async () => {
-  const { trechosComNegrito } = await import("../src/lib/pptxReuniao");
-  assert.deepEqual(trechosComNegrito("Treino **mínimo** de 5 km"), [
-    { texto: "Treino ", negrito: false },
-    { texto: "mínimo", negrito: true },
-    { texto: " de 5 km", negrito: false },
-  ]);
+test("PowerPoint: cores, pesos da fonte e texto como aparece", async () => {
+  const { corDoCss, fonteDoPeso, textoVisivel, primeiraFonte } = await import("../src/lib/pptxReuniao");
+  assert.deepEqual(corDoCss("rgb(11, 44, 95)"), { color: "0B2C5F" });
+  assert.deepEqual(corDoCss("rgba(255, 255, 255, 0.75)"), { color: "FFFFFF", transparency: 25 });
+  assert.deepEqual(corDoCss("rgba(255, 255, 255, 0.8)", 0.5), { color: "FFFFFF", transparency: 60 });
+  assert.equal(corDoCss("rgba(0, 0, 0, 0)"), null);
+  assert.deepEqual(corDoCss("linear-gradient(180deg, rgb(255, 140, 0) 0%, rgb(243, 112, 33) 100%)"), { color: "FF8C00" });
+  assert.deepEqual(fonteDoPeso("Barlow Condensed", 800), { fontFace: "Barlow Condensed ExtraBold", bold: false });
+  assert.deepEqual(fonteDoPeso("Inter", 700), { fontFace: "Inter", bold: true });
+  assert.deepEqual(fonteDoPeso("Inter", 400), { fontFace: "Inter", bold: false });
+  assert.equal(primeiraFonte("'Barlow Condensed', 'Arial Narrow', sans-serif"), "Barlow Condensed");
+  assert.equal(textoVisivel("  Time de\n corrida ", "normal", "uppercase"), " TIME DE CORRIDA ");
+  assert.equal(textoVisivel("a\nb", "pre-line", "none"), "a\nb");
 });
