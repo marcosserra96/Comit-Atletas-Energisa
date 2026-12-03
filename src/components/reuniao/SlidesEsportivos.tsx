@@ -15,8 +15,8 @@ import { iniciais } from "@/lib/fotoRegras";
 import { idDoAtleta } from "@/lib/modalidade";
 import { formatNumero, formatPontos } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
-import { ENQUADRAMENTO_PADRAO, textoDoSlide, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
-import { ContextoSlide, Linha, T, kmInteiro, nomeCurto, type MolduraSlide } from "@/components/reuniao/slideComum";
+import { ENQUADRAMENTO_PADRAO, type ChaveTexto, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
+import { ContextoSlide, Editavel, Linha, T, kmInteiro, nomeCurto, type MolduraSlide } from "@/components/reuniao/slideComum";
 
 /**
  * Estilo "Esportivo" da apresentação: layout editorial (título condensado à
@@ -378,7 +378,7 @@ function Capa({ ano, meses }: { ano: string; meses: string }) {
   );
 }
 
-function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura }: { sobretitulo: string; titulo: string; subtitulo: string; fundo: FundoDivisoria; moldura?: MolduraSlide }) {
+function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura, chaves }: { sobretitulo: string; titulo: string; subtitulo: string; fundo: FundoDivisoria; moldura?: MolduraSlide; chaves?: { sobretitulo?: ChaveTexto; titulo?: ChaveTexto } }) {
   const e = useEntrada();
   const { animar } = useContext(ContextoSlide);
   const arte = ARTE.secao[fundo];
@@ -405,10 +405,10 @@ function Divisoria({ sobretitulo, titulo, subtitulo, fundo, moldura }: { sobreti
       {/* Largura até antes da borda diagonal da foto (que entra mais à esquerda embaixo). */}
       <div style={{ position: "absolute", left: M, top: 0, bottom: 0, width: 860, display: "flex", flexDirection: "column", justifyContent: "center" }}>
         {numero ? <div {...e("impacto", 1, { fontFamily: DISPLAY, fontSize: 230, fontWeight: 900, lineHeight: 0.8, color: E.lime, fontVariantNumeric: "tabular-nums", transformOrigin: "left bottom" })}>{numero}</div> : null}
-        {sobretitulo ? <div {...e("esquerda", 3, { marginTop: numero ? 36 : 0, fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>{sobretitulo}</div> : null}
+        {sobretitulo ? <div {...e("esquerda", 3, { marginTop: numero ? 36 : 0, fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}><Editavel chave={chaves?.sobretitulo}>{sobretitulo}</Editavel></div> : null}
         <div {...e("revela", 4)}>
           <Linha as="h2" style={{ margin: "12px 0 0", fontFamily: DISPLAY, fontSize: titulo.length > 16 ? 132 : 164, fontWeight: 900, lineHeight: 0.92, textTransform: "uppercase", color: "#fff" }}>
-            {titulo}
+            <Editavel chave={chaves?.titulo}>{titulo}</Editavel>
           </Linha>
         </div>
         {subtitulo ? (
@@ -443,7 +443,7 @@ function Totais({ corrida, bicicleta, titulo, periodo, anterior, moldura }: Extr
   const e = useEntrada();
   return (
     <Quadro tom="lime" moldura={moldura}>
-      <Cabecalho tom="lime" rotulo={periodo} titulo={titulo} />
+      <Cabecalho tom="lime" rotulo={periodo} titulo={<Editavel chave="resultados.titulo">{titulo}</Editavel>} />
       <div {...e("impacto", 1, { position: "absolute", left: M, top: 300, display: "flex", alignItems: "baseline", gap: 28, color: E.navy, transformOrigin: "left bottom" })}>
         <span style={{ fontFamily: DISPLAY, fontSize: 330, fontWeight: 900, lineHeight: 0.8, letterSpacing: "-0.01em", fontVariantNumeric: "tabular-nums" }}>
           <Numero texto={kmInteiro(km)} duracao={1200} />
@@ -588,12 +588,11 @@ function PodioEsportivo({ titulo, rotulo, lugares, fotos, revelados, lateral }: 
 }
 
 function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, revelar = "junto", revelados, moldura }: Extract<SlideDef, { tipo: "destaques" }> & { fotos: Record<string, string>; revelados?: number; moldura?: MolduraSlide }) {
-  const { textos } = useContext(ContextoSlide);
   const aoVivo = revelados !== undefined && revelar !== "junto";
   // Só o slide ao vivo anima a revelação; a cópia que sai na transição fica parada.
   const { animar: animarRevelacao } = useContext(ContextoSlide);
   const visivel = (k: number) => !aoVivo || k < revelados!;
-  const nomeTitulo = titulo ?? textoDoSlide(textos, "destaques.titulo", true);
+  const nomeTitulo = titulo ?? <T k="destaques.titulo" />;
   const extra = paginas > 1 ? `${pagina}/${paginas}` : undefined;
   const e = useEntrada();
   /** Ao vivo com revelação, quem manda é o clique; senão, a entrada do slide. */
@@ -1225,7 +1224,7 @@ export function slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemP
       return <Capa ano={slide.ano} meses={slide.meses} />;
     case "divisoria":
       // Divisória escrita pelo comitê: o fundo escolhido no "Formatar" decide qual foto entra.
-      return <Divisoria sobretitulo={slide.sobretitulo} titulo={slide.titulo} subtitulo={slide.subtitulo} fundo={slide.estilo && slide.estilo.fundo in ARTE.secao ? (slide.estilo.fundo as FundoDivisoria) : slide.fundo} moldura={moldura} />;
+      return <Divisoria sobretitulo={slide.sobretitulo} titulo={slide.titulo} subtitulo={slide.subtitulo} fundo={slide.estilo && slide.estilo.fundo in ARTE.secao ? (slide.estilo.fundo as FundoDivisoria) : slide.fundo} moldura={moldura} chaves={slide.chaves} />;
     case "totais":
       return <Totais {...slide} moldura={moldura} />;
     case "podio": {

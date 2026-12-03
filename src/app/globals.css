@@ -512,3 +512,18 @@ input[type="number"]::-webkit-inner-spin-button {
   .transicao-esmaecer, .saida-esmaecer, .transicao-deslizar, .transicao-zoom, .transicao-varrer, .saida-deslizar, .saida-zoom { animation: none; }
   .faixa-varre { display: none; }
 }
+
+/* Texto editável direto no slide (editor): contorno na cor do próprio texto, para aparecer em qualquer fundo. */
+.texto-no-slide {
+  cursor: text;
+  border-radius: 6px;
+  outline: 4px dashed transparent;
+  outline-offset: 6px;
+  transition: outline-color 0.15s;
+}
+.texto-no-slide:hover {
+  outline-color: color-mix(in srgb, currentColor 55%, transparent);
+}
+.texto-no-slide:focus {
+  outline: 4px solid currentColor;
+}

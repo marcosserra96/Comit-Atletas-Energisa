@@ -27,10 +27,10 @@ import { modalidadeLabel } from "@/lib/labels";
 import { percentuais } from "@/lib/enquete";
 import { useQrDataUrl } from "@/lib/useQrDataUrl";
 import { SlideFala, SlideRetrospectiva } from "@/components/reuniao/SlidesFalaRetrospectiva";
-import { ContextoSlide, Linha, T, kmInteiro, nomeCurto } from "@/components/reuniao/slideComum";
+import { ContextoSlide, Editavel, Linha, T, kmInteiro, nomeCurto } from "@/components/reuniao/slideComum";
 import { ContagemEsportiva, EnqueteEsportiva, SorteioEsportivo, TITULOS_ESPORTIVOS, slideEsportivo } from "@/components/reuniao/SlidesEsportivos";
 import type { MolduraSlide } from "@/components/reuniao/slideComum";
-import { ESCALA_TAMANHO, FONTES_SLIDE, fundoEscuro, type EstiloLivre, type TemaReuniao, type FundoDivisoria, type LinhaResultado, type SlideDef, type Enquadramento } from "@/lib/reuniaoResultados";
+import { ESCALA_TAMANHO, FONTES_SLIDE, fundoEscuro, type EstiloLivre, type TemaReuniao, type ChaveTexto, type FundoDivisoria, type LinhaResultado, type SlideDef, type Enquadramento } from "@/lib/reuniaoResultados";
 
 /** Tamanho nativo de cada slide; a tela escala para caber. */
 export const SLIDE_L = 1920;
@@ -280,7 +280,7 @@ function visualDoLivre(estilo: EstiloLivre) {
   };
 }
 
-function Divisoria({ sobretitulo, titulo, subtitulo, fundo, estilo }: { sobretitulo: string; titulo: string; subtitulo: string; fundo: FundoDivisoria; estilo?: EstiloLivre }) {
+function Divisoria({ sobretitulo, titulo, subtitulo, fundo, estilo, chaves }: { sobretitulo: string; titulo: string; subtitulo: string; fundo: FundoDivisoria; estilo?: EstiloLivre; chaves?: { sobretitulo?: ChaveTexto; titulo?: ChaveTexto } }) {
   const longo = titulo.length > 16;
   const v = estilo ? visualDoLivre(estilo) : null;
   const escala = v?.escala ?? 1;
@@ -303,7 +303,7 @@ function Divisoria({ sobretitulo, titulo, subtitulo, fundo, estilo }: { sobretit
         }}
       >
         {sobretitulo ? (
-          <Linha style={{ fontSize: Math.round(120 * escala), fontWeight: 900, lineHeight: 1, ...(v?.destaque ? { color: v.destaque } : laranja) }}>{sobretitulo}</Linha>
+          <Linha style={{ fontSize: Math.round(120 * escala), fontWeight: 900, lineHeight: 1, ...(v?.destaque ? { color: v.destaque } : laranja) }}><Editavel chave={chaves?.sobretitulo}>{sobretitulo}</Editavel></Linha>
         ) : null}
         <Linha
           style={{
@@ -313,7 +313,7 @@ function Divisoria({ sobretitulo, titulo, subtitulo, fundo, estilo }: { sobretit
             ...(v && (v.escuro || estilo?.corTitulo) ? { color: v.titulo } : marinho),
           }}
         >
-          {titulo}
+          <Editavel chave={chaves?.titulo}>{titulo}</Editavel>
         </Linha>
         {subtitulo ? (
           <div style={{ marginTop: 18, fontSize: Math.round(46 * escala), fontWeight: 700, color: v?.texto ?? COR.navy, whiteSpace: "pre-line" }}>
@@ -618,7 +618,7 @@ function Totais({ corrida, bicicleta, titulo, periodo, anterior }: Extract<Slide
   ];
   return (
     <Base fundo="conteudo">
-      <TituloConteudo extra={periodo}>{titulo}</TituloConteudo>
+      <TituloConteudo extra={periodo}><Editavel chave="resultados.titulo">{titulo}</Editavel></TituloConteudo>
       <div style={{ position: "absolute", left: 72, right: 72, top: 168, bottom: 130, display: "flex", flexDirection: "column", gap: 32 }}>
         {/* Total do período: faixa neutra; o laranja fica reservado para pontos em todo o slide. */}
         <div style={{ display: "flex", alignItems: "stretch", borderRadius: 24, background: "#fff", border: "2px solid #dbe6f3", boxShadow: "0 14px 32px rgba(7,29,64,.12)" }}>
@@ -1233,6 +1233,7 @@ export function SlideReuniao({
   enquetes,
   moldura,
   enquadramentos,
+  editarTexto,
 }: {
   slide: SlideDef;
   fotos: Record<string, string>;
@@ -1250,6 +1251,8 @@ export function SlideReuniao({
   moldura?: MolduraSlide;
   /** Enquadramento das fotos dos atletas (Esportivo), por id do atleta. */
   enquadramentos?: Record<string, Enquadramento>;
+  /** Só no editor: os textos fixos ficam editáveis clicando neles. */
+  editarTexto?: (chave: string, valor: string) => void;
   /** Cliques já dados neste slide (pódio revelado aos poucos). Sem isso, tudo à vista. */
   passo?: number;
   /** Ao vivo: os elementos entram um a um. */
@@ -1264,12 +1267,12 @@ export function SlideReuniao({
   if (tema?.estilo === "esportivo") {
     // Tipos ainda sem desenho próprio caem no Clássico logo abaixo.
     const esportivo = slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemPermissao, qrApp, urlApp, presentes, passo, moldura });
-    if (esportivo) return <ContextoSlide.Provider value={{ animar, textos, esportivo: true, moldura, enquadramentos }}>{esportivo}</ContextoSlide.Provider>;
+    if (esportivo) return <ContextoSlide.Provider value={{ animar, textos, esportivo: true, moldura, enquadramentos, editarTexto }}>{esportivo}</ContextoSlide.Provider>;
   }
   // No Esportivo, o que fica com o desenho Clássico (retrospectiva) usa a tipografia dele.
   const familia = tema?.estilo === "esportivo" ? TITULOS_ESPORTIVOS : tema && tema.fonte !== "barlow" ? FONTES_SLIDE[tema.fonte].familia : undefined;
   return (
-    <ContextoSlide.Provider value={{ familia, animar, textos, esportivo: tema?.estilo === "esportivo", moldura, enquadramentos }}>
+    <ContextoSlide.Provider value={{ familia, animar, textos, esportivo: tema?.estilo === "esportivo", moldura, enquadramentos, editarTexto }}>
       <ConteudoDoSlide slide={slide} fotos={fotos} imagens={imagens} qrPresenca={qrPresenca} presencaSemPermissao={presencaSemPermissao} qrApp={qrApp} urlApp={urlApp} presentes={presentes} sorteio={sorteio} passo={passo} aoVivo={aoVivo} enquetes={enquetes} />
     </ContextoSlide.Provider>
   );
@@ -1313,7 +1316,7 @@ function ConteudoDoSlide({
     case "presenca":
       return <Presenca evento={slide.evento} pontos={slide.pontos} qr={qrPresenca} semPermissao={presencaSemPermissao} presentes={presentes} />;
     case "divisoria":
-      return <Divisoria sobretitulo={slide.sobretitulo} titulo={slide.titulo} subtitulo={slide.subtitulo} fundo={slide.fundo} estilo={slide.estilo} />;
+      return <Divisoria sobretitulo={slide.sobretitulo} titulo={slide.titulo} subtitulo={slide.subtitulo} fundo={slide.fundo} estilo={slide.estilo} chaves={slide.chaves} />;
     case "novos":
       return <Novos atletas={slide.atletas} fotos={fotos} pagina={slide.pagina} paginas={slide.paginas} />;
     case "conteudo":

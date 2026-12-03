@@ -17,12 +17,68 @@ export interface MolduraSlide {
 }
 
 /** Fonte e estilo da apresentação, e se os elementos entram animados (só ao vivo). */
-export const ContextoSlide = createContext<{ familia?: string; animar: boolean; textos?: Record<string, string>; esportivo?: boolean; moldura?: MolduraSlide; enquadramentos?: Record<string, Enquadramento> }>({ animar: false });
+export const ContextoSlide = createContext<{
+  familia?: string;
+  animar: boolean;
+  textos?: Record<string, string>;
+  esportivo?: boolean;
+  moldura?: MolduraSlide;
+  enquadramentos?: Record<string, Enquadramento>;
+  /** Só no editor: troca o texto clicando nele no slide. Vazio volta ao padrão. */
+  editarTexto?: (chave: string, valor: string) => void;
+}>({ animar: false });
 
-/** Texto fixo do slide, trocável pelo comitê no roteiro. */
+/** Texto fixo do slide, trocável pelo comitê no roteiro (e clicando nele, no editor). */
 export function T({ k }: { k: ChaveTexto }) {
   const { textos, esportivo } = useContext(ContextoSlide);
-  return <>{textoDoSlide(textos, k, esportivo)}</>;
+  return <Editavel chave={k}>{textoDoSlide(textos, k, esportivo)}</Editavel>;
+}
+
+/**
+ * Texto que o comitê pode trocar. Fora do editor (ou sem `chave`) é só o
+ * texto; no editor, clicar nele edita ali mesmo: Enter ou clicar fora salva,
+ * Esc desfaz, apagar tudo volta ao texto padrão.
+ */
+export function Editavel({ chave, children }: { chave?: string; children: string }) {
+  const { editarTexto } = useContext(ContextoSlide);
+  if (!chave || !editarTexto) return <>{children}</>;
+  return <TextoNoSlide key={children} chave={chave} valor={children} onSalvar={editarTexto} />;
+}
+
+function TextoNoSlide({ chave, valor, onSalvar }: { chave: string; valor: string; onSalvar: (chave: string, valor: string) => void }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const salvar = () => {
+    const novo = (ref.current?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+    if (novo === valor) return;
+    if (!novo && ref.current) ref.current.textContent = valor;
+    onSalvar(chave, novo);
+  };
+  return (
+    <span
+      ref={ref}
+      className="texto-no-slide"
+      contentEditable="plaintext-only"
+      suppressContentEditableWarning
+      spellCheck={false}
+      role="textbox"
+      aria-label="Texto do slide"
+      title="Clique para editar o texto"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          ref.current?.blur();
+        } else if (e.key === "Escape") {
+          if (ref.current) ref.current.textContent = valor;
+          ref.current?.blur();
+        }
+      }}
+      onBlur={salvar}
+    >
+      {valor}
+    </span>
+  );
 }
 
 /**
