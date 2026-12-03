@@ -125,7 +125,7 @@ function LeitorQr({ onLido, onFechar }: { onLido: (texto: string) => void; onFec
           </>
         )}
       </div>
-      <p className="text-center text-sm text-text-light">Aponte para o QR code da reunião.</p>
+      <p className="text-center text-sm text-text-light">Aponte para o QR code mostrado pelo comitê.</p>
       <Button variant="ghost" onClick={onFechar}>
         <X className="size-4" />
         Cancelar
@@ -182,9 +182,9 @@ export function ConfirmarPresenca({
   const aoLer = useCallback(
     (texto: string) => {
       const lido = lerConteudoQr(texto);
-      if (!lido) return setEstado({ tipo: "erro", mensagem: "Esse QR code não é de uma reunião do programa." });
+      if (!lido) return setEstado({ tipo: "erro", mensagem: "Esse QR code não é de um evento do programa." });
       if (lido.eventoId && lido.eventoId !== eventoId) {
-        return setEstado({ tipo: "erro", mensagem: "Esse QR code é de outra reunião." });
+        return setEstado({ tipo: "erro", mensagem: "Esse QR code é de outro evento." });
       }
       void enviar(lido.codigo);
     },
@@ -238,7 +238,7 @@ export function ConfirmarPresenca({
           }}
         >
           <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium text-text">Código da reunião</span>
+            <span className="text-sm font-medium text-text">Código de presença</span>
             <input
               value={codigo}
               onChange={(e) => setCodigo(e.target.value.toUpperCase())}

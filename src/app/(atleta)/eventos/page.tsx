@@ -18,7 +18,7 @@ import { SportBadge } from "@/components/ui/SportBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonCard } from "@/components/ui/Skeleton";
 import { Button } from "@/components/ui/Button";
-import { formatKm, plural } from "@/lib/format";
+import { formatKm, formatShortDate, plural } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { modalidadeFromEquipe, modalidadeLabel } from "@/lib/labels";
 import type { EventoDoc } from "@/lib/types";
@@ -125,7 +125,9 @@ function EventoCard({
               <Users className="size-3.5" aria-hidden="true" />
               {plural(inscritos, "confirmado")}
             </span>
-            {confirmado ? (
+            {evento.cancelado ? <Badge tone="danger">Cancelado</Badge> : null}
+            {evento.adiadoDe && !evento.cancelado ? <Badge tone="warning">Adiado · era {formatShortDate(evento.adiadoDe)}</Badge> : null}
+            {confirmado && !evento.cancelado ? (
               <Badge tone="success">
                 <Check className="mr-1 size-3" aria-hidden="true" />
                 Presença confirmada
@@ -159,8 +161,14 @@ function EventoCard({
             Salvar na agenda
           </button>
         </div>
-        <RespostaEvento evento={evento} respostas={respostas} className="shrink-0" />
-        {ehReuniao(evento) && !somenteVisualizacao && situacaoCheckin(evento) === "aberto" ? (
+        {evento.cancelado ? (
+          <p className="text-sm text-text-light">
+            Este evento não vai mais acontecer{evento.cancelado.motivo ? `: ${evento.cancelado.motivo}` : "."}
+          </p>
+        ) : (
+          <RespostaEvento evento={evento} respostas={respostas} className="shrink-0" />
+        )}
+        {!evento.cancelado && !somenteVisualizacao && situacaoCheckin(evento) === "aberto" ? (
           <Link
             href={`/presenca/${evento.id}`}
             className="inline-flex min-h-9 w-full shrink-0 items-center justify-center gap-1.5 rounded-[var(--radius)] bg-secondary px-3 text-sm font-semibold text-navy shadow-sm transition-colors hover:brightness-95 sm:w-auto"
@@ -299,7 +307,8 @@ export default function EventosAtletaPage() {
               <Card padding="none" className="divide-y divide-border-subtle overflow-hidden">
                 {passados.map((evento) => {
                   const participantes = evento.inscritos?.length ?? 0;
-                  const fui = evento.inscritos?.includes(atleta.id) ?? false;
+                  const confirmei = evento.inscritos?.includes(atleta.id) ?? false;
+                  const fui = evento.presenca?.foram?.includes(atleta.id) ?? false;
                   return (
                     <div key={evento.id} className="flex items-center gap-3.5 px-4 py-3">
                       <div className="flex size-12 shrink-0 flex-col items-center justify-center rounded-[var(--radius)] bg-bg-inset text-text-light">
@@ -313,7 +322,11 @@ export default function EventosAtletaPage() {
                           <span className="truncate">{evento.local}</span>
                         </p>
                       </div>
-                      {fui ? (
+                      {evento.cancelado ? (
+                        <Badge tone="danger" className="shrink-0">Cancelado</Badge>
+                      ) : fui ? (
+                        <Badge tone="success" className="shrink-0">Você foi</Badge>
+                      ) : confirmei ? (
                         <Badge tone="success" className="shrink-0">Você confirmou</Badge>
                       ) : participantes > 0 ? (
                         <span className="shrink-0 text-xs text-text-light">{plural(participantes, "confirmado")}</span>

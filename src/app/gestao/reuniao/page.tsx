@@ -43,6 +43,7 @@ import { formatShortDate, plural } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
 import { hojeBrasil, normalizarCalendario, ordenarTrimestres, trimestreVigente, type CalendarioPremiacaoDoc } from "@/lib/calendarioPremiacao";
 import { apagarReuniao, buscarReuniao, listarReunioes, ReuniaoAlteradaError, salvarReuniao, type ConflitoDeEdicao, useImagensReuniao, usePresentesNaReuniao, useQrPresenca } from "@/lib/reuniaoCliente";
+import { useLogosEventos } from "@/lib/logosEventos";
 import { listarDesafios } from "@/lib/desafiosCliente";
 import { agruparPorAtleta, participacaoNoDesafio, type DesafioDoc } from "@/lib/desafios";
 import { calcularSequencia } from "@/lib/conquistas";
@@ -71,6 +72,7 @@ import {
   passosDoSlide,
   pessoasNosSlides,
   ENQUADRAMENTO_PADRAO,
+  chaveLogoEvento,
   TEXTOS_PADRAO,
   textoPadrao,
   type ChaveTexto,
@@ -560,7 +562,16 @@ export default function ReuniaoResultadosPage() {
     return [...(calculo?.comFoto ?? []), ...(dados.atletas ?? []).filter((a) => ganhadores.has(a.id))];
   }, [calculo, dados.atletas, sorteio.estado.ganhadores]);
   const fotos = useFotosAtletas(comFoto);
-  const imagens = useImagensReuniao((rascunho?.livres ?? []).map((l) => l.imagemId).filter((x): x is string => !!x));
+  const imagensDosSlides = useImagensReuniao((rascunho?.livres ?? []).map((l) => l.imagemId).filter((x): x is string => !!x));
+  // Logos dos eventos (slide de agenda) entram no mesmo mapa de imagens.
+  const logosEventos = useLogosEventos(dados.eventos);
+  const imagens = useMemo(() => {
+    const comLogos = { ...imagensDosSlides };
+    for (const [id, url] of Object.entries(logosEventos)) comLogos[chaveLogoEvento(id)] = url;
+    return comLogos;
+    // logosEventos é um objeto novo a cada render: a chave resume o conteúdo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imagensDosSlides, Object.entries(logosEventos).map(([k, v]) => `${k}:${v.length}`).join(",")]);
   const { qr: qrPresenca, semPermissao } = useQrPresenca(evento);
   const urlApp = typeof window !== "undefined" ? `${window.location.host}/instalar` : "/instalar";
   const qrApp = useQrDataUrl(typeof window !== "undefined" ? `${window.location.origin}/instalar` : "", 800) || null;

@@ -451,7 +451,9 @@ async function avisarVesperas(db: Firestore) {
   const { reservarAviso } = await import("@/lib/server/push");
   let total = 0;
   for (const d of snap.docs) {
-    const e = d.data() as { titulo?: string; local?: string; horaInicio?: string; tipo?: string; online?: boolean; inscritos?: string[] };
+    const e = d.data() as { titulo?: string; local?: string; horaInicio?: string; tipo?: string; online?: boolean; inscritos?: string[]; cancelado?: unknown };
+    // Evento cancelado: quem confirmou já recebeu o aviso do cancelamento.
+    if (e.cancelado) continue;
     const inscritos = [...new Set((e.inscritos ?? []).filter(Boolean))];
     if (!inscritos.length || !(await reservarAviso(db, `vespera_${d.id}`))) continue;
     const mensagem = {

@@ -30,7 +30,7 @@ import { SlideFala, SlideRetrospectiva } from "@/components/reuniao/SlidesFalaRe
 import { ContextoSlide, Editavel, Linha, T, cliquePptx, kmInteiro, nomeCurto } from "@/components/reuniao/slideComum";
 import { ContagemEsportiva, EnqueteEsportiva, SorteioEsportivo, TITULOS_ESPORTIVOS, slideEsportivo } from "@/components/reuniao/SlidesEsportivos";
 import type { MolduraSlide } from "@/components/reuniao/slideComum";
-import { ESCALA_TAMANHO, FONTES_SLIDE, fundoEscuro, type EstiloLivre, type TemaReuniao, type ChaveTexto, type FundoDivisoria, type LinhaResultado, type SlideDef, type Enquadramento } from "@/lib/reuniaoResultados";
+import { ESCALA_TAMANHO, FONTES_SLIDE, chaveLogoEvento, fundoEscuro, type EstiloLivre, type TemaReuniao, type ChaveTexto, type FundoDivisoria, type LinhaResultado, type SlideDef, type Enquadramento } from "@/lib/reuniaoResultados";
 
 /** Tamanho nativo de cada slide; a tela escala para caber. */
 export const SLIDE_L = 1920;
@@ -924,7 +924,7 @@ function Classificacao({ modalidade, colunas, pagina, paginas, temNovos, periodo
   );
 }
 
-function Agenda({ colunas }: Extract<SlideDef, { tipo: "agenda" }>) {
+function Agenda({ colunas, imagens }: Extract<SlideDef, { tipo: "agenda" }> & { imagens: Record<string, string> }) {
   const max = Math.max(...colunas.map((c) => c.eventos.length));
   const alt = Math.min(110, Math.floor(760 / Math.max(max, 1)) - 12);
   return (
@@ -935,26 +935,48 @@ function Agenda({ colunas }: Extract<SlideDef, { tipo: "agenda" }>) {
           <div key={c.titulo} style={{ flex: 1, minWidth: 0 }}>
             <div style={{ background: COR.navy, color: "#fff", borderRadius: 14, padding: "14px 20px", fontSize: 30, fontWeight: 900, textAlign: "center", letterSpacing: "0.06em", textTransform: "uppercase" }}>{c.titulo}</div>
             <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 12 }}>
-              {c.eventos.map((e) => (
-                <div key={e.id} style={{ height: alt, display: "flex", alignItems: "center", gap: 18, background: "#fff", borderRadius: 14, padding: "0 18px", boxShadow: "0 8px 20px rgba(7,29,64,.10)", opacity: e.feito ? 0.75 : 1 }}>
-                  <span style={{ flexShrink: 0, width: 108, textAlign: "center", padding: "8px 0", borderRadius: 10, background: COR.navy, color: "#fff", fontSize: 32, fontWeight: 900 }}>{formatarDataCurta(e.data)}</span>
-                  <span style={{ minWidth: 0, flex: 1 }}>
-                    <Linha as="span" minimo={0.75} style={{ fontSize: 28, fontWeight: 800, color: COR.navy }}>{e.titulo}</Linha>
-                    <Linha as="span" minimo={0.8} style={{ fontSize: 22, fontWeight: 600, color: COR.cinza }}>{e.local}</Linha>
-                  </span>
-                  {e.feito ? (
-                    <span style={{ flexShrink: 0, width: 46, height: 46, borderRadius: "50%", background: COR.verde, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 30, fontWeight: 900 }}>✓</span>
-                  ) : null}
-                </div>
-              ))}
+              {c.eventos.map((e) => {
+                const logo = e.logo ? imagens[chaveLogoEvento(e.id)] : undefined;
+                return (
+                  <div key={e.id} style={{ height: alt, display: "flex", alignItems: "center", gap: 18, background: "#fff", borderRadius: 14, padding: "0 18px", boxShadow: "0 8px 20px rgba(7,29,64,.10)", opacity: e.cancelado ? 0.6 : e.feito ? 0.75 : 1 }}>
+                    <span style={{ flexShrink: 0, width: 108, textAlign: "center", padding: "8px 0", borderRadius: 10, background: e.cancelado ? COR.cinza : COR.navy, color: "#fff", fontSize: 32, fontWeight: 900, textDecoration: e.cancelado ? "line-through" : undefined }}>{formatarDataCurta(e.data)}</span>
+                    <span style={{ minWidth: 0, flex: 1, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                      {logo ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={logo} alt={e.titulo} style={{ display: "block", height: Math.max(30, Math.min(alt - (alt >= 90 ? 40 : 16), 70)), maxWidth: "100%", objectFit: "contain", objectPosition: "left center" }} />
+                      ) : (
+                        <Linha as="span" minimo={0.75} style={{ fontSize: 28, fontWeight: 800, color: COR.navy, textDecoration: e.cancelado ? "line-through" : undefined }}>{e.titulo}</Linha>
+                      )}
+                      {!logo || alt >= 90 ? (
+                        <Linha as="span" minimo={0.8} style={{ fontSize: 22, fontWeight: 600, color: COR.cinza }}>{e.adiadoDe && !e.cancelado ? `Adiado · era ${formatarDataCurta(e.adiadoDe)} · ${e.local}` : e.local}</Linha>
+                      ) : null}
+                    </span>
+                    {e.cancelado ? (
+                      <span title="Cancelado" style={{ flexShrink: 0, width: 46, height: 46, borderRadius: "50%", background: "#d64545", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 28, fontWeight: 900 }}>✕</span>
+                    ) : e.feito ? (
+                      <span style={{ flexShrink: 0, width: 46, height: 46, borderRadius: "50%", background: COR.verde, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 30, fontWeight: 900 }}>✓</span>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           </div>
         ))}
       </div>
-      {colunas.some((c) => c.eventos.some((e) => e.feito)) ? (
-        <div style={{ position: "absolute", left: 72, bottom: 44, display: "flex", alignItems: "center", gap: 12, fontSize: 24, fontWeight: 700, color: COR.navy }}>
-          <span style={{ width: 32, height: 32, borderRadius: "50%", background: COR.verde, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 900 }}>✓</span>
-          Já realizado
+      {colunas.some((c) => c.eventos.some((e) => e.feito || e.cancelado)) ? (
+        <div style={{ position: "absolute", left: 72, bottom: 44, display: "flex", alignItems: "center", gap: 28, fontSize: 24, fontWeight: 700, color: COR.navy }}>
+          {colunas.some((c) => c.eventos.some((e) => e.feito)) ? (
+            <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <span style={{ width: 32, height: 32, borderRadius: "50%", background: COR.verde, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 900 }}>✓</span>
+              Já realizado
+            </span>
+          ) : null}
+          {colunas.some((c) => c.eventos.some((e) => e.cancelado)) ? (
+            <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <span style={{ width: 32, height: 32, borderRadius: "50%", background: "#d64545", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, fontWeight: 900 }}>✕</span>
+              Cancelado
+            </span>
+          ) : null}
         </div>
       ) : null}
       <LogoCanto />
@@ -1333,7 +1355,7 @@ function ConteudoDoSlide({
     case "premio":
       return <Premio {...slide} fotos={fotos} revelados={passo} />;
     case "agenda":
-      return <Agenda {...slide} />;
+      return <Agenda {...slide} imagens={imagens} />;
     case "app":
       return <App qr={qrApp} url={urlApp} />;
     case "obrigado":

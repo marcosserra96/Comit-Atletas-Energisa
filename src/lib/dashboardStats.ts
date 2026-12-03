@@ -243,7 +243,8 @@ export function calcularEstatisticasDashboard(params: {
   const isoHoje = dataIsoLocal(hoje);
   const isoLimite = dataIsoLocal(limiteInferior);
   const eventosPendentesLista = eventos
-    .filter((e) => !eventosLancados.has(e.id) && e.data < isoHoje && e.data >= isoLimite)
+    // Cancelado não tem pontos a lançar.
+    .filter((e) => !e.cancelado && !eventosLancados.has(e.id) && e.data < isoHoje && e.data >= isoLimite)
     .sort((a, b) => b.data.localeCompare(a.data));
   const eventosPendentesLancamento = eventosPendentesLista.length;
 

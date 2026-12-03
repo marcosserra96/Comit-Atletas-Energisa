@@ -913,8 +913,23 @@ export function regrasParaSlide(regras: readonly RegraPontuacaoDoc[]): LinhaRegr
 
 export interface ColunaAgenda {
   titulo: string;
-  eventos: { id: string; data: string; titulo: string; local: string; feito: boolean }[];
+  eventos: {
+    id: string;
+    data: string;
+    titulo: string;
+    local: string;
+    /** Já aconteceu (confirmado pelo comitê ou a data passou sem cancelar). */
+    feito: boolean;
+    cancelado?: boolean;
+    /** Data original, se foi adiado. */
+    adiadoDe?: string;
+    /** Tem logo própria (a imagem vem em `imagens["logo-evento:{id}"]`). */
+    logo?: boolean;
+  }[];
 }
+
+/** Chave da logo do evento no mapa de imagens dos slides. */
+export const chaveLogoEvento = (eventoId: string) => `logo-evento:${eventoId}`;
 
 /**
  * Programação do ano por equipe (como o slide "Programação"): eventos de
@@ -924,7 +939,16 @@ export function agendaDoAno(eventos: readonly EventoDoc[], ano: string, hoje: st
   const doAno = eventos
     .filter((e) => e.tipo !== "reuniao" && e.data.startsWith(ano))
     .sort((a, b) => a.data.localeCompare(b.data));
-  const item = (e: EventoDoc) => ({ id: e.id, data: e.data, titulo: e.titulo, local: e.local, feito: e.data < hoje });
+  const item = (e: EventoDoc) => ({
+    id: e.id,
+    data: e.data,
+    titulo: e.titulo,
+    local: e.local,
+    feito: !e.cancelado && (e.realizado === true || e.data < hoje),
+    ...(e.cancelado ? { cancelado: true } : {}),
+    ...(e.adiadoDe ? { adiadoDe: e.adiadoDe } : {}),
+    ...(e.logoVersao ? { logo: true } : {}),
+  });
   const colunas: ColunaAgenda[] = [
     { titulo: "Time Corrida", eventos: doAno.filter((e) => e.modalidade === "corrida").map(item) },
     { titulo: "Time Bike", eventos: doAno.filter((e) => e.modalidade === "bicicleta").map(item) },

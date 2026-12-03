@@ -45,25 +45,33 @@ export async function POST(request: Request) {
     ]);
     const evento = eventoSnap.data() as EventoDoc | undefined;
     const atleta = atletaSnap.data() as AtletaDoc | undefined;
-    if (!evento || evento.tipo !== "reuniao") return resposta(404, { error: "Reunião não encontrada." });
+    const ehReuniao = evento?.tipo === "reuniao";
+    if (!evento) return resposta(404, { error: "Evento não encontrado." });
+    if (evento.cancelado) return resposta(409, { error: "Este evento foi cancelado." });
     if (!atleta || !atleta.ativo || (atleta.equipe !== "corrida" && atleta.equipe !== "bicicleta")) {
       return resposta(403, { error: "Seu cadastro não está ativo no programa." });
     }
     if (evento.modalidade !== "ambas" && evento.modalidade !== atleta.equipe) {
-      return resposta(403, { error: "Esta reunião não é da sua modalidade." });
+      return resposta(403, { error: ehReuniao ? "Esta reunião não é da sua modalidade." : "Este evento não é da sua modalidade." });
     }
 
     const situacao = situacaoCheckin(evento);
-    if (situacao === "desligado") return resposta(409, { error: "A confirmação pelo app não está ativa nesta reunião." });
+    if (situacao === "desligado") return resposta(409, { error: `A confirmação pelo app não está ativa ${ehReuniao ? "nesta reunião" : "neste evento"}.` });
     const { abre, fecha } = janelaDoCheckin(evento);
     const hora = (d: Date) =>
       d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
     if (situacao === "antes") return resposta(409, { error: `A confirmação abre às ${hora(abre)}.` });
     if (situacao === "encerrado") return resposta(409, { error: `A confirmação encerrou às ${hora(fecha)}.` });
 
+    // Evento (prova, treinão): a presença só fica registrada no evento; os pontos
+    // o comitê lança depois em "Lançar pontos", com quem foi já marcado.
+    if (!ehReuniao && (evento.presenca?.foram ?? []).includes(atletaId)) {
+      return resposta(200, { status: "ja_confirmada", titulo: evento.titulo });
+    }
+
     const presencaRef = db.collection("historico_pontos").doc(idPresencaReuniao(eventoId, atletaId));
-    const existente = await presencaRef.get();
-    if (existente.exists) {
+    const existente = ehReuniao ? await presencaRef.get() : null;
+    if (existente?.exists) {
       return existente.data()?.estornado
         ? resposta(409, { error: "Sua presença nesta reunião foi removida pelo comitê. Fale com o comitê." })
         : resposta(200, { status: "ja_confirmada", titulo: evento.titulo });
@@ -86,6 +94,14 @@ export async function POST(request: Request) {
           ? "Código inválido ou expirado. Escaneie o QR code da tela de novo."
           : "Código inválido. Confira o QR code ou o código da reunião.",
       });
+    }
+
+    if (!ehReuniao) {
+      await eventoSnap.ref.update({
+        "presenca.foram": FieldValue.arrayUnion(atletaId),
+        "presenca.peloApp": FieldValue.arrayUnion(atletaId),
+      });
+      return resposta(200, { status: "confirmada", titulo: evento.titulo });
     }
 
     // Critério de reunião compatível com a modalidade do atleta.

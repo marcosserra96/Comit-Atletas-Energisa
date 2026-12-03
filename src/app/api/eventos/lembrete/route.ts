@@ -42,6 +42,7 @@ export async function POST(request: Request) {
     if (!snap.exists) throw new ApiAuthError("Este evento não está mais na agenda.", 404);
     const evento = { ...(snap.data() as EventoDoc), id: snap.id };
     if (evento.data < hojeBrasil()) throw new ApiAuthError("Este evento já passou.", 409);
+    if (evento.cancelado) throw new ApiAuthError("Este evento foi cancelado.", 409);
 
     const [atletasSnap, ausenciasSnap] = await Promise.all([
       db.collection("atletas").where("ativo", "==", true).get(),

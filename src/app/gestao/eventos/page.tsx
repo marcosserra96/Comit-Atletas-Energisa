@@ -1,112 +1,29 @@
 "use client";
 
-import Link from "next/link";
-import { ehReuniao, horarioDoEvento } from "@/lib/eventos";
+import { ehReuniao } from "@/lib/eventos";
 import { useEffect, useMemo, useState } from "react";
 import { collection, deleteDoc, doc, getDocs, onSnapshot, orderBy, query } from "firebase/firestore";
-import { CalendarCheck, ChevronRight, FileSpreadsheet, MapPin, Pencil, Plus, Trash2, Users, QrCode } from "lucide-react";
-import { db } from "@/lib/firebase";
+import { CalendarCheck, FileSpreadsheet, Plus } from "lucide-react";
+import { auth, db } from "@/lib/firebase";
 import { dataIsoLocal } from "@/lib/date";
 import { useActiveSession } from "@/lib/session/SessionProvider";
 import { useToast } from "@/components/ui/Toast";
 import { Card } from "@/components/ui/Card";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ConfirmActionModal } from "@/components/ui/ConfirmActionModal";
 import { NotAuthorized } from "@/components/ui/NotAuthorized";
-import { formatKm, formatShortDate, plural } from "@/lib/format";
+import { plural } from "@/lib/format";
 import { exportToExcel } from "@/lib/excel";
 import { temPermissao } from "@/lib/permissoes";
+import { situacaoDoEvento } from "@/lib/eventosSituacao";
+import { useLogosEventos } from "@/lib/logosEventos";
+import { EventoCard, modalidadeDoEvento } from "./EventoCard";
 import { EventoModal } from "./EventoModal";
 import { ConfirmadosModal } from "./ConfirmadosModal";
+import { PresencaEventoModal } from "./PresencaEventoModal";
+import { SituacaoEventoModal, type AcaoSituacao } from "./SituacaoEventoModal";
 import type { AtletaDoc, EventoDoc } from "@/lib/types";
-
-const modalidadeDoEvento: Record<EventoDoc["modalidade"], string> = {
-  ambas: "Corrida e Bike",
-  corrida: "Corrida",
-  bicicleta: "Bike",
-};
-
-const botaoIcone =
-  "flex size-11 shrink-0 items-center justify-center rounded-[var(--radius)] text-text-muted transition-colors";
-
-function EventoCard({
-  evento,
-  onConfirmados,
-  onEditar,
-  onRemover,
-}: {
-  evento: EventoDoc;
-  onConfirmados: () => void;
-  onEditar: () => void;
-  onRemover: () => void;
-}) {
-  const confirmados = evento.inscritos?.length ?? 0;
-  return (
-    <Card className="flex flex-col gap-3 pb-2">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="font-semibold text-text">{evento.titulo}</p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-sm text-text-light">
-            <MapPin className="size-3.5 shrink-0" />
-            <span className="truncate">{evento.local}</span>
-          </p>
-        </div>
-        <div className="-mr-2 -mt-2 flex shrink-0">
-          <button
-            type="button"
-            onClick={onEditar}
-            aria-label={`Editar “${evento.titulo}”`}
-            className={`${botaoIcone} hover:bg-primary/10 hover:text-primary`}
-          >
-            <Pencil className="size-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onRemover}
-            aria-label={`Remover “${evento.titulo}”`}
-            className={`${botaoIcone} hover:bg-danger/10 hover:text-danger`}
-          >
-            <Trash2 className="size-4" />
-          </button>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="primary">{modalidadeDoEvento[evento.modalidade]}</Badge>
-        {ehReuniao(evento) ? <Badge tone="accent">Reunião</Badge> : null}
-        <Badge tone="neutral">
-          {formatShortDate(evento.data)}
-          {horarioDoEvento(evento) ? ` · ${horarioDoEvento(evento)}` : ""}
-        </Badge>
-        {evento.km && !ehReuniao(evento) ? <Badge tone="neutral">{formatKm(evento.km)}</Badge> : null}
-      </div>
-      {ehReuniao(evento) ? (
-        <Link
-          href={`/gestao/eventos/${evento.id}/presenca`}
-          className="flex min-h-11 items-center justify-center gap-2 rounded-[var(--radius)] border border-primary/30 bg-primary-subtle text-sm font-semibold text-primary transition-colors hover:bg-primary/15"
-        >
-          <QrCode className="size-4" />
-          Presença e QR code
-        </Link>
-      ) : null}
-      <button
-        type="button"
-        onClick={onConfirmados}
-        className="-mx-2 mt-auto flex min-h-11 items-center justify-between gap-2 rounded-[var(--radius)] border-t border-border px-2 pt-2 text-sm font-semibold text-text transition-colors hover:text-primary"
-      >
-        <span className="flex items-center gap-2">
-          <Users className="size-4 text-text-muted" />
-          {confirmados === 0 ? "Ninguém confirmou ainda" : plural(confirmados, "confirmado")}
-        </span>
-        <span className="flex items-center gap-0.5 text-primary">
-          Ver respostas
-          <ChevronRight className="size-4" />
-        </span>
-      </button>
-    </Card>
-  );
-}
 
 export default function EventosPage() {
   const { usuario } = useActiveSession();
@@ -124,6 +41,10 @@ export default function EventosPage() {
     versao: 0,
   });
   const [removendo, setRemovendo] = useState<EventoDoc | null>(null);
+  const [presencaDe, setPresencaDe] = useState<{ eventoId: string | null; versao: number }>({ eventoId: null, versao: 0 });
+  const [situacaoDe, setSituacaoDe] = useState<{ evento: EventoDoc | null; acao: AcaoSituacao; versao: number }>({ evento: null, acao: "cancelar", versao: 0 });
+  const logos = useLogosEventos(eventos);
+  const hoje = dataIsoLocal();
 
   useEffect(() => {
     const unsubscribe = onSnapshot(
@@ -150,17 +71,37 @@ export default function EventosPage() {
     };
   }, []);
 
-  const { proximos, realizados } = useMemo(() => {
-    const hoje = dataIsoLocal();
+  const { proximos, aConferir, realizados } = useMemo(() => {
     const todos = eventos ?? [];
+    const passados = todos.filter((e) => e.data < hoje).reverse();
+    // Passou, não foi cancelado e ninguém disse se aconteceu: fica em destaque até conferir.
+    const aConferir = passados.filter((e) => !ehReuniao(e) && situacaoDoEvento(e, hoje) === "aguardando");
     return {
       proximos: todos.filter((e) => e.data >= hoje),
-      realizados: todos.filter((e) => e.data < hoje).reverse(),
+      aConferir,
+      realizados: passados.filter((e) => !aConferir.includes(e)),
     };
-  }, [eventos]);
+  }, [eventos, hoje]);
+
+  async function reativar(evento: EventoDoc) {
+    try {
+      const user = auth.currentUser;
+      if (!user) throw new Error();
+      const r = await fetch("/api/eventos/situacao", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await user.getIdToken()}` },
+        body: JSON.stringify({ eventoId: evento.id, acao: "reativar" }),
+      });
+      if (!r.ok) throw new Error();
+      show("success", "Evento reativado na agenda.");
+    } catch {
+      show("error", "Não foi possível reativar agora.");
+    }
+  }
 
   // Sempre a versão mais recente do evento, para a lista refletir novas confirmações na hora.
   const eventoDaLista = eventos?.find((e) => e.id === lista.eventoId) ?? null;
+  const eventoDaPresenca = eventos?.find((e) => e.id === presencaDe.eventoId) ?? null;
 
   async function handleRemover() {
     if (!removendo) return;
@@ -183,7 +124,9 @@ export default function EventosPage() {
         Modalidade: modalidadeDoEvento[e.modalidade],
         Data: e.data,
         KM: e.km ?? "",
+        Situação: ehReuniao(e) ? "" : { previsto: "Previsto", aguardando: "A conferir", realizado: "Realizado", cancelado: "Cancelado" }[situacaoDoEvento(e, hoje)],
         Confirmados: e.inscritos?.length ?? 0,
+        Foram: e.presenca?.foram?.length ?? "",
       })),
     );
   }
@@ -199,6 +142,11 @@ export default function EventosPage() {
             <EventoCard
               key={evento.id}
               evento={evento}
+              logo={logos[evento.id]}
+              hoje={hoje}
+              onPresenca={() => setPresencaDe((a) => ({ eventoId: evento.id, versao: a.versao + 1 }))}
+              onSituacao={(acao) => setSituacaoDe((a) => ({ evento, acao, versao: a.versao + 1 }))}
+              onReativar={() => void reativar(evento)}
               onConfirmados={() =>
                 setLista((atual) => ({ aberto: true, eventoId: evento.id, versao: atual.versao + 1 }))
               }
@@ -226,7 +174,8 @@ export default function EventosPage() {
             {eventos === null
               ? "Carregando…"
               : `${plural(proximos.length, "evento próximo", "eventos próximos")}` +
-                (realizados.length > 0 ? ` · ${plural(realizados.length, "realizado")}` : "")}
+                (aConferir.length > 0 ? ` · ${aConferir.length} a conferir` : "") +
+                (realizados.length > 0 ? ` · ${plural(realizados.length, "passado")}` : "")}
           </p>
         </div>
         <div className="flex gap-2">
@@ -260,7 +209,8 @@ export default function EventosPage() {
               Nenhum evento futuro na agenda. Use “Novo evento” para publicar o próximo.
             </Card>
           )}
-          {realizados.length > 0 && renderGrupo("Realizados", "eventos-realizados", realizados)}
+          {aConferir.length > 0 && renderGrupo("A conferir · aconteceram?", "eventos-conferir", aConferir)}
+          {realizados.length > 0 && renderGrupo("Passados", "eventos-realizados", realizados)}
         </>
       )}
 
@@ -277,6 +227,18 @@ export default function EventosPage() {
         evento={eventoDaLista}
         atletas={atletas}
         onClose={() => setLista((atual) => ({ ...atual, aberto: false }))}
+      />
+      <PresencaEventoModal
+        key={`presenca-${presencaDe.versao}`}
+        evento={eventoDaPresenca}
+        atletas={atletas}
+        onClose={() => setPresencaDe((a) => ({ ...a, eventoId: null }))}
+      />
+      <SituacaoEventoModal
+        key={`situacao-${situacaoDe.versao}`}
+        evento={situacaoDe.evento}
+        acao={situacaoDe.acao}
+        onClose={() => setSituacaoDe((a) => ({ ...a, evento: null }))}
       />
       <ConfirmActionModal
         open={!!removendo}

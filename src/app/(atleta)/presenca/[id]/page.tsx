@@ -31,10 +31,10 @@ export default function PresencaPage() {
   }, [id]);
 
   if (evento === undefined || busca === undefined) return <Card className="mx-auto h-80 w-full max-w-md animate-pulse" />;
-  if (evento === null || evento.tipo !== "reuniao") {
+  if (evento === null || evento.cancelado) {
     return (
       <Card className="mx-auto w-full max-w-md">
-        <EmptyState icon={UsersRound} title="Reunião não encontrada" description="Confira o QR code ou fale com o comitê." />
+        <EmptyState icon={UsersRound} title={evento?.cancelado ? "Evento cancelado" : "Evento não encontrado"} description="Confira o QR code ou fale com o comitê." />
       </Card>
     );
   }
@@ -49,11 +49,12 @@ export default function PresencaPage() {
             <UsersRound className="size-6" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">Presença na reunião</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">{evento.tipo === "reuniao" ? "Presença na reunião" : "Presença no evento"}</p>
             <h1 className="text-lg font-extrabold text-text">{evento.titulo}</h1>
             <p className="mt-0.5 flex items-center gap-1.5 text-sm text-text-light">
               <CalendarClock className="size-4 shrink-0" aria-hidden="true" />
-              {formatShortDate(evento.data)} · {horarioDoEvento(evento)}
+              {formatShortDate(evento.data)}
+              {horarioDoEvento(evento) ? ` · ${horarioDoEvento(evento)}` : ""}
             </p>
           </div>
         </div>
