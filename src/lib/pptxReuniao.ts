@@ -34,6 +34,8 @@ export interface CaixaDeTexto {
   quebra: boolean;
   /** O bloco do slide de onde veio (para saber como ele entra). */
   origem: Element;
+  /** Os elementos que pintam este texto (escondidos na imagem de fundo). */
+  pintores: HTMLElement[];
 }
 
 /** "rgba(255, 255, 255, 0.8)" → cor e transparência do PowerPoint. */
@@ -163,6 +165,7 @@ export function extrairTextos(raiz: HTMLElement): { caixas: CaixaDeTexto[]; pint
     const linhas = new Set(topos.map((t) => Math.round((t - r0.top) / Math.max(4, maiorFonte * escala * 0.5)))).size;
 
     const trechos: CaixaDeTexto["trechos"] = [];
+    const daCaixa = new Set<HTMLElement>();
     for (const item of itens) {
       if (item === "quebra") {
         if (trechos.length) trechos[trechos.length - 1].options.breakLine = true;
@@ -195,6 +198,7 @@ export function extrairTextos(raiz: HTMLElement): { caixas: CaixaDeTexto[]; pint
         });
       });
       pintores.add(pai);
+      daCaixa.add(pai);
     }
     // Espaços: tira do começo e do fim da caixa e junta os repetidos entre trechos.
     for (let k = 0; k < trechos.length; k++) {
@@ -231,6 +235,7 @@ export function extrairTextos(raiz: HTMLElement): { caixas: CaixaDeTexto[]; pint
       ...(multiplo ? { espacamento: multiplo } : {}),
       quebra: linhas > 1,
       origem: bloco,
+      pintores: [...daCaixa],
     });
   }
   return { caixas, pintores: [...pintores] };
@@ -310,56 +315,66 @@ function transparente(el: Element) {
   return !fundo && cs.backgroundImage === "none" && (parseFloat(cs.borderTopWidth) || 0) === 0 && cs.boxShadow === "none";
 }
 
-/** As fotos, logos e QR codes que podem sair como imagem solta. */
-function imagensSoltas(raiz: HTMLElement, foraDe: Element[]): HTMLImageElement[] {
-  const candidatas = [...raiz.querySelectorAll("img")].filter((img) => {
-    if (!img.naturalWidth || foraDe.some((g) => g.contains(img))) return false;
+/** As fotos, logos e QR codes do slide: todos saem como imagem solta. */
+function imagensDoSlide(raiz: HTMLElement): HTMLImageElement[] {
+  return [...raiz.querySelectorAll("img")].filter((img) => {
+    if (!img.naturalWidth) return false;
     const cs = getComputedStyle(img);
     if (cs.visibility === "hidden" || cs.display === "none") return false;
     const { opacidade, girado } = caminho(img, raiz);
     return opacidade > 0.95 && !girado && !img.closest("[style*='clip-path']");
   });
-  return comSlideNaTela(raiz, () =>
-    candidatas.filter((img) => {
+}
+
+/**
+ * O que está desenhado por cima de cada imagem (degradê do cartão, moldura…):
+ * vai numa camada própria acima da foto, para a foto poder ficar solta sem
+ * perder o efeito. Medalhas (outra imagem) e textos já saem por conta própria.
+ */
+function porCimaDasImagens(raiz: HTMLElement, imgs: HTMLImageElement[]): HTMLElement[] {
+  const achados = new Set<HTMLElement>();
+  comSlideNaTela(raiz, () => {
+    for (const img of imgs) {
       const r = img.getBoundingClientRect();
-      if (r.width < 4 || r.height < 4) return false;
-      return [
-        [0.5, 0.5],
-        [0.35, 0.35],
-        [0.65, 0.35],
-        [0.35, 0.65],
-        [0.5, 0.7],
-      ].every(([fx, fy]) => {
-        const pilha = document.elementsFromPoint(r.left + r.width * fx, r.top + r.height * fy);
-        const topo = pilha.find((el) => raiz.contains(el) && !transparente(el));
-        return !topo || topo === img;
-      });
-    }),
-  );
+      if (r.width < 4 || r.height < 4) continue;
+      for (const fx of [0.2, 0.5, 0.8]) {
+        for (const fy of [0.2, 0.5, 0.8]) {
+          for (const el of document.elementsFromPoint(r.left + r.width * fx, r.top + r.height * fy)) {
+            if (el === img || !raiz.contains(el)) break;
+            if (el instanceof HTMLImageElement || el.contains(img) || transparente(el) || !(el instanceof HTMLElement)) continue;
+            achados.add(el);
+          }
+        }
+      }
+    }
+  });
+  // Só os de fora (o de dentro vem junto ao desenhar o de fora).
+  return [...achados].filter((el) => ![...achados].some((o) => o !== el && o.contains(el)));
 }
 
 /** Recorte visível da imagem: o que os elementos de cima (overflow) deixam aparecer. */
 function recorteVisivel(img: HTMLImageElement, raiz: HTMLElement) {
-  let r = img.getBoundingClientRect();
-  let x1 = r.left, y1 = r.top, x2 = r.right, y2 = r.bottom;
+  const ri = img.getBoundingClientRect();
+  let x1 = ri.left, y1 = ri.top, x2 = ri.right, y2 = ri.bottom;
+  const cortes: Element[] = [img];
+  for (let el = img.parentElement; el && el !== raiz.parentElement; el = el.parentElement) {
+    if (getComputedStyle(el).overflow === "visible") continue;
+    const r = el.getBoundingClientRect();
+    x1 = Math.max(x1, r.left); y1 = Math.max(y1, r.top); x2 = Math.min(x2, r.right); y2 = Math.min(y2, r.bottom);
+    cortes.push(el);
+  }
+  // O arredondamento vale do elemento que tem o tamanho do que aparece (a foto com
+  // zoom é maior que o círculo que a corta: o círculo é o de fora).
   let circulo = false;
   let raio = 0;
-  const medirRaio = (el: Element, w: number, h: number) => {
+  for (const el of cortes) {
+    const r = el.getBoundingClientRect();
+    if (Math.abs(r.left - x1) > 3 || Math.abs(r.top - y1) > 3 || Math.abs(r.right - x2) > 3 || Math.abs(r.bottom - y2) > 3) continue;
     const v = getComputedStyle(el).borderTopLeftRadius;
-    const n = v.endsWith("%") ? (parseFloat(v) / 100) * Math.min(w, h) : parseFloat(v) || 0;
-    if (n >= Math.min(w, h) / 2 - 1) circulo = true;
+    const menor = Math.min(r.width, r.height);
+    const n = v.endsWith("%") ? (parseFloat(v) / 100) * menor : parseFloat(v) || 0;
+    if (n >= menor / 2 - 1) circulo = true;
     else raio = Math.max(raio, n);
-  };
-  medirRaio(img, r.width, r.height);
-  for (let el = img.parentElement; el && el !== raiz.parentElement; el = el.parentElement) {
-    const cs = getComputedStyle(el);
-    if (cs.overflow !== "visible") {
-      r = el.getBoundingClientRect();
-      x1 = Math.max(x1, r.left); y1 = Math.max(y1, r.top); x2 = Math.min(x2, r.right); y2 = Math.min(y2, r.bottom);
-      // O arredondamento de quem corta vale se ele é do tamanho da imagem.
-      const ri = img.getBoundingClientRect();
-      if (Math.abs(r.width - ri.width) < 4 && Math.abs(r.height - ri.height) < 4) medirRaio(el, r.width, r.height);
-    }
   }
   return { x1, y1, x2, y2, circulo, raio };
 }
@@ -491,48 +506,77 @@ export async function gerarPptxDosSlides(params: {
         else if (entrada) anims.push({ nome: nomeDaForma, ...entrada });
       };
 
-      const { caixas, pintores } = extrairTextos(no);
-      const soltas = imagensSoltas(no, cliques);
-      const desenhos = (await Promise.all(soltas.map(async (img) => ({ img, d: await imagemComoAparece(img, no) })))).filter((x) => x.d);
+      const extraidos = extrairTextos(no);
+      // Texto com algo desenhado por cima (iniciais sob o degradê do cartão) fica no desenho.
+      const encobertos = new Set(
+        comSlideNaTela(no, () =>
+          extraidos.caixas.filter((c) => {
+            const r0 = no.getBoundingClientRect();
+            const e = r0.width / L || 1;
+            const x = r0.left + (c.x + c.w / 2) * e;
+            const y = r0.top + (c.y + c.h / 2) * e;
+            const topo = document.elementsFromPoint(x, y).find((el) => no.contains(el) && !transparente(el));
+            return !!topo && !(topo instanceof HTMLImageElement) && !topo.contains(c.origem);
+          }),
+        ),
+      );
+      const caixas = extraidos.caixas.filter((c) => !encobertos.has(c));
+      const pintores = [...new Set(caixas.flatMap((c) => c.pintores))];
+      // Fotos sempre desenhadas por nós (corte, posição e zoom calculados): é o que
+      // sai igual em qualquer navegador. O resto do desenho fica em camadas.
+      const imgs = imagensDoSlide(no);
+      const desenhos = (await Promise.all(imgs.map(async (img) => ({ img, d: await imagemComoAparece(img, no) })))).filter((x) => x.d);
+      const soltas = desenhos.map((x) => x.img);
+      const porCima = porCimaDasImagens(no, soltas);
 
-      // Grupos do clique: cada um vira uma imagem própria (sem os textos, que vão por cima).
-      const restaurarTextos = esconderDurante(pintores, []);
-      const grupos: { el: HTMLElement; data: string; ret: ReturnType<typeof retanguloNoSlide> }[] = [];
-      try {
-        for (const g of cliques) {
-          const r = retanguloNoSlide(g, no);
-          if (r.w < 2 || r.h < 2) continue;
-          // Folga em volta: brilho, aro e medalha passam um pouco da caixa do grupo.
-          const f = 48;
-          // Desenha o slide inteiro só com este grupo visível e recorta: as mesmas
-          // coordenadas do fundo (desenhar o grupo sozinho desalinhava sombra e aro).
-          const antesRaiz = no.style.visibility;
-          const antesGrupo = g.style.visibility;
-          const outros = cliques.filter((c) => c !== g);
-          const antesOutros = outros.map((c) => c.style.visibility);
-          no.style.visibility = "hidden";
-          g.style.visibility = "visible";
-          outros.forEach((c) => (c.style.visibility = "hidden"));
-          let inteiro: string;
-          try {
-            inteiro = await toPng(no, { width: L, height: A, pixelRatio: 1.5, cacheBust: true });
-          } finally {
-            no.style.visibility = antesRaiz;
-            g.style.visibility = antesGrupo;
-            outros.forEach((c, k) => (c.style.visibility = antesOutros[k]));
-          }
-          const ret = { x: Math.max(0, r.x - f), y: Math.max(0, r.y - f), w: 0, h: 0 };
-          ret.w = Math.min(L, r.x + r.w + f) - ret.x;
-          ret.h = Math.min(A, r.y + r.h + f) - ret.y;
-          const data = await recortar(inteiro, ret, 1.5);
-          grupos.push({ el: g, data, ret });
+      /**
+       * Desenha o slide só com `mostrar` visível (sem textos, fotos soltas e o que
+       * vai em outra camada) e recorta a área deles: mesmas coordenadas do fundo.
+       */
+      const camada = async (mostrar: HTMLElement[], esconder: HTMLElement[], folga: number) => {
+        const r = mostrar.map((el) => retanguloNoSlide(el, no)).filter((q) => q.w >= 2 && q.h >= 2);
+        if (r.length === 0) return null;
+        const x1 = Math.max(0, Math.min(...r.map((q) => q.x)) - folga);
+        const y1 = Math.max(0, Math.min(...r.map((q) => q.y)) - folga);
+        const x2 = Math.min(L, Math.max(...r.map((q) => q.x + q.w)) + folga);
+        const y2 = Math.min(A, Math.max(...r.map((q) => q.y + q.h)) + folga);
+        const restaurar = esconderDurante(pintores, esconder);
+        const antesRaiz = no.style.visibility;
+        const antes = mostrar.map((el) => el.style.visibility);
+        no.style.visibility = "hidden";
+        mostrar.forEach((el) => (el.style.visibility = "visible"));
+        let inteiro: string;
+        try {
+          // O Safari às vezes deixa imagens de fora na primeira vez: desenha duas.
+          await toPng(no, { width: L, height: A, pixelRatio: 0.2 });
+          inteiro = await toPng(no, { width: L, height: A, pixelRatio: 1.5, cacheBust: true });
+        } finally {
+          no.style.visibility = antesRaiz;
+          mostrar.forEach((el, k) => (el.style.visibility = antes[k]));
+          restaurar();
         }
-      } finally {
-        restaurarTextos();
-      }
+        const ret = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+        return { data: await recortar(inteiro, ret, 1.5), ret };
+      };
 
-      const restaurar = esconderDurante(pintores, [...cliques, ...desenhos.map((x) => x.img)]);
+      // Grupos do clique: a base de cada um (sem fotos e sem o que vai por cima delas).
+      const grupos: { el: HTMLElement; data: string; ret: ReturnType<typeof retanguloNoSlide> }[] = [];
+      const porCimaNoGrupo: { el: HTMLElement; data: string; ret: ReturnType<typeof retanguloNoSlide> }[] = [];
+      for (const g of cliques) {
+        const outros = cliques.filter((c) => c !== g);
+        const base = await camada([g], [...outros, ...soltas, ...porCima], 48);
+        if (base) grupos.push({ el: g, ...base });
+        const deCima = porCima.filter((el) => g.contains(el));
+        const cima = deCima.length ? await camada(deCima, [...outros, ...soltas], 8) : null;
+        if (cima) porCimaNoGrupo.push({ el: g, ...cima });
+      }
+      // O que vai por cima das fotos fora dos grupos.
+      const deCimaFora = porCima.filter((el) => !cliques.some((g) => g.contains(el)));
+      const cimaFora = deCimaFora.length ? await camada(deCimaFora, [...cliques, ...soltas], 8) : null;
+
+      const restaurar = esconderDurante(pintores, [...cliques, ...soltas, ...porCima]);
       try {
+        await toJpeg(no, { width: L, height: A, pixelRatio: 0.2 });
         s.background = { data: await toJpeg(no, { width: L, height: A, pixelRatio: 1, quality: 0.9, cacheBust: true }) };
       } finally {
         restaurar();
@@ -547,6 +591,17 @@ export async function gerarPptxDosSlides(params: {
         const nomeDaForma = nome();
         s.addImage({ data: d!.data, x: px(d!.x), y: px(d!.y), w: px(d!.w), h: px(d!.h), rounding: d!.circulo, objectName: nomeDaForma, altText: img.alt || undefined });
         marcar(nomeDaForma, img);
+      }
+      // Por cima das fotos: degradês e molduras (no clique, junto com o grupo).
+      for (const c of porCimaNoGrupo) {
+        const nomeDaForma = nome();
+        s.addImage({ data: c.data, x: px(c.ret.x), y: px(c.ret.y), w: px(c.ret.w), h: px(c.ret.h), objectName: nomeDaForma });
+        marcar(nomeDaForma, c.el, "zoom");
+      }
+      if (cimaFora) {
+        const nomeDaForma = nome();
+        s.addImage({ data: cimaFora.data, x: px(cimaFora.ret.x), y: px(cimaFora.ret.y), w: px(cimaFora.ret.w), h: px(cimaFora.ret.h), objectName: nomeDaForma });
+        marcar(nomeDaForma, deCimaFora[0]);
       }
       for (const c of caixas) {
         const nomeDaForma = nome();
