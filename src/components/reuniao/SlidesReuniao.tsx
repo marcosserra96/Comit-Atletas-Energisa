@@ -27,7 +27,7 @@ import { modalidadeLabel } from "@/lib/labels";
 import { percentuais } from "@/lib/enquete";
 import { useQrDataUrl } from "@/lib/useQrDataUrl";
 import { SlideFala, SlideRetrospectiva } from "@/components/reuniao/SlidesFalaRetrospectiva";
-import { ContextoSlide, Editavel, Linha, T, kmInteiro, nomeCurto } from "@/components/reuniao/slideComum";
+import { ContextoSlide, Editavel, Linha, T, cliquePptx, kmInteiro, nomeCurto } from "@/components/reuniao/slideComum";
 import { ContagemEsportiva, EnqueteEsportiva, SorteioEsportivo, TITULOS_ESPORTIVOS, slideEsportivo } from "@/components/reuniao/SlidesEsportivos";
 import type { MolduraSlide } from "@/components/reuniao/slideComum";
 import { ESCALA_TAMANHO, FONTES_SLIDE, fundoEscuro, type EstiloLivre, type TemaReuniao, type ChaveTexto, type FundoDivisoria, type LinhaResultado, type SlideDef, type Enquadramento } from "@/lib/reuniaoResultados";
@@ -81,6 +81,7 @@ function Base({ fundo, children, familia, corSolida }: { fundo: keyof typeof FUN
   return (
     <div
       className={ctx.animar ? "slide-animado" : undefined}
+      data-pptx-sequencia=""
       style={{
         position: "relative",
         width: SLIDE_L,
@@ -677,7 +678,7 @@ function Podio({ modalidade, podio, fotos, periodo, revelados }: Extract<SlideDe
           if (!visivel) {
             // Ainda escondido: o degrau e a medalha ficam, a pessoa é surpresa.
             return (
-              <div key={d.posicao} style={{ position: "relative", flex: `0 1 ${largura}px`, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
+              <div key={d.posicao} {...cliquePptx(ordemDeRevelar.indexOf(d.posicao) + 1)} style={{ position: "relative", flex: `0 1 ${largura}px`, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
                 <div style={{ position: "relative", marginBottom: 40 }}>
                   <div style={{ width: foto, height: foto, borderRadius: "50%", background: "rgba(255,255,255,.55)", border: `8px dashed ${cor}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: foto * 0.42, fontWeight: 900, color: cor }}>?</div>
                   <span style={{ position: "absolute", left: "50%", bottom: -30, transform: "translateX(-50%)", width: 76, height: 76, borderRadius: "50%", background: `radial-gradient(circle at 35% 30%, #ffffff99, ${cor} 62%)`, border: "5px solid #fff", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 42, fontWeight: 900, textShadow: "0 2px 3px rgba(0,0,0,.3)", boxShadow: "0 6px 14px rgba(0,0,0,.25)" }}>
@@ -691,7 +692,7 @@ function Podio({ modalidade, podio, fotos, periodo, revelados }: Extract<SlideDe
             );
           }
           return (
-            <div key={d.posicao} style={{ position: "relative", flex: `0 1 ${largura}px`, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
+            <div key={d.posicao} {...cliquePptx(ordemDeRevelar.indexOf(d.posicao) + 1)} style={{ position: "relative", flex: `0 1 ${largura}px`, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
               <div className={revelados !== undefined && animarRevelacao ? "podio-revela" : undefined} style={{ display: "flex", gap: dupla ? 40 : 0, marginBottom: 40 }}>
                 {d.atletas.map((a) => (
                   <div key={a.id} style={{ position: "relative" }}>
@@ -814,7 +815,7 @@ function Premio({ titulo, periodo, equipe, sexo, criterios, colocados, fotos, re
             };
             if (!aparece(c.posicao)) {
               return (
-                <div key={c.posicao} style={{ flex: `0 1 ${largura}px`, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                <div key={c.posicao} {...cliquePptx(ordemDeRevelar.indexOf(c.posicao) + 1)} style={{ flex: `0 1 ${largura}px`, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
                   <div style={{ position: "relative", marginBottom: 40 }}>
                     <div style={{ width: foto, height: foto, borderRadius: "50%", background: "rgba(255,255,255,.55)", border: `8px dashed ${cor}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: foto * 0.42, fontWeight: 900, color: cor }}>?</div>
                     {medalha}
@@ -825,7 +826,7 @@ function Premio({ titulo, periodo, equipe, sexo, criterios, colocados, fotos, re
             }
             const [principal, ...outros] = c.valores;
             return (
-              <div key={c.posicao} style={{ flex: `0 1 ${largura}px`, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
+              <div key={c.posicao} {...cliquePptx(ordemDeRevelar.indexOf(c.posicao) + 1)} style={{ flex: `0 1 ${largura}px`, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
                 <div className={revelados !== undefined && animarRevelacao ? "podio-revela" : undefined} style={{ position: "relative", marginBottom: 40 }}>
                   <Avatar nome={c.atleta.nome} foto={fotos[c.atleta.id]} tamanho={foto} anel={cor} />
                   {medalha}
@@ -1012,7 +1013,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
           if (!mostra) {
             // Suspense: a categoria aparece; quem ganhou, só no clique.
             return (
-              <div key={d.id} style={estiloCartao}>
+              <div key={d.id} {...cliquePptx(k + 1)} style={estiloCartao}>
                 {cabecalho}
                 <div style={{ marginTop: 34, width: 190, height: 190, borderRadius: "50%", border: `8px dashed ${COR.laranja}`, background: "#eef4fb", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 96, fontWeight: 900, color: COR.laranja }}>?</div>
                 <div style={{ marginTop: 26, padding: "0 24px", fontSize: 40, fontWeight: 900, color: "#c3d2e6", lineHeight: 1.05 }}><T k="destaques.misterio" /></div>

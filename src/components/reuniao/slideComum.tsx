@@ -28,6 +28,15 @@ export const ContextoSlide = createContext<{
   editarTexto?: (chave: string, valor: string) => void;
 }>({ animar: false });
 
+/** Como um elemento entra no PowerPoint exportado (lido do slide desenhado). */
+export type EfeitoPptx = "esquerda" | "direita" | "subir" | "zoom" | "aparece" | "barra";
+
+/** Marca o elemento para a exportação: efeito de entrada e atraso (ms) depois do início do slide. */
+export const marcaPptx = (efeito: EfeitoPptx, atraso = 0) => ({ "data-pptx-efeito": efeito, "data-pptx-atraso": Math.round(atraso) });
+
+/** Marca um grupo que aparece no clique (pódio revelado, cartão de destaque), na ordem `clique`. */
+export const cliquePptx = (clique: number) => ({ "data-pptx-clique": clique });
+
 /** Texto fixo do slide, trocável pelo comitê no roteiro (e clicando nele, no editor). */
 export function T({ k }: { k: ChaveTexto }) {
   const { textos, esportivo } = useContext(ContextoSlide);
