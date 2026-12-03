@@ -194,7 +194,7 @@ function Contagem({ minutos, inicioEm, evento, qr, aoVivo }: Extract<SlideDef, {
   return (
     <Base fundo="divisoria">
       <div style={{ position: "absolute", left: 700, right: 60, top: 0, bottom: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
-        <Linha style={{ fontSize: 96, fontWeight: 900, lineHeight: 1, ...laranja }}>{acabou ? "Vamos começar!" : <T k="contagem.linha1" />}</Linha>
+        <Linha style={{ fontSize: 96, fontWeight: 900, lineHeight: 1, ...laranja }}>{acabou ? <T k="contagem.fim" /> : <T k="contagem.linha1" />}</Linha>
         <div style={{ marginTop: 10, fontSize: 300, fontWeight: 900, lineHeight: 1, color: COR.navy, fontVariantNumeric: "tabular-nums", textShadow: "0 6px 0 rgba(255,255,255,.7)" }}>
           {String(mm).padStart(2, "0")}:{String(ss).padStart(2, "0")}
         </div>
@@ -204,9 +204,9 @@ function Contagem({ minutos, inicioEm, evento, qr, aoVivo }: Extract<SlideDef, {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={qr} alt="" style={{ width: 200, height: 200 }} />
             <div style={{ textAlign: "left", fontSize: 34, fontWeight: 800, color: COR.navy, lineHeight: 1.2 }}>
-              Já chegou?
+              <T k="contagem.qr1" />
               <br />
-              <span style={{ color: COR.laranja }}>Registre sua presença</span>
+              <span style={{ color: COR.laranja }}><T k="contagem.qr2" /></span>
             </div>
           </div>
         ) : null}
@@ -513,7 +513,7 @@ function Regras({ regras, periodos }: Extract<SlideDef, { tipo: "regras" }>) {
       <div style={{ position: "absolute", left: 72, right: 72, top: 128, bottom: 120, display: "flex", flexDirection: "column", justifyContent: "center" }}>
         <div style={{ display: "flex", gap: 40, alignItems: "stretch" }}>
           <div style={{ ...cartao, flex: 1, padding: "36px 44px" }}>
-            <div style={{ fontSize: 40, fontWeight: 900, color: COR.navy, paddingBottom: 18, borderBottom: `3px solid ${COR.azulClaro}` }}>Regras para pontuação</div>
+            <div style={{ fontSize: 40, fontWeight: 900, color: COR.navy, paddingBottom: 18, borderBottom: `3px solid ${COR.azulClaro}` }}><T k="regras.criterios" /></div>
             {regras.length === 0 ? <div style={{ marginTop: 24, fontSize: 30, color: COR.cinza }}>Nenhum critério cadastrado.</div> : null}
             {regras.map((r, i) => (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 24, minHeight: 100, borderTop: i > 0 ? "2px solid #e8eef6" : "none" }}>
@@ -530,7 +530,7 @@ function Regras({ regras, periodos }: Extract<SlideDef, { tipo: "regras" }>) {
           </div>
           {periodos.length > 0 ? (
             <div style={{ ...cartao, width: 600, padding: "36px 40px" }}>
-              <div style={{ fontSize: 40, fontWeight: 900, color: COR.navy, paddingBottom: 18, borderBottom: `3px solid ${COR.azulClaro}` }}>Períodos de apuração</div>
+              <div style={{ fontSize: 40, fontWeight: 900, color: COR.navy, paddingBottom: 18, borderBottom: `3px solid ${COR.azulClaro}` }}><T k="regras.periodos" /></div>
               {periodos.map((p, i) => (
                 <div key={p.nome} style={{ display: "flex", alignItems: "center", gap: 18, minHeight: 100, borderTop: i > 0 ? "2px solid #e8eef6" : "none" }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -622,7 +622,7 @@ function Totais({ corrida, bicicleta, titulo, periodo, anterior }: Extract<Slide
       <div style={{ position: "absolute", left: 72, right: 72, top: 168, bottom: 130, display: "flex", flexDirection: "column", gap: 32 }}>
         {/* Total do período: faixa neutra; o laranja fica reservado para pontos em todo o slide. */}
         <div style={{ display: "flex", alignItems: "stretch", borderRadius: 24, background: "#fff", border: "2px solid #dbe6f3", boxShadow: "0 14px 32px rgba(7,29,64,.12)" }}>
-          <div style={{ display: "flex", alignItems: "center", padding: "0 36px", borderRadius: "22px 0 0 22px", background: COR.azulClaro, fontSize: 24, fontWeight: 900, letterSpacing: "0.1em", textTransform: "uppercase", color: COR.azul }}>No período</div>
+          <div style={{ display: "flex", alignItems: "center", padding: "0 36px", borderRadius: "22px 0 0 22px", background: COR.azulClaro, fontSize: 24, fontWeight: 900, letterSpacing: "0.1em", textTransform: "uppercase", color: COR.azul }}><T k="resultados.total" /></div>
           {resumo.map((r, i) => (
             <div key={r.rotulo} style={{ flex: 1, padding: "18px 0", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", borderLeft: i > 0 ? "2px solid #e8eef6" : "none" }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: 12, color: r.destaque ? COR.laranja : COR.navy }}>
@@ -771,7 +771,7 @@ function Premio({ titulo, periodo, equipe, sexo, criterios, colocados, fotos, re
       {varios ? (
         // A conta do prêmio, para ninguém perguntar "como chegaram nisso?".
         <div style={{ position: "absolute", right: 72, top: 60, width: 580, padding: "26px 30px", borderRadius: 28, background: "rgba(255,255,255,.92)", border: "2px solid #d6e3f3", boxShadow: "0 12px 30px rgba(7,29,64,.10)", color: COR.navy }}>
-          <div style={{ fontSize: 24, fontWeight: 800, color: COR.cinza }}>Como a nota é calculada</div>
+          <div style={{ fontSize: 24, fontWeight: 800, color: COR.cinza }}><T k="premio.criterios" /></div>
           <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 14 }}>
             {criterios.map((c) => (
               <div key={c.rotulo}>
@@ -1015,7 +1015,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
               <div key={d.id} style={estiloCartao}>
                 {cabecalho}
                 <div style={{ marginTop: 34, width: 190, height: 190, borderRadius: "50%", border: `8px dashed ${COR.laranja}`, background: "#eef4fb", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 96, fontWeight: 900, color: COR.laranja }}>?</div>
-                <div style={{ marginTop: 26, padding: "0 24px", fontSize: 40, fontWeight: 900, color: "#c3d2e6", lineHeight: 1.05 }}>Quem será?</div>
+                <div style={{ marginTop: 26, padding: "0 24px", fontSize: 40, fontWeight: 900, color: "#c3d2e6", lineHeight: 1.05 }}><T k="destaques.misterio" /></div>
                 <div style={{ marginTop: "auto", paddingBottom: 40, fontSize: 104, fontWeight: 900, lineHeight: 1, color: "#dbe6f3" }}>?</div>
               </div>
             );
@@ -1044,7 +1044,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
       </div>
       {desafios.length ? (
         <div style={{ position: "absolute", left: 72, right: 72, bottom: 120, height: 104, display: "flex", alignItems: "center", gap: 28, padding: "0 36px", borderRadius: 24, background: "#fff", border: "2px solid #dbe6f3", boxShadow: "0 14px 32px rgba(7,29,64,.12)" }}>
-          <span style={{ fontSize: 26, fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase", color: COR.azul, whiteSpace: "nowrap" }}>Desafios do comitê</span>
+          <span style={{ fontSize: 26, fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase", color: COR.azul, whiteSpace: "nowrap" }}><T k="destaques.desafios" /></span>
           {desafios.slice(0, 3).map((d) => (
             <span key={d.titulo} style={{ display: "flex", alignItems: "baseline", gap: 10, paddingLeft: 28, borderLeft: "2px solid #e8eef6", minWidth: 0 }}>
               <span style={{ fontSize: 30, fontWeight: 800, color: COR.navy, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 380 }}>{d.titulo}</span>
@@ -1121,14 +1121,14 @@ function Sorteio({ estado, fotos }: { estado?: EstadoSorteio; fotos: Record<stri
             </div>
             <Linha style={{ marginTop: 26, fontSize: 84, fontWeight: 900, color: COR.navy, lineHeight: 1 }}>{nomeCurto(revelado.nome, 24)}</Linha>
             <div style={{ marginTop: 10, fontSize: 34, fontWeight: 800, color: COR.laranja }}>
-              Parabéns!{modalidade(revelado.equipe) ? ` · ${modalidade(revelado.equipe)}` : ""}
+              <T k="sorteio.parabens" />{modalidade(revelado.equipe) ? ` · ${modalidade(revelado.equipe)}` : ""}
             </div>
           </>
         ) : (
           <>
-            <Linha style={{ fontSize: 96, fontWeight: 900, color: COR.navy }}>Quem será?</Linha>
+            <Linha style={{ fontSize: 96, fontWeight: 900, color: COR.navy }}><T k="sorteio.misterio" /></Linha>
             <div style={{ marginTop: 14, fontSize: 32, fontWeight: 700, color: COR.cinza }}>
-              {presentes.length === 0 ? "Escaneie o QR code da reunião e confirme sua presença." : "Só concorre quem registrou presença nesta reunião."}
+              {presentes.length === 0 ? "Escaneie o QR code da reunião e confirme sua presença." : <T k="sorteio.regra" />}
             </div>
           </>
         )}

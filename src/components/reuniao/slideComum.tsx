@@ -21,7 +21,8 @@ export const ContextoSlide = createContext<{ familia?: string; animar: boolean; 
 
 /** Texto fixo do slide, trocável pelo comitê no roteiro. */
 export function T({ k }: { k: ChaveTexto }) {
-  return <>{textoDoSlide(useContext(ContextoSlide).textos, k)}</>;
+  const { textos, esportivo } = useContext(ContextoSlide);
+  return <>{textoDoSlide(textos, k, esportivo)}</>;
 }
 
 /**

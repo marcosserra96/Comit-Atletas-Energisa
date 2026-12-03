@@ -12,13 +12,16 @@ import { IMAGEM_SLIDE_LADO } from "@/lib/fotoRegras";
 import { reduzirImagem } from "@/lib/fotos";
 import { enviarImagemSlide, guardarImagemNoCache } from "@/lib/reuniaoCliente";
 import {
-  CAMPOS_DE_TEXTO,
+  camposDeTexto,
   CATEGORIAS_DESTAQUE,
   categoriasDaSecao,
   MODOS_REVELAR_DESTAQUES,
   novoSlideLivre,
   SECOES_COM_PERIODO,
-  TEXTOS_PADRAO,
+  temaDaReuniao,
+  textoPadrao,
+  type CampoDeTexto,
+  type ChaveTexto,
   type ReuniaoResultadosDoc,
   type SecaoReuniao,
   type SlideLivre,
@@ -31,7 +34,7 @@ import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 
-export type Roteiro = Pick<ReuniaoResultadosDoc, "secoes" | "livres"> & Partial<Pick<ReuniaoResultadosDoc, "textos" | "tempos" | "contagem" | "premios">>;
+export type Roteiro = Pick<ReuniaoResultadosDoc, "secoes" | "livres"> & Partial<Pick<ReuniaoResultadosDoc, "textos" | "tempos" | "contagem" | "premios" | "tema">>;
 
 /** Minutos planejados para a seção (a tela do apresentador avisa quando passa). */
 function TempoPlanejado({ minutos, onChange }: { minutos?: number; onChange: (m: number | null) => void }) {
@@ -58,6 +61,38 @@ function TempoPlanejado({ minutos, onChange }: { minutos?: number; onChange: (m:
   );
 }
 
+/**
+ * Os textos fixos de um slide automático. Vazio = o texto padrão (aparece
+ * como dica); "Voltar aos textos padrão" limpa só os deste grupo.
+ */
+function CamposDeTextoDoSlide({ campos, roteiro, onChange, titulo }: { campos: CampoDeTexto[]; roteiro: Roteiro; onChange: (r: Partial<Roteiro>) => void; titulo?: string }) {
+  const textos = roteiro.textos ?? {};
+  const esportivo = temaDaReuniao(roteiro.tema).estilo === "esportivo";
+  if (campos.length === 0) return null;
+  const mudarTexto = (chave: ChaveTexto, valor: string) => {
+    const novo = { ...textos };
+    if (valor.trim()) novo[chave] = valor;
+    else delete novo[chave];
+    onChange({ textos: novo });
+  };
+  const trocados = campos.some((c) => textos[c.chave]);
+  return (
+    <fieldset className="col-span-full flex flex-col gap-3">
+      {titulo ? <legend className="mb-1 text-sm font-medium text-text">{titulo}</legend> : null}
+      <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]">
+        {campos.map((c) => (
+          <TextField key={c.chave} label={c.rotulo} value={textos[c.chave] ?? ""} placeholder={textoPadrao(c.chave, esportivo)} maxLength={80} onChange={(e) => mudarTexto(c.chave, e.target.value)} />
+        ))}
+      </div>
+      {trocados ? (
+        <button type="button" onClick={() => onChange({ textos: Object.fromEntries(Object.entries(textos).filter(([k]) => !campos.some((c) => c.chave === k))) })} className="self-start text-xs font-semibold text-text-light hover:text-text">
+          Voltar aos textos padrão
+        </button>
+      ) : null}
+    </fieldset>
+  );
+}
+
 /** Seção automática aberta: textos fixos do slide e, na contagem, os minutos. */
 function EditorSecao({
   secao,
@@ -68,14 +103,8 @@ function EditorSecao({
   roteiro: Roteiro;
   onChange: (r: Partial<Roteiro>) => void;
 }) {
-  const campos = secao.tipo === "livre" ? [] : (CAMPOS_DE_TEXTO[secao.tipo] ?? []);
-  const textos = roteiro.textos ?? {};
-  const mudarTexto = (chave: string, valor: string) => {
-    const novo = { ...textos };
-    if (valor.trim()) novo[chave] = valor;
-    else delete novo[chave];
-    onChange({ textos: novo });
-  };
+  const estilo = temaDaReuniao(roteiro.tema).estilo === "esportivo" ? "esportivo" : "classico";
+  const campos = secao.tipo === "livre" ? [] : camposDeTexto(secao.tipo, estilo);
   const mudarSecao = (campos: Partial<SecaoReuniao>) => onChange({ secoes: roteiro.secoes.map((x) => (x.id === secao.id ? { ...x, ...campos } : x)) });
   const categorias = categoriasDaSecao(secao);
   return (
@@ -134,16 +163,15 @@ function EditorSecao({
           <p className="text-xs text-text-light">{MODOS_REVELAR_DESTAQUES.find((m) => m.id === (secao.revelar ?? "junto"))?.dica} Nas miniaturas e no PDF, tudo aparece.</p>
         </div>
       ) : null}
-      {campos.map((c) => (
-        <TextField
-          key={c.chave}
-          label={c.rotulo}
-          value={textos[c.chave] ?? ""}
-          placeholder={TEXTOS_PADRAO[c.chave]}
-          maxLength={80}
-          onChange={(e) => mudarTexto(c.chave, e.target.value)}
+      <CamposDeTextoDoSlide campos={campos} roteiro={roteiro} onChange={onChange} titulo="Textos do slide" />
+      {secao.tipo === "destaques" ? (
+        <CamposDeTextoDoSlide
+          campos={CATEGORIAS_DESTAQUE.filter((c) => categorias.has(c.id)).map((c) => ({ chave: `destaque.${c.id}` as ChaveTexto, rotulo: c.nome }))}
+          roteiro={roteiro}
+          onChange={onChange}
+          titulo="Nome de cada cartão"
         />
-      ))}
+      ) : null}
       {secao.tipo === "contagem" ? (
         <div className="flex items-center gap-2">
           <label htmlFor={`contagem-${secao.id}`} className="text-sm font-medium text-text">
@@ -160,11 +188,6 @@ function EditorSecao({
           />
           <span className="text-sm text-text-light">min, ou até o horário da reunião da agenda</span>
         </div>
-      ) : null}
-      {campos.some((c) => textos[c.chave]) ? (
-        <button type="button" onClick={() => onChange({ textos: Object.fromEntries(Object.entries(textos).filter(([k]) => !campos.some((c) => c.chave === k))) })} className="self-start text-xs font-semibold text-text-light hover:text-text">
-          Voltar aos textos padrão
-        </button>
       ) : null}
       {secao.tipo !== "contagem" ? <TempoPlanejado minutos={roteiro.tempos?.[secao.id]} onChange={(m) => onChange({ tempos: tempoNovo(roteiro.tempos, secao.id, m) })} /> : null}
     </div>
@@ -526,6 +549,7 @@ export function EditorDoSlide({
     return (
       <div className="flex flex-col gap-4">
         <EditorPremio premio={premio} resultado={resultados?.[premio.id]} onChange={(p) => onChange({ premios: (roteiro.premios ?? []).map((x) => (x.id === p.id ? p : x)) })} />
+        <CamposDeTextoDoSlide campos={camposDeTexto("premio", "classico")} roteiro={roteiro} onChange={onChange} />
         {tempo}
       </div>
     );

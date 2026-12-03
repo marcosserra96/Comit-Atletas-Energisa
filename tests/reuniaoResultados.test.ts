@@ -36,6 +36,10 @@ import {
   duplicarReuniao,
   acrescentarAoRoteiro,
   moverNoRoteiro,
+  camposDeTexto,
+  nomeDoDestaque,
+  CATEGORIAS_DESTAQUE,
+  TEXTOS_PADRAO,
 } from "../src/lib/reuniaoResultados";
 import type { AtletaDoc, EventoDoc, HistoricoPontoDoc, RegraPontuacaoDoc } from "../src/lib/types";
 
@@ -538,4 +542,18 @@ test("retrospectiva: a organização (eventos e frases) é salva e limitada", ()
   assert.deepEqual(salvo.capitulos?.map((c) => c.nome), ["Pedal"]);
   assert.equal(salvo.capitulos?.[0].texto?.length, 140);
   assert.deepEqual(salvo.frases, { "Retro/Pedal/a.jpg:123": "Chegamos!" });
+});
+
+test("textos: campos por estilo, padrão do Esportivo e nome dos cartões de destaque", () => {
+  assert.ok(camposDeTexto("capa", "esportivo").some((c) => c.chave === "capa.sobretitulo"));
+  assert.ok(!camposDeTexto("capa", "classico").some((c) => c.chave === "capa.sobretitulo"));
+  assert.ok(camposDeTexto("resultados", "classico").some((c) => c.chave === "resultados.total"));
+  assert.equal(textoDoSlide(undefined, "regras.criterios"), "Regras para pontuação");
+  assert.equal(textoDoSlide(undefined, "regras.criterios", true), "Como se pontua");
+  assert.equal(textoDoSlide({ "regras.criterios": "Pontos" }, "regras.criterios", true), "Pontos");
+  // Cada categoria de destaque tem o seu campo, com o nome do assistente como padrão.
+  for (const c of CATEGORIAS_DESTAQUE) assert.equal(TEXTOS_PADRAO[`destaque.${c.id}` as keyof typeof TEXTOS_PADRAO], c.nome);
+  assert.equal(nomeDoDestaque({ "destaque.km": " Maior distância " }, "km-corrida"), "Maior distância");
+  assert.equal(nomeDoDestaque({ "destaque.km": "  " }, "km-corrida"), undefined);
+  assert.equal(nomeDoDestaque({}, "evolucao"), undefined);
 });

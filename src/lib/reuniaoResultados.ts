@@ -299,12 +299,51 @@ export const TEXTOS_PADRAO = {
   "obrigado.linha1": "Obrigado!",
   "obrigado.linha2": "BORA TREINAR!",
   "contagem.linha1": "Começamos em",
+  "capa.sobretitulo": "Reunião do comitê",
+  "contagem.fim": "Vamos começar!",
+  "contagem.qr1": "Já chegou?",
+  "contagem.qr2": "Registre sua presença",
+  "aniversariantes.sobretitulo": "Parabéns",
+  "regras.criterios": "Regras para pontuação",
+  "regras.periodos": "Períodos de apuração",
+  "resultados.total": "No período",
+  "destaques.misterio": "Quem será?",
+  "destaques.desafios": "Desafios do comitê",
+  "app.sobretitulo": "Instale no celular",
+  "sorteio.misterio": "Quem será?",
+  "sorteio.parabens": "Parabéns!",
+  "sorteio.regra": "Só concorre quem registrou presença nesta reunião.",
+  "premio.criterios": "Como a nota é calculada",
+  // Nome de cada cartão de destaque (por categoria). Vazio: o nome automático.
+  "destaque.evolucao": "Quem mais evoluiu",
+  "destaque.sequencia": "Maior sequência",
+  "destaque.km": "Mais km",
+  "destaque.longo": "Treino mais longo",
+  "destaque.mais-treinos": "Mais treinos",
+  "destaque.constancia": "Mais constante",
+  "destaque.provas": "Mais provas",
+  "destaque.estreante": "Estreante do período",
 } as const;
 export type ChaveTexto = keyof typeof TEXTOS_PADRAO;
 
+/** Onde o estilo Esportivo diz diferente do Clássico. */
+const TEXTOS_ESPORTIVO: Partial<Record<ChaveTexto, string>> = {
+  "regras.criterios": "Como se pontua",
+};
+
+/** Campo de texto do editor; `so` quando o texto só existe em um dos estilos. */
+export interface CampoDeTexto {
+  chave: ChaveTexto;
+  rotulo: string;
+  so?: "classico" | "esportivo";
+}
+
 /** Campos de texto editáveis de cada seção, na ordem em que aparecem. */
-export const CAMPOS_DE_TEXTO: Partial<Record<TipoSecao, { chave: ChaveTexto; rotulo: string }[]>> = {
-  capa: [{ chave: "capa.titulo", rotulo: "Título" }],
+export const CAMPOS_DE_TEXTO: Partial<Record<TipoSecao, CampoDeTexto[]>> = {
+  capa: [
+    { chave: "capa.sobretitulo", rotulo: "Linha acima do título", so: "esportivo" },
+    { chave: "capa.titulo", rotulo: "Título" },
+  ],
   presenca: [
     { chave: "presenca.linha1", rotulo: "Linha de cima" },
     { chave: "presenca.linha2", rotulo: "Linha de baixo" },
@@ -314,13 +353,25 @@ export const CAMPOS_DE_TEXTO: Partial<Record<TipoSecao, { chave: ChaveTexto; rot
     { chave: "novos.titulo", rotulo: "Abertura, título" },
     { chave: "novos.cabecalho", rotulo: "Título dos cartões" },
   ],
-  aniversariantes: [{ chave: "aniversariantes.titulo", rotulo: "Título" }],
-  regras: [{ chave: "regras.titulo", rotulo: "Título" }],
+  aniversariantes: [
+    { chave: "aniversariantes.sobretitulo", rotulo: "Linha acima do título", so: "esportivo" },
+    { chave: "aniversariantes.titulo", rotulo: "Título" },
+  ],
+  regras: [
+    { chave: "regras.titulo", rotulo: "Título" },
+    { chave: "regras.criterios", rotulo: "Título dos critérios" },
+    { chave: "regras.periodos", rotulo: "Título dos períodos" },
+  ],
   resultados: [
     { chave: "resultados.sobretitulo", rotulo: "Abertura, linha de cima" },
     { chave: "resultados.titulo", rotulo: "Título dos números" },
+    { chave: "resultados.total", rotulo: "Faixa do total", so: "classico" },
   ],
-  destaques: [{ chave: "destaques.titulo", rotulo: "Título" }],
+  destaques: [
+    { chave: "destaques.titulo", rotulo: "Título" },
+    { chave: "destaques.desafios", rotulo: "Faixa dos desafios" },
+    { chave: "destaques.misterio", rotulo: "Cartão ainda escondido" },
+  ],
   premiacao: [
     { chave: "premiacao.sobretitulo", rotulo: "Abertura, linha de cima" },
     { chave: "premiacao.podio", rotulo: "Pódio, linha de cima" },
@@ -330,21 +381,49 @@ export const CAMPOS_DE_TEXTO: Partial<Record<TipoSecao, { chave: ChaveTexto; rot
     { chave: "agenda.titulo", rotulo: "Título da programação" },
   ],
   app: [
+    { chave: "app.sobretitulo", rotulo: "Linha acima do título", so: "esportivo" },
     { chave: "app.linha1", rotulo: "Linha de cima" },
     { chave: "app.linha2", rotulo: "Linha de baixo" },
   ],
-  sorteio: [{ chave: "sorteio.titulo", rotulo: "Título" }],
+  sorteio: [
+    { chave: "sorteio.titulo", rotulo: "Título" },
+    { chave: "sorteio.misterio", rotulo: "Antes de sortear" },
+    { chave: "sorteio.regra", rotulo: "Aviso de quem concorre" },
+    { chave: "sorteio.parabens", rotulo: "Ao revelar o ganhador" },
+  ],
   obrigado: [
     { chave: "obrigado.linha1", rotulo: "Linha de cima" },
     { chave: "obrigado.linha2", rotulo: "Linha de baixo" },
   ],
-  contagem: [{ chave: "contagem.linha1", rotulo: "Texto acima do relógio" }],
+  contagem: [
+    { chave: "contagem.linha1", rotulo: "Texto acima do relógio" },
+    { chave: "contagem.fim", rotulo: "Quando o tempo acaba" },
+    { chave: "contagem.qr1", rotulo: "Ao lado do QR, linha de cima" },
+    { chave: "contagem.qr2", rotulo: "Ao lado do QR, linha de baixo" },
+  ],
+  premio: [{ chave: "premio.criterios", rotulo: "Título da nota (vale para todas as premiações)" }],
 };
 
+/** Os campos que existem no estilo escolhido. */
+export function camposDeTexto(tipo: TipoSecao, estilo: "classico" | "esportivo"): CampoDeTexto[] {
+  return (CAMPOS_DE_TEXTO[tipo] ?? []).filter((c) => !c.so || c.so === estilo);
+}
+
+/** O texto padrão de um campo no estilo escolhido. */
+export function textoPadrao(chave: ChaveTexto, esportivo = false) {
+  return (esportivo && TEXTOS_ESPORTIVO[chave]) || TEXTOS_PADRAO[chave];
+}
+
+/** Nome trocado de um cartão de destaque, ou nada (fica o automático). */
+export function nomeDoDestaque(textos: Record<string, string> | undefined, idDoDestaque: string) {
+  const chave = `destaque.${categoriaDoDestaque(idDoDestaque)}`;
+  return chave in TEXTOS_PADRAO ? textos?.[chave]?.trim() || undefined : undefined;
+}
+
 /** Texto do slide: o que o comitê escreveu ou o padrão. */
-export function textoDoSlide(textos: Record<string, string> | undefined, chave: ChaveTexto) {
+export function textoDoSlide(textos: Record<string, string> | undefined, chave: ChaveTexto, esportivo = false) {
   const t = textos?.[chave]?.trim();
-  return t ? t : TEXTOS_PADRAO[chave];
+  return t ? t : textoPadrao(chave, esportivo);
 }
 
 /**
@@ -1420,7 +1499,12 @@ export function montarRoteiro(params: {
       case "destaques": {
         const b = blocoDa(secao);
         const categorias = categoriasDaSecao(secao);
-        const escolhidos = (b.destaques?.itens ?? []).filter((d) => categorias.has(categoriaDoDestaque(d.id)));
+        const escolhidos = (b.destaques?.itens ?? [])
+          .filter((d) => categorias.has(categoriaDoDestaque(d.id)))
+          .map((d) => {
+            const nome = nomeDoDestaque(reuniao.textos, d.id);
+            return nome ? { ...d, titulo: nome } : d;
+          });
         const desafiosDaSecao = b.destaques?.desafios ?? [];
         if (escolhidos.length === 0 && desafiosDaSecao.length === 0) break;
         const paginas = paginarDestaques(escolhidos);
