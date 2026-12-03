@@ -361,7 +361,7 @@ function Capa({ ano, meses }: { ano: string; meses: string }) {
         <img src="/reuniao/logo-atletas.webp" alt="" style={{ width: 300, display: "block" }} />
       </div>
       <div style={{ position: "absolute", left: M, top: 330, width: 800 }}>
-        <div {...e("esquerda", 2, { fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}>Reunião do comitê</div>
+        <div {...e("esquerda", 2, { fontSize: 30, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: E.lime })}><T k="capa.sobretitulo" /></div>
         <div {...e("revela", 3)}>
           <Linha as="h1" style={{ margin: "18px 0 0", fontFamily: DISPLAY, fontSize: 210, fontWeight: 900, lineHeight: 0.86, textTransform: "uppercase", color: "#fff" }}>
             <T k="capa.titulo" />
@@ -593,7 +593,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
   // Só o slide ao vivo anima a revelação; a cópia que sai na transição fica parada.
   const { animar: animarRevelacao } = useContext(ContextoSlide);
   const visivel = (k: number) => !aoVivo || k < revelados!;
-  const nomeTitulo = titulo ?? textoDoSlide(textos, "destaques.titulo");
+  const nomeTitulo = titulo ?? textoDoSlide(textos, "destaques.titulo", true);
   const extra = paginas > 1 ? `${pagina}/${paginas}` : undefined;
   const e = useEntrada();
   /** Ao vivo com revelação, quem manda é o clique; senão, a entrada do slide. */
@@ -634,7 +634,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
               </div>
             </>
           ) : (
-            <div style={{ marginTop: 40, fontFamily: DISPLAY, fontSize: 120, fontWeight: 800, color: "rgba(255,255,255,.35)" }}>QUEM SERÁ?</div>
+            <div style={{ marginTop: 40, fontFamily: DISPLAY, fontSize: 120, fontWeight: 800, textTransform: "uppercase", color: "rgba(255,255,255,.35)" }}><T k="destaques.misterio" /></div>
           )}
         </div>
       </Quadro>
@@ -737,7 +737,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
       </div>
       {comDesafios ? (
         <div style={{ position: "absolute", left: M, right: M, bottom: 128, height: 88, display: "flex", alignItems: "center", gap: 32, color: E.navy }}>
-          <span style={{ fontSize: 24, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: E.azul, whiteSpace: "nowrap" }}>Desafios do comitê</span>
+          <span style={{ fontSize: 24, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: E.azul, whiteSpace: "nowrap" }}><T k="destaques.desafios" /></span>
           {desafios.slice(0, 3).map((d) => (
             <span key={d.titulo} style={{ display: "flex", alignItems: "baseline", gap: 12, paddingLeft: 32, borderLeft: `3px solid ${E.linha}`, minWidth: 0 }}>
               <span style={{ fontSize: 28, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 360 }}>{d.titulo}</span>
@@ -763,7 +763,7 @@ function Regras({ regras, periodos, moldura }: Extract<SlideDef, { tipo: "regras
   const e = useEntrada();
   return (
     <Quadro tom="claro" moldura={moldura}>
-      <Cabecalho tom="claro" rotulo="Como se pontua" titulo={<T k="regras.titulo" />} />
+      <Cabecalho tom="claro" rotulo={<T k="regras.criterios" />} titulo={<T k="regras.titulo" />} />
       <div style={{ position: "absolute", left: M, right: M, top: 300, display: "flex", gap: 80 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           {regras.length === 0 ? <div style={{ fontSize: 34, color: E.cinza }}>Nenhum critério cadastrado.</div> : null}
@@ -782,7 +782,7 @@ function Regras({ regras, periodos, moldura }: Extract<SlideDef, { tipo: "regras
         </div>
         {periodos.length > 0 ? (
           <div {...e("painel", 3, { width: 520, flexShrink: 0, padding: "34px 40px", borderRadius: 24, background: E.navy, color: "#fff", alignSelf: "flex-start" })}>
-            <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: E.lime }}>Períodos de apuração</div>
+            <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: E.lime }}><T k="regras.periodos" /></div>
             {periodos.map((p, i) => (
               <div key={p.nome} style={{ marginTop: i ? 22 : 26, paddingTop: i ? 22 : 0, borderTop: i ? "2px solid rgba(255,255,255,.12)" : "none" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
@@ -979,7 +979,7 @@ function Conteudo({ titulo, texto, imagem, estilo, moldura }: { titulo: string; 
 }
 
 /** QR grande à direita, texto à esquerda: presença e aplicativo. */
-function ComQr({ rotulo, linha1, linha2, qr, vazio, abaixo, lateral, moldura }: { rotulo: string; linha1: ReactNode; linha2: ReactNode; qr: string | null; vazio: string; abaixo?: ReactNode; lateral?: ReactNode; moldura?: MolduraSlide }) {
+function ComQr({ rotulo, linha1, linha2, qr, vazio, abaixo, lateral, moldura }: { rotulo: ReactNode; linha1: ReactNode; linha2: ReactNode; qr: string | null; vazio: string; abaixo?: ReactNode; lateral?: ReactNode; moldura?: MolduraSlide }) {
   const e = useEntrada();
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="grandes">
@@ -1060,7 +1060,7 @@ export function ContagemEsportiva({ relogio, acabou, evento, qr, moldura }: { re
   return (
     <Quadro tom="escuro" moldura={moldura} faixas="grandes">
       <div style={{ position: "absolute", left: M, top: 0, bottom: 120, width: qr ? 1080 : L - 2 * M, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-        <div {...e("esquerda", 0, { fontFamily: DISPLAY, fontSize: 96, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.lime })}>{acabou ? "Vamos começar!" : <T k="contagem.linha1" />}</div>
+        <div {...e("esquerda", 0, { fontFamily: DISPLAY, fontSize: 96, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: E.lime })}>{acabou ? <T k="contagem.fim" /> : <T k="contagem.linha1" />}</div>
         <div {...e("impacto", 1, { fontFamily: DISPLAY, fontSize: 380, fontWeight: 900, lineHeight: 0.9, color: "#fff", fontVariantNumeric: "tabular-nums", transformOrigin: "left center" })}>{relogio}</div>
         {evento ? <div {...e("aparece", 3, { marginTop: 18, fontSize: 36, fontWeight: 600, color: "rgba(255,255,255,.8)" })}>{`${evento.titulo} · ${evento.horario}`}</div> : null}
       </div>
@@ -1068,8 +1068,8 @@ export function ContagemEsportiva({ relogio, acabou, evento, qr, moldura }: { re
         <div {...e("painel", 2, { position: "absolute", right: 150, top: 230, width: 480, padding: 34, borderRadius: 32, background: "#fff", color: E.navy, textAlign: "center", boxShadow: "0 30px 80px rgba(0,0,0,.4)" })}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={qr} alt="" style={{ width: 360, height: 360, display: "block", margin: "0 auto" }} />
-          <div style={{ marginTop: 18, fontFamily: DISPLAY, fontSize: 48, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}>Já chegou?</div>
-          <div style={{ marginTop: 6, fontSize: 28, fontWeight: 600, color: E.azul }}>Registre sua presença</div>
+          <div style={{ marginTop: 18, fontFamily: DISPLAY, fontSize: 48, fontWeight: 800, lineHeight: 1, textTransform: "uppercase" }}><T k="contagem.qr1" /></div>
+          <div style={{ marginTop: 6, fontSize: 28, fontWeight: 600, color: E.azul }}><T k="contagem.qr2" /></div>
         </div>
       ) : null}
     </Quadro>
@@ -1108,15 +1108,15 @@ export function SorteioEsportivo({
               <Foto nome={revelado.nome} foto={fotos[revelado.id]} atletaId={revelado.id} raio="50%" fonte={120} style={{ width: 380, height: 380, boxShadow: `0 0 0 12px ${E.lime}, 0 30px 70px rgba(0,0,0,.5)` }} />
             </div>
             <div className={animar ? "podio-revela-texto" : undefined}>
-              <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: E.lime }}>Parabéns!</div>
+              <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: E.lime }}><T k="sorteio.parabens" /></div>
               <div style={{ marginTop: 10, maxWidth: 900, fontFamily: DISPLAY, fontSize: 140, fontWeight: 900, lineHeight: 0.92, textTransform: "uppercase" }}>{nomeCurto(revelado.nome, 24)}</div>
               {revelado.modalidade ? <div style={{ marginTop: 14, fontSize: 34, fontWeight: 600, color: "rgba(255,255,255,.8)" }}>{revelado.modalidade}</div> : null}
             </div>
           </div>
         ) : (
           <div>
-            <div style={{ fontFamily: DISPLAY, fontSize: 200, fontWeight: 900, lineHeight: 0.9, color: E.lime }}>QUEM SERÁ?</div>
-            <div style={{ marginTop: 24, fontSize: 34, fontWeight: 500, color: "rgba(255,255,255,.8)" }}>{presentes === 0 ? "Escaneie o QR code da reunião e confirme sua presença." : "Só concorre quem registrou presença nesta reunião."}</div>
+            <div style={{ fontFamily: DISPLAY, fontSize: 200, fontWeight: 900, lineHeight: 0.9, textTransform: "uppercase", color: E.lime }}><T k="sorteio.misterio" /></div>
+            <div style={{ marginTop: 24, fontSize: 34, fontWeight: 500, color: "rgba(255,255,255,.8)" }}>{presentes === 0 ? "Escaneie o QR code da reunião e confirme sua presença." : <T k="sorteio.regra" />}</div>
           </div>
         )}
       </div>
@@ -1271,7 +1271,7 @@ export function slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemP
           lateral={
             varios ? (
               <div style={{ position: "absolute", right: 64, top: 76, width: 520, padding: "24px 30px", borderRadius: 20, background: "rgba(255,255,255,.07)", border: "2px solid rgba(255,255,255,.12)" }}>
-                <div style={{ fontSize: 24, fontWeight: 700, color: "rgba(255,255,255,.75)" }}>Como a nota é calculada</div>
+                <div style={{ fontSize: 24, fontWeight: 700, color: "rgba(255,255,255,.75)" }}><T k="premio.criterios" /></div>
                 {slide.criterios.map((c) => (
                   <div key={c.rotulo} style={{ marginTop: 12 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 16, fontSize: 26, fontWeight: 600 }}>
@@ -1312,7 +1312,7 @@ export function slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemP
       const dia = new Map(slide.atletas.map((a) => [a.id, a.dia]));
       return (
         <Pessoas
-          rotulo="Parabéns"
+          rotulo={<T k="aniversariantes.sobretitulo" />}
           titulo={<T k="aniversariantes.titulo" />}
           atletas={slide.atletas}
           fotos={fotos}
@@ -1354,7 +1354,7 @@ export function slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemP
     case "app":
       return (
         <ComQr
-          rotulo="Instale no celular"
+          rotulo={<T k="app.sobretitulo" />}
           linha1={<T k="app.linha1" />}
           linha2={<T k="app.linha2" />}
           qr={qrApp}
