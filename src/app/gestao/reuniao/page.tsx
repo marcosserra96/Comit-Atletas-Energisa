@@ -71,6 +71,9 @@ import {
   passosDoSlide,
   pessoasNosSlides,
   ENQUADRAMENTO_PADRAO,
+  TEXTOS_PADRAO,
+  textoPadrao,
+  type ChaveTexto,
   type PessoaNoSlide,
   type ReuniaoResultadosDoc,
 } from "@/lib/reuniaoResultados";
@@ -583,7 +586,7 @@ export default function ReuniaoResultadosPage() {
     return slides.map((sl, i) => ({ atual: i + 1, total: slides.length, rodape, secao: sl.tipo === "divisoria" ? ++secao : undefined }));
   }, [calculo, rascunho?.periodo.nome, rascunho?.periodo.inicio]);
   const renderSlide = useCallback(
-    (i: number, paraPdf = false, aoVivo?: { passo?: number; aoVivo?: boolean; saindo?: boolean }) =>
+    (i: number, paraPdf = false, aoVivo?: { passo?: number; aoVivo?: boolean; saindo?: boolean }, editarTexto?: (chave: string, valor: string) => void) =>
       calculo?.slides[i] ? (
         <SlideReuniao
           slide={calculo.slides[i]}
@@ -603,6 +606,7 @@ export default function ReuniaoResultadosPage() {
           aoVivo={!!aoVivo?.aoVivo}
           textos={textos}
           enquetes={enquetes}
+          editarTexto={editarTexto}
         />
       ) : null,
     [calculo, fotos, imagens, qrPresenca, semPermissao, qrApp, urlApp, presentes, sorteio.estado, tema, textos, enquetes, molduras, rascunho?.enquadramentos],
@@ -819,6 +823,15 @@ export default function ReuniaoResultadosPage() {
   function irPorSeta(d: number) {
     if (!slides?.length) return;
     selecionarSlide(Math.min(slides.length - 1, Math.max(0, indiceAtual + d)));
+  }
+  /** Texto trocado clicando nele no slide. Vazio ou igual ao padrão: volta ao padrão. */
+  function editarTextoNoSlide(chave: string, valor: string) {
+    if (!rascunho) return;
+    const novo = { ...(rascunho.textos ?? {}) };
+    const padrao = chave in TEXTOS_PADRAO ? textoPadrao(chave as ChaveTexto, tema.estilo === "esportivo") : "";
+    if (!valor || valor === padrao) delete novo[chave];
+    else novo[chave] = valor;
+    atualizar({ textos: novo });
   }
   function abrirEdicao() {
     setEditando(true);
@@ -1461,10 +1474,10 @@ export default function ReuniaoResultadosPage() {
               }}
               className="group relative flex cursor-pointer flex-col rounded-[var(--radius-lg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:min-h-0 lg:flex-1"
             >
-              <SlideAjustado className="aspect-video lg:aspect-auto lg:min-h-0 lg:flex-1">{renderSlide(indiceAtual)}</SlideAjustado>
+              <SlideAjustado className="aspect-video lg:aspect-auto lg:min-h-0 lg:flex-1">{renderSlide(indiceAtual, false, undefined, editarTextoNoSlide)}</SlideAjustado>
               <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-navy/85 px-3 py-1.5 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 <Pencil className="size-3.5" aria-hidden="true" />
-                Clique para editar
+                Clique num texto para trocar, ou no slide para editar
               </span>
             </div>
           ) : (

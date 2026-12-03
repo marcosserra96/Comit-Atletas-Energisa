@@ -982,7 +982,17 @@ export type SlideDef = (
       evento: { titulo: string; horario: string } | null;
     }
   | { chave: string; tipo: "presenca"; evento: { id: string; titulo: string; horario: string } | null; pontos: number | null }
-  | { chave: string; tipo: "divisoria"; sobretitulo: string; titulo: string; subtitulo: string; fundo: FundoDivisoria; estilo?: EstiloLivre }
+  | {
+      chave: string;
+      tipo: "divisoria";
+      sobretitulo: string;
+      titulo: string;
+      subtitulo: string;
+      fundo: FundoDivisoria;
+      estilo?: EstiloLivre;
+      /** Textos fixos que vêm do roteiro (editáveis clicando no slide). */
+      chaves?: { sobretitulo?: ChaveTexto; titulo?: ChaveTexto };
+    }
   | { chave: string; tipo: "novos"; atletas: NovoAtletaSlide[]; pagina: number; paginas: number }
   | { chave: string; tipo: "conteudo"; titulo: string; texto: string; imagemId: string | null; estilo: EstiloLivre }
   | { chave: string; tipo: "enquete"; livreId: string; pergunta: string; opcoes: string[]; pesquisaId: string | null }
@@ -1459,7 +1469,7 @@ export function montarRoteiro(params: {
       }
       case "novos": {
         if (params.novos.length === 0) break; // ninguém novo: a seção some
-        slides.push({ chave: `${k}-div`, tipo: "divisoria", sobretitulo: t("novos.sobretitulo"), titulo: t("novos.titulo"), subtitulo: "", fundo: "divisoria" });
+        slides.push({ chave: `${k}-div`, tipo: "divisoria", sobretitulo: t("novos.sobretitulo"), titulo: t("novos.titulo"), subtitulo: "", fundo: "divisoria", chaves: { sobretitulo: "novos.sobretitulo", titulo: "novos.titulo" } });
         const paginas = Math.ceil(params.novos.length / NOVOS_POR_SLIDE);
         for (let p = 0; p < paginas; p++) {
           slides.push({
@@ -1477,7 +1487,7 @@ export function montarRoteiro(params: {
         break;
       case "resultados": {
         const b = blocoDa(secao);
-        slides.push({ chave: `${k}-div`, tipo: "divisoria", sobretitulo: t("resultados.sobretitulo"), titulo: b.nome, subtitulo: b.intervalo, fundo: "resultados" });
+        slides.push({ chave: `${k}-div`, tipo: "divisoria", sobretitulo: t("resultados.sobretitulo"), titulo: b.nome, subtitulo: b.intervalo, fundo: "resultados", chaves: { sobretitulo: "resultados.sobretitulo" } });
         slides.push({
           chave: k,
           tipo: "totais",
@@ -1537,7 +1547,7 @@ export function montarRoteiro(params: {
       }
       case "premiacao": {
         const b = blocoDa(secao);
-        slides.push({ chave: `${k}-div`, tipo: "divisoria", sobretitulo: t("premiacao.sobretitulo"), titulo: b.nome, subtitulo: b.intervalo, fundo: "premiacao" });
+        slides.push({ chave: `${k}-div`, tipo: "divisoria", sobretitulo: t("premiacao.sobretitulo"), titulo: b.nome, subtitulo: b.intervalo, fundo: "premiacao", chaves: { sobretitulo: "premiacao.sobretitulo" } });
         for (const equipe of [b.corrida, b.bicicleta]) {
           if (equipe.ranking.length === 0) continue;
           if (equipe.podio.length > 0) slides.push({ chave: `${k}-${equipe.modalidade}-podio`, tipo: "podio", modalidade: equipe.modalidade, periodo: b.rotulo, podio: equipe.podio });
@@ -1584,7 +1594,7 @@ export function montarRoteiro(params: {
         break;
       }
       case "agenda":
-        slides.push({ chave: `${k}-div`, tipo: "divisoria", sobretitulo: t("agenda.sobretitulo"), titulo: ano, subtitulo: "", fundo: "agenda" });
+        slides.push({ chave: `${k}-div`, tipo: "divisoria", sobretitulo: t("agenda.sobretitulo"), titulo: ano, subtitulo: "", fundo: "agenda", chaves: { sobretitulo: "agenda.sobretitulo" } });
         if (params.agenda.length > 0) slides.push({ chave: k, tipo: "agenda", ano, colunas: params.agenda });
         break;
       case "app":

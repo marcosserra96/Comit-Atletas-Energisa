@@ -69,19 +69,23 @@ function CamposDeTextoDoSlide({ campos, roteiro, onChange, titulo }: { campos: C
   const textos = roteiro.textos ?? {};
   const esportivo = temaDaReuniao(roteiro.tema).estilo === "esportivo";
   if (campos.length === 0) return null;
+  // O campo mostra o texto que está no slide; apagar tudo deixa o padrão (que aparece como dica).
+  // Nome de cartão de destaque é a exceção: o automático muda com a equipe, então vazio = automático.
+  const automatico = (chave: ChaveTexto) => chave.startsWith("destaque.");
   const mudarTexto = (chave: ChaveTexto, valor: string) => {
     const novo = { ...textos };
-    if (valor.trim()) novo[chave] = valor;
-    else delete novo[chave];
+    if (valor === textoPadrao(chave, esportivo) || (automatico(chave) && !valor.trim())) delete novo[chave];
+    else novo[chave] = valor;
     onChange({ textos: novo });
   };
-  const trocados = campos.some((c) => textos[c.chave]);
+  const trocados = campos.some((c) => textos[c.chave]?.trim());
   return (
     <fieldset className="col-span-full flex flex-col gap-3">
       {titulo ? <legend className="mb-1 text-sm font-medium text-text">{titulo}</legend> : null}
+      {titulo === "Textos do slide" ? <p className="-mt-2 text-xs text-text-light">Também dá para clicar no texto, no próprio slide, e escrever ali.</p> : null}
       <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]">
         {campos.map((c) => (
-          <TextField key={c.chave} label={c.rotulo} value={textos[c.chave] ?? ""} placeholder={textoPadrao(c.chave, esportivo)} maxLength={80} onChange={(e) => mudarTexto(c.chave, e.target.value)} />
+          <TextField key={c.chave} label={c.rotulo} value={textos[c.chave] ?? (automatico(c.chave) ? "" : textoPadrao(c.chave, esportivo))} placeholder={textoPadrao(c.chave, esportivo)} maxLength={80} onChange={(e) => mudarTexto(c.chave, e.target.value)} />
         ))}
       </div>
       {trocados ? (
