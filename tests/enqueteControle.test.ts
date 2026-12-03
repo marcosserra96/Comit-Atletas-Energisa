@@ -58,3 +58,12 @@ test("PowerPoint: cores, pesos da fonte e texto como aparece", async () => {
   assert.equal(textoVisivel("  Time de\n corrida ", "normal", "uppercase"), " TIME DE CORRIDA ");
   assert.equal(textoVisivel("a\nb", "pre-line", "none"), "a\nb");
 });
+
+test("PowerPoint: aro feito com sombra vira contorno", async () => {
+  const { partesDaSombra, aroDaSombra } = await import("../src/lib/pptxReuniao");
+  const partes = partesDaSombra("rgb(203, 213, 225) 0px 0px 0px 8px, rgba(0, 0, 0, 0.45) 0px 24px 50px 0px");
+  assert.equal(partes.length, 2);
+  assert.deepEqual(aroDaSombra(partes[0]), { espessura: 8, cor: "rgb(203, 213, 225)" });
+  assert.equal(aroDaSombra(partes[1]), null);
+  assert.equal(aroDaSombra("rgb(0, 0, 0) 0px 0px 0px 4px inset"), null);
+});
