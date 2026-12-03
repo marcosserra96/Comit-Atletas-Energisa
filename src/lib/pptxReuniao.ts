@@ -434,6 +434,18 @@ async function imagemComoAparece(img: HTMLImageElement, raiz: HTMLElement) {
   };
 }
 
+/** Recorta um pedaço (em px do slide) de uma imagem do slide inteiro. */
+async function recortar(dataUrl: string, r: { x: number; y: number; w: number; h: number }, escala: number) {
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(r.w * escala));
+  canvas.height = Math.max(1, Math.round(r.h * escala));
+  canvas.getContext("2d")!.drawImage(img, r.x * escala, r.y * escala, r.w * escala, r.h * escala, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png");
+}
+
 export async function gerarPptxDosSlides(params: {
   slides: SlideDef[];
   /** Mesmos nós renderizados para o PDF, na ordem dos slides (um por slide). */
@@ -492,8 +504,28 @@ export async function gerarPptxDosSlides(params: {
           if (r.w < 2 || r.h < 2) continue;
           // Folga em volta: brilho, aro e medalha passam um pouco da caixa do grupo.
           const f = 48;
-          const data = await toPng(g, { pixelRatio: 1.5, cacheBust: true, width: g.offsetWidth + 2 * f, height: g.offsetHeight + 2 * f, style: { margin: "0", width: `${g.offsetWidth}px`, height: `${g.offsetHeight}px`, transform: `translate(${f}px, ${f}px)` } });
-          grupos.push({ el: g, data, ret: { x: r.x - f, y: r.y - f, w: r.w + 2 * f, h: r.h + 2 * f } });
+          // Desenha o slide inteiro só com este grupo visível e recorta: as mesmas
+          // coordenadas do fundo (desenhar o grupo sozinho desalinhava sombra e aro).
+          const antesRaiz = no.style.visibility;
+          const antesGrupo = g.style.visibility;
+          const outros = cliques.filter((c) => c !== g);
+          const antesOutros = outros.map((c) => c.style.visibility);
+          no.style.visibility = "hidden";
+          g.style.visibility = "visible";
+          outros.forEach((c) => (c.style.visibility = "hidden"));
+          let inteiro: string;
+          try {
+            inteiro = await toPng(no, { width: L, height: A, pixelRatio: 1.5, cacheBust: true });
+          } finally {
+            no.style.visibility = antesRaiz;
+            g.style.visibility = antesGrupo;
+            outros.forEach((c, k) => (c.style.visibility = antesOutros[k]));
+          }
+          const ret = { x: Math.max(0, r.x - f), y: Math.max(0, r.y - f), w: 0, h: 0 };
+          ret.w = Math.min(L, r.x + r.w + f) - ret.x;
+          ret.h = Math.min(A, r.y + r.h + f) - ret.y;
+          const data = await recortar(inteiro, ret, 1.5);
+          grupos.push({ el: g, data, ret });
         }
       } finally {
         restaurarTextos();
