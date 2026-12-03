@@ -16,7 +16,7 @@ import { idDoAtleta } from "@/lib/modalidade";
 import { formatNumero, formatPontos } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
 import { ENQUADRAMENTO_PADRAO, type ChaveTexto, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
-import { ContextoSlide, Editavel, Linha, T, kmInteiro, nomeCurto, type MolduraSlide } from "@/components/reuniao/slideComum";
+import { ContextoSlide, Editavel, Linha, T, cliquePptx, marcaPptx, type EfeitoPptx, kmInteiro, nomeCurto, type MolduraSlide } from "@/components/reuniao/slideComum";
 
 /**
  * Estilo "Esportivo" da apresentação: layout editorial (título condensado à
@@ -93,10 +93,15 @@ type Entrada = "esquerda" | "direita" | "subir" | "cresce" | "impacto" | "linha"
  * combinação: o título vem da esquerda, números crescem, linhas de tabela
  * descem em cascata, painéis de foto deslizam. `ordem` atrasa em passos.
  */
+/** Efeito equivalente no PowerPoint exportado. */
+const EFEITO_PPTX: Record<Entrada, EfeitoPptx> = { esquerda: "esquerda", direita: "direita", subir: "subir", linha: "subir", revela: "subir", cresce: "zoom", impacto: "zoom", painel: "esquerda", barra: "barra", aparece: "aparece" };
+
 function useEntrada() {
   const { animar } = useContext(ContextoSlide);
-  return (tipo: Entrada, ordem = 0, style?: CSSProperties, passo = 1): { className?: string; style?: CSSProperties } =>
-    animar ? { className: `esp-anim esp-${tipo}`, style: { ...style, animationDelay: `calc(var(--atraso-entrada, 0ms) + var(--t-d2, 120ms) * ${Math.round(ordem * passo * 100) / 100})` } } : { style };
+  return (tipo: Entrada, ordem = 0, style?: CSSProperties, passo = 1): { className?: string; style?: CSSProperties } => {
+    const marca = marcaPptx(EFEITO_PPTX[tipo], 120 * ordem * passo);
+    return animar ? { ...marca, className: `esp-anim esp-${tipo}`, style: { ...style, animationDelay: `calc(var(--atraso-entrada, 0ms) + var(--t-d2, 120ms) * ${Math.round(ordem * passo * 100) / 100})` } } : { ...marca, style };
+  };
 }
 
 // ---------------- peças ----------------
@@ -526,12 +531,12 @@ function PodioEsportivo({ titulo, rotulo, lugares, fotos, revelados, lateral }: 
           const comAtraso = (extra = 0): CSSProperties | undefined => (atraso ? { animationDelay: `${atraso + extra}ms` } : undefined);
           const entra = (classe: string) => (comMovimento ? classe : undefined);
           return (
-            <div key={d.posicao} style={{ width: largura, display: "flex", flexDirection: "column", alignItems: "center" }}>
+            <div key={d.posicao} {...cliquePptx(ordemDeRevelar.indexOf(d.posicao) + 1)} style={{ width: largura, display: "flex", flexDirection: "column", alignItems: "center" }}>
               {visivel ? (
                 <>
                   {/* Brilho atrás do campeão. */}
                   {primeiro ? <div aria-hidden="true" className={entra("esp-brilho")} style={{ ...comAtraso(700), position: "absolute", width: 760, height: 760, marginTop: -140, borderRadius: "50%", background: "radial-gradient(circle, rgba(227,168,18,.30), rgba(227,168,18,0) 62%)", pointerEvents: "none" }} /> : null}
-                  <div className={entra("podio-revela")} style={{ position: "relative", display: "flex", gap: 24, ...comAtraso(320) }}>
+                  <div className={entra("podio-revela")} {...marcaPptx("zoom", (3 - d.posicao) * 260 + 320)} style={{ position: "relative", display: "flex", gap: 24, ...comAtraso(320) }}>
                     {d.pessoas.map((p) => (
                       <div key={p.id} style={{ position: "relative" }}>
                         <Foto nome={p.nome} foto={fotos[p.id]} atletaId={p.id} raio="50%" fonte={foto * 0.34} style={{ width: foto, height: foto, boxShadow: `0 0 0 ${primeiro ? 10 : 8}px ${m.cor}, 0 24px 50px rgba(0,0,0,.45)` }} />
@@ -539,7 +544,7 @@ function PodioEsportivo({ titulo, rotulo, lugares, fotos, revelados, lateral }: 
                     ))}
                     <Medalha posicao={d.posicao} tamanho={primeiro ? 112 : 92} className={entra("esp-medalha")} style={{ position: "absolute", right: dupla ? -30 : -14, bottom: -14, ...comAtraso(620) }} />
                   </div>
-                  <div className={entra("podio-revela-texto")} style={{ width: "100%", marginTop: 30, marginBottom: 22, textAlign: "center", ...comAtraso(520) }}>
+                  <div className={entra("podio-revela-texto")} {...marcaPptx("subir", (3 - d.posicao) * 260 + 520)} style={{ width: "100%", marginTop: 30, marginBottom: 22, textAlign: "center", ...comAtraso(520) }}>
                     {d.pessoas.map((p) => (
                       <Linha key={p.id} minimo={0.6} style={{ fontFamily: DISPLAY, fontSize: dupla ? 40 : primeiro ? 58 : 48, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: "#fff" }}>
                         {nomeCurto(p.nome, dupla ? 18 : 22)}
@@ -685,7 +690,7 @@ function Destaques({ itens, desafios, periodo, pagina, paginas, fotos, titulo, r
             // Cartão de atleta: a foto ocupa o cartão inteiro, o texto vem por cima, embaixo.
             // O enquadramento da foto se ajusta no editor ("Quem aparece" → Enquadrar).
             return (
-              <div key={d.id} className={vira(k) ?? entrada.className} style={{ position: "relative", minWidth: 0, borderRadius: 24, overflow: "hidden", background: E.navy2, boxShadow: "0 24px 50px rgba(7,27,54,.18)", ...(vira(k) ? {} : entrada.style) }}>
+              <div key={d.id} {...cliquePptx(k + 1)} className={vira(k) ?? entrada.className} style={{ position: "relative", minWidth: 0, borderRadius: 24, overflow: "hidden", background: E.navy2, boxShadow: "0 24px 50px rgba(7,27,54,.18)", ...(vira(k) ? {} : entrada.style) }}>
                 <div style={{ position: "absolute", inset: 0 }}>
                   <Foto nome={d.atleta.nome} foto={fotos[d.atleta.id]} atletaId={d.atleta.id} fonte={180} style={{ width: "100%", height: "100%" }} />
                 </div>
