@@ -13,7 +13,7 @@ import { PERIODOS, type EscolhaAnalise, type PresetPeriodo } from "@/lib/analise
 import { DIMENSOES, MEDIDAS, combinacaoInvalida, type Dimensao, type Medida } from "@/lib/analises/motor";
 import type { TipoLancamento } from "@/lib/types";
 
-const ORDEM_MEDIDAS: Medida[] = ["treinos", "pontos", "km", "aderencia", "provas", "mesesComTreino", "maiorDistancia", "atletas", "lancamentos"];
+const ORDEM_MEDIDAS: Medida[] = ["treinos", "pontos", "km", "aderencia", "mediaMensal", "provas", "mesesComTreino", "maiorDistancia", "atletas", "lancamentos"];
 const ORDEM_DIMENSOES: Dimensao[] = ["atleta", "equipe", "mes", "criterio", "tipo", "diaSemana", "sexo", "faixaEtaria", "localidade", "entrada"];
 const TIPOS: TipoLancamento[] = ["treino", "evento", "avulso", "reuniao"];
 
@@ -127,6 +127,25 @@ export function Construtor({
       ) : null}
 
       <p className="-mt-1 text-xs text-text-light [text-wrap:pretty]">{medida.descricao}</p>
+      {escolha.medida === "mediaMensal" ? (
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+          <span className="text-xs font-semibold text-text-light">Dividir pelos meses</span>
+          <SegmentedControl
+            value={escolha.baseMensal}
+            onChange={(baseMensal) => mudar({ baseMensal })}
+            options={[
+              { value: "periodo", label: "Do período" },
+              { value: "inicio", label: "Desde que começou" },
+            ]}
+            className="w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:whitespace-nowrap"
+          />
+          <p className="text-xs text-text-light [text-wrap:pretty]">
+            {escolha.baseMensal === "inicio"
+              ? "Quem começou no meio do período é dividido só pelos meses desde o primeiro treino."
+              : "Todos divididos pelos mesmos meses: quem entrou depois aparece com média menor."}
+          </p>
+        </div>
+      ) : null}
       {aviso ? <InlineAlert tone="warning">{aviso}</InlineAlert> : null}
 
       <div className="flex flex-col gap-4 border-t border-border pt-4 lg:flex-row lg:items-center lg:justify-between">

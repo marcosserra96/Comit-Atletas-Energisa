@@ -1,4 +1,4 @@
-import { DIMENSOES, MEDIDAS, periodoAnterior, type ConfigAnalise, type Dimensao, type Medida, type Modo, type Periodo } from "./motor";
+import { DIMENSOES, MEDIDAS, periodoAnterior, type BaseMensal, type ConfigAnalise, type Dimensao, type Medida, type Modo, type Periodo } from "./motor";
 import type { TipoLancamento } from "@/lib/types";
 
 /**
@@ -26,6 +26,8 @@ export interface EscolhaAnalise {
   top: number | null;
   /** Com comparação: ordenar pelo valor ou pela variação. */
   ordem: "valor" | "variacao";
+  /** Média mensal de treinos: meses do período ou desde que o atleta começou. */
+  baseMensal: BaseMensal;
 }
 
 export const ESCOLHA_PADRAO: EscolhaAnalise = {
@@ -45,6 +47,7 @@ export const ESCOLHA_PADRAO: EscolhaAnalise = {
   minimo: null,
   top: null,
   ordem: "valor",
+  baseMensal: "periodo",
 };
 
 export const PERIODOS: Record<PresetPeriodo, string> = {
@@ -92,6 +95,7 @@ export function lerEscolha(busca: string): EscolhaAnalise {
     minimo: numero(p.get("min")),
     top: numero(p.get("top")),
     ordem: p.get("ordem") === "variacao" ? "variacao" : "valor",
+    baseMensal: p.get("base") === "inicio" ? "inicio" : "periodo",
   };
 }
 
@@ -117,6 +121,7 @@ export function escreverEscolha(e: EscolhaAnalise): string {
   if (e.minimo != null) p.set("min", String(e.minimo));
   if (e.top != null) p.set("top", String(e.top));
   if (e.ordem !== d.ordem) p.set("ordem", e.ordem);
+  if (e.medida === "mediaMensal" && e.baseMensal !== d.baseMensal) p.set("base", e.baseMensal);
   const s = p.toString();
   return s ? `?${s}` : "";
 }
@@ -282,6 +287,7 @@ export function configDaEscolha(e: EscolhaAnalise, p: PeriodoResolvido): ConfigA
     minimo: e.minimo,
     top: e.top,
     ordem: e.comparar ? e.ordem : "valor",
+    ...(e.medida === "mediaMensal" ? { baseMensal: e.baseMensal } : {}),
   };
 }
 
@@ -299,6 +305,7 @@ export const PRONTAS: AnalisePronta[] = [
   { id: "evolucao", titulo: "Maior evolução", descricao: "Quem mais aumentou os treinos em relação ao trimestre anterior", escolha: { medida: "treinos", linhas: "atleta", periodo: "trimestre", comparar: true, ordem: "variacao" } },
   { id: "aderencia", titulo: "Aderência", descricao: "Treinos feitos ÷ previstos, por atleta", escolha: { medida: "aderencia", linhas: "atleta", periodo: "trimestre" } },
   { id: "constancia", titulo: "Constância no ano", descricao: "Treinos de cada atleta, mês a mês", escolha: { medida: "treinos", linhas: "atleta", colunas: "mes", periodo: "ano" } },
+  { id: "media-mensal", titulo: "Média mensal de treinos", descricao: "Treinos por mês de cada atleta no ano, desde que começou", escolha: { medida: "mediaMensal", linhas: "atleta", periodo: "ano", baseMensal: "inicio" } },
   { id: "km", titulo: "Mais quilômetros", descricao: "Km por atleta no ano", escolha: { medida: "km", linhas: "atleta", periodo: "ano" } },
   { id: "provas", titulo: "Provas", descricao: "Participações em eventos no ano", escolha: { medida: "provas", linhas: "atleta", periodo: "ano", minimo: 1 } },
   { id: "modalidades", titulo: "Corrida × Bike", descricao: "Média de treinos por atleta, mês a mês", escolha: { medida: "treinos", linhas: "mes", colunas: "equipe", periodo: "ano", modo: "media" } },

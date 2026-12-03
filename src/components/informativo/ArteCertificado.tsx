@@ -169,7 +169,8 @@ function Corpo({
   const tinta = escuro ? C.branco : C.tinta;
   const suave = escuro ? "rgba(255,255,255,.72)" : C.tintaSuave;
   const destaque = escuro ? C.ouro : C.royal;
-  const temSegunda = !!textos.assinatura2.trim();
+  const semAssinaturas = !!textos.semAssinaturas;
+  const temSegunda = !semAssinaturas && !!textos.assinatura2.trim();
   return (
     <div style={{ position: "relative", width: largura, height: "100%", margin: "0 auto", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" }}>
       {logo}
@@ -182,17 +183,26 @@ function Corpo({
         <Rico texto={textos.texto} cor={destaque} />
       </div>
       {temSegunda && textos.data ? <div style={{ marginTop: 22, fontFamily: TEXTO, fontWeight: 600, fontSize: 26, color: suave }}>{textos.data}</div> : null}
-      <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
-        <Assinatura nome={textos.assinatura1} cargo={textos.cargo1} cor={tinta} corSuave={suave} />
-        <div style={{ marginBottom: -20 }}>
-          <Selo colocacao={colocacao} escuro={escuro} />
+      {semAssinaturas && textos.data ? <div style={{ marginTop: 30, fontFamily: TEXTO, fontWeight: 600, fontSize: 28, letterSpacing: 0.5, color: suave }}>{textos.data}</div> : null}
+      {semAssinaturas ? (
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", justifyContent: "center" }}>
+          <div style={{ marginBottom: -20 }}>
+            <Selo colocacao={colocacao} escuro={escuro} />
+          </div>
         </div>
-        {temSegunda ? (
-          <Assinatura nome={textos.assinatura2} cargo={textos.cargo2} cor={tinta} corSuave={suave} />
-        ) : (
-          <Assinatura nome={textos.data} cargo="" cor={tinta} corSuave={suave} />
-        )}
-      </div>
+      ) : (
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
+          <Assinatura nome={textos.assinatura1} cargo={textos.cargo1} cor={tinta} corSuave={suave} />
+          <div style={{ marginBottom: -20 }}>
+            <Selo colocacao={colocacao} escuro={escuro} />
+          </div>
+          {temSegunda ? (
+            <Assinatura nome={textos.assinatura2} cargo={textos.cargo2} cor={tinta} corSuave={suave} />
+          ) : (
+            <Assinatura nome={textos.data} cargo="" cor={tinta} corSuave={suave} />
+          )}
+        </div>
+      )}
     </div>
   );
 }

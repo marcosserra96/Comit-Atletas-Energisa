@@ -145,3 +145,46 @@ test("mês a mês com comparação casa pela posição do mês", () => {
   // Maio (2º mês do anterior) tem 1 treino da ana; casa com agosto.
   assert.deepEqual(r.linhas.map((l) => [l.chave, l.anterior]), [["2026-07", 0], ["2026-08", 1], ["2026-09", 0]]);
 });
+
+test("média mensal de treinos: pelo período ou desde que o atleta começou", () => {
+  const d: DadosAnalise = {
+    hoje: "2026-12-15",
+    atletas: [atleta("vet", { entrouNaEquipeEm: "2025-03-01" }), atleta("novo", { entrouNaEquipeEm: "2026-07-10" }), atleta("parado", { entrouNaEquipeEm: "2026-11-20" })],
+    lancamentos: [
+      lanc("vet", "2025-05-02"),
+      ...["2026-01-10", "2026-03-10", "2026-05-10", "2026-07-10", "2026-09-10", "2026-11-10"].map((x) => lanc("vet", x)),
+      // Primeiro treino em julho (dia 20): conta desde 1º de julho.
+      ...["2026-07-20", "2026-08-03", "2026-08-10", "2026-09-01", "2026-10-01", "2026-12-01"].map((x) => lanc("novo", x)),
+    ],
+    resumos: [],
+  };
+  // Ano até hoje (15/12): 11 meses inteiros + metade de dezembro = 11,5 meses.
+  const cfg = { ...base, medida: "mediaMensal" as const, periodo: { de: "2026-01-01", ate: "2026-12-15" } };
+  const porPeriodo = executarAnalise(cfg, d);
+  const valor = (r: typeof porPeriodo, id: string) => r.linhas.find((l) => l.chave === id);
+  assert.equal(valor(porPeriodo, "vet")?.valor, 0.5); // 6 / 11,5
+  assert.equal(valor(porPeriodo, "vet")?.meses, 11.5);
+  assert.equal(valor(porPeriodo, "novo")?.valor, 0.5);
+
+  const desdeInicio = executarAnalise({ ...cfg, baseMensal: "inicio" }, d);
+  // Veterano começou antes do período: mesmo resultado.
+  assert.equal(valor(desdeInicio, "vet")?.valor, 0.5);
+  // Novo: julho a 15/12 = 5,5 meses → 6 / 5,5.
+  assert.equal(valor(desdeInicio, "novo")?.meses, 5.5);
+  assert.equal(valor(desdeInicio, "novo")?.valor, 1.1);
+  // Nunca treinou: conta da entrada (novembro), 0 treinos.
+  assert.equal(valor(desdeInicio, "parado")?.valor, 0);
+  // Por equipe: a média dos atletas.
+  assert.equal(executarAnalise({ ...cfg, baseMensal: "inicio", linhas: "equipe" }, d).linhas[0].valor, 0.5);
+});
+
+test("média mensal: menos de um mês conta como um, e escolha na URL", async () => {
+  const { mesesNaMedia, inicioDaMedia } = await import("../src/lib/analises/motor");
+  assert.equal(mesesNaMedia("2026-12-01", "2026-12-03"), 1);
+  assert.equal(mesesNaMedia("2026-01-01", "2026-03-31"), 3);
+  assert.equal(inicioDaMedia("inicio", { de: "2026-01-01", ate: "2026-06-30" }, "2026-08-02", null), null);
+  assert.equal(inicioDaMedia("inicio", { de: "2026-01-01", ate: "2026-06-30" }, "2024-08-02", null), "2026-01-01");
+  const e = { ...ESCOLHA_PADRAO, medida: "mediaMensal" as const, baseMensal: "inicio" as const };
+  assert.deepEqual(lerEscolha(escreverEscolha(e)), e);
+  assert.equal(escreverEscolha({ ...ESCOLHA_PADRAO, baseMensal: "inicio" }), "");
+});

@@ -190,7 +190,11 @@ export function TabelaResultado({ resultado, medida, rotuloLinha, comparando, po
               {mostrarPosicao ? <td className="px-3 py-2.5 tabular-nums text-text-light">{l.valor || porVariacao ? `${posicoes.get(l.chave)}º` : ""}</td> : null}
               <td className="px-3 py-2.5">
                 <RotuloAbrivel l={l} onAbrir={onAbrirLinha} />
-                {l.detalhe ? <span className="ml-2 text-xs text-text-light">{l.detalhe}</span> : null}
+                {l.detalhe || l.meses != null ? (
+                  <span className="ml-2 text-xs text-text-light">
+                    {[l.detalhe, l.meses != null ? `em ${formatNumero(l.meses, l.meses % 1 ? 1 : 0)} ${l.meses === 1 ? "mês" : "meses"}` : null].filter(Boolean).join(" · ")}
+                  </span>
+                ) : null}
               </td>
               <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-text">{formatValor(medida, l.valor)}</td>
               {comparando ? <td className="px-3 py-2.5 text-right tabular-nums text-text-secondary">{formatValor(medida, l.anterior)}</td> : null}

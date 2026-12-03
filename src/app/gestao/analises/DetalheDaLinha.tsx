@@ -20,6 +20,7 @@ const COMO_CONTA: Partial<Record<Medida, string>> = {
   provas: "Só os lançamentos do tipo Evento.",
   maiorDistancia: "Do mais longo para o mais curto: o primeiro é o número da análise.",
   mesesComTreino: "Conta os meses distintos com pelo menos um treino.",
+  mediaMensal: "Os treinos da lista divididos pelos meses considerados. O mês em andamento conta só os dias que já passaram.",
 };
 
 /**
