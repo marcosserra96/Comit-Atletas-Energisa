@@ -571,8 +571,13 @@ export async function gerarPptxDosSlides(params: {
             const e = r0.width / L || 1;
             const x = r0.left + (c.x + c.w / 2) * e;
             const y = r0.top + (c.y + c.h / 2) * e;
-            const topo = document.elementsFromPoint(x, y).find((el) => no.contains(el) && !transparente(el));
-            return !!topo && !(topo instanceof HTMLImageElement) && !topo.contains(c.origem);
+            // Descendo do topo: achar o próprio texto primeiro = nada por cima dele.
+            for (const el of document.elementsFromPoint(x, y)) {
+              if (!no.contains(el)) continue;
+              if (el === c.origem || el.contains(c.origem) || c.origem.contains(el)) return false;
+              if (!transparente(el) && !(el instanceof HTMLImageElement)) return true;
+            }
+            return false;
           }),
         ),
       );
