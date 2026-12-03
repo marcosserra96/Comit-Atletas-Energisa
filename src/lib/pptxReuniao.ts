@@ -259,6 +259,57 @@ function esconderDurante(pintores: HTMLElement[], escondidos: HTMLElement[]) {
     });
 }
 
+/** Separa a lista do box-shadow (vírgulas fora de parênteses). */
+export function partesDaSombra(css: string) {
+  const partes: string[] = [];
+  let nivel = 0;
+  let atual = "";
+  for (const ch of css) {
+    if (ch === "(") nivel++;
+    if (ch === ")") nivel--;
+    if (ch === "," && nivel === 0) {
+      partes.push(atual.trim());
+      atual = "";
+    } else atual += ch;
+  }
+  if (atual.trim()) partes.push(atual.trim());
+  return partes;
+}
+
+/** Aro feito com sombra ("0 0 0 8px cor"): devolve espessura e cor; senão, null. */
+export function aroDaSombra(parte: string): { espessura: number; cor: string } | null {
+  const cor = /(rgba?\([^)]*\)|#[0-9a-f]{3,8})/i.exec(parte)?.[1];
+  const numeros = parte.replace(cor ?? "", "").trim().split(/\s+/).filter((x) => /^-?[\d.]+px$/.test(x)).map((x) => parseFloat(x));
+  if (!cor || parte.includes("inset") || numeros.length !== 4) return null;
+  const [dx, dy, blur, spread] = numeros;
+  return dx === 0 && dy === 0 && blur === 0 && spread > 0 ? { espessura: spread, cor } : null;
+}
+
+/**
+ * O Safari desenha fora do lugar o aro feito com sombra (o "meio círculo" atrás
+ * da foto do pódio). Enquanto desenha, o aro vira contorno (outline), que fica
+ * no mesmo lugar em qualquer navegador.
+ */
+function aroSemSombra(raiz: HTMLElement) {
+  const trocados: { el: HTMLElement; antes: string | null }[] = [];
+  for (const el of raiz.querySelectorAll<HTMLElement>("*")) {
+    const sombra = getComputedStyle(el).boxShadow;
+    if (!sombra || sombra === "none") continue;
+    const partes = partesDaSombra(sombra);
+    const aro = partes.map(aroDaSombra).find((a) => a);
+    if (!aro) continue;
+    trocados.push({ el, antes: el.getAttribute("style") });
+    el.style.setProperty("box-shadow", partes.filter((p) => !aroDaSombra(p)).join(", ") || "none", "important");
+    el.style.setProperty("outline", `${aro.espessura}px solid ${aro.cor}`, "important");
+    el.style.setProperty("outline-offset", "0px", "important");
+  }
+  return () =>
+    trocados.forEach(({ el, antes }) => {
+      if (antes === null) el.removeAttribute("style");
+      else el.setAttribute("style", antes);
+    });
+}
+
 /** Espera as imagens do slide carregarem (fotos, QR) antes de desenhar. */
 export async function esperarImagens(nos: (HTMLElement | null | undefined)[]) {
   const imgs = nos.flatMap((n) => (n ? [...n.querySelectorAll("img")] : []));
@@ -528,6 +579,8 @@ export async function gerarPptxDosSlides(params: {
       const desenhos = (await Promise.all(imgs.map(async (img) => ({ img, d: await imagemComoAparece(img, no) })))).filter((x) => x.d);
       const soltas = desenhos.map((x) => x.img);
       const porCima = porCimaDasImagens(no, soltas);
+      // Daqui até o fundo, os aros de sombra viram contorno (ver aroSemSombra).
+      const restaurarAros = aroSemSombra(no);
 
       /**
        * Desenha o slide só com `mostrar` visível (sem textos, fotos soltas e o que
@@ -580,6 +633,7 @@ export async function gerarPptxDosSlides(params: {
         s.background = { data: await toJpeg(no, { width: L, height: A, pixelRatio: 1, quality: 0.9, cacheBust: true }) };
       } finally {
         restaurar();
+        restaurarAros();
       }
 
       for (const g of grupos) {
