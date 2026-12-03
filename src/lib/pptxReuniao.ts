@@ -285,10 +285,13 @@ export function aroDaSombra(parte: string): { espessura: number; cor: string } |
   return dx === 0 && dy === 0 && blur === 0 && spread > 0 ? { espessura: spread, cor } : null;
 }
 
+const NO_SAFARI = typeof navigator !== "undefined" && /^((?!chrome|chromium|crios|edg|android).)*safari/i.test(navigator.userAgent);
+
 /**
- * O Safari desenha fora do lugar o aro feito com sombra (o "meio círculo" atrás
- * da foto do pódio). Enquanto desenha, o aro vira contorno (outline), que fica
- * no mesmo lugar em qualquer navegador.
+ * O Safari desenha fora do lugar as sombras (box-shadow) ao gerar a imagem: o
+ * aro vira um disco deslocado e a sombra vira um quadrado escuro ao lado.
+ * Enquanto desenha, o aro vira contorno (outline), que fica no mesmo lugar em
+ * qualquer navegador; no Safari, as outras sombras saem.
  */
 function aroSemSombra(raiz: HTMLElement) {
   const trocados: { el: HTMLElement; antes: string | null }[] = [];
@@ -297,11 +300,13 @@ function aroSemSombra(raiz: HTMLElement) {
     if (!sombra || sombra === "none") continue;
     const partes = partesDaSombra(sombra);
     const aro = partes.map(aroDaSombra).find((a) => a);
-    if (!aro) continue;
+    if (!aro && !NO_SAFARI) continue;
     trocados.push({ el, antes: el.getAttribute("style") });
-    el.style.setProperty("box-shadow", partes.filter((p) => !aroDaSombra(p)).join(", ") || "none", "important");
-    el.style.setProperty("outline", `${aro.espessura}px solid ${aro.cor}`, "important");
-    el.style.setProperty("outline-offset", "0px", "important");
+    el.style.setProperty("box-shadow", NO_SAFARI ? "none" : partes.filter((p) => !aroDaSombra(p)).join(", ") || "none", "important");
+    if (aro) {
+      el.style.setProperty("outline", `${aro.espessura}px solid ${aro.cor}`, "important");
+      el.style.setProperty("outline-offset", "0px", "important");
+    }
   }
   return () =>
     trocados.forEach(({ el, antes }) => {
@@ -587,7 +592,8 @@ export async function gerarPptxDosSlides(params: {
        * vai em outra camada) e recorta a área deles: mesmas coordenadas do fundo.
        */
       const camada = async (mostrar: HTMLElement[], esconder: HTMLElement[], folga: number) => {
-        const r = mostrar.map((el) => retanguloNoSlide(el, no)).filter((q) => q.w >= 2 && q.h >= 2);
+        // A área inclui o que transborda (o brilho atrás do campeão é bem maior que o lugar).
+        const r = mostrar.flatMap((el) => [el, ...el.querySelectorAll<HTMLElement>("*")]).map((el) => retanguloNoSlide(el, no)).filter((q) => q.w >= 2 && q.h >= 2);
         if (r.length === 0) return null;
         const x1 = Math.max(0, Math.min(...r.map((q) => q.x)) - folga);
         const y1 = Math.max(0, Math.min(...r.map((q) => q.y)) - folga);
