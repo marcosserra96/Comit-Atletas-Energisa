@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useMenuRecolhidoPedido } from "@/lib/layout/menuRecolhido";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -96,7 +97,17 @@ export function StaffSidebar({
   const foto = useFotoAtleta(atleta);
   const painelRef = useRef<HTMLElement>(null);
   const gestos = useGavetaMobile(mobileOpen, onCloseMobile, painelRef);
-  const [collapsed, setCollapsed] = useState(false);
+  const [recolhidoPorEscolha, setRecolhidoPorEscolha] = useState(false);
+  // Tela que pede espaço (editor de apresentações): recolhido, a não ser que a pessoa abra.
+  const pedido = useMenuRecolhidoPedido();
+  const [abertoNoPedido, setAbertoNoPedido] = useState(false);
+  const [pedidoAnterior, setPedidoAnterior] = useState(pedido);
+  if (pedido !== pedidoAnterior) {
+    setPedidoAnterior(pedido);
+    setAbertoNoPedido(false);
+  }
+  const collapsed = pedido ? !abertoNoPedido : recolhidoPorEscolha;
+  const setCollapsed = (f: (c: boolean) => boolean) => (pedido ? setAbertoNoPedido(!f(collapsed)) : setRecolhidoPorEscolha(f));
   const tambemAtleta = souTambemAtleta(usuario, atleta);
   const IconModalidade = atleta.equipe === "bicicleta" ? Bike : Footprints;
   const podeVer = (item: ItemMenu) =>
