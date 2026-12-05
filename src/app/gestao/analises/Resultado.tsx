@@ -5,22 +5,9 @@ import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatNumero } from "@/lib/format";
 import { MEDIDAS, temOrdemNatural, variacao, type Dimensao, type LinhaResultado, type Medida, type ResultadoAnalise } from "@/lib/analises/motor";
+import { formatValor, formatVariacao } from "@/lib/analises/formatar";
 
-export function formatValor(medida: Medida, v: number | null | undefined) {
-  if (v == null) return "—";
-  const u = MEDIDAS[medida].unidade;
-  if (u === "%") return `${formatNumero(v, 0)}%`;
-  if (u === "km") return `${formatNumero(v, 1)} km`;
-  return formatNumero(v, 1);
-}
-
-export function formatVariacao(medida: Medida, atual: number | null | undefined, anterior: number | null | undefined) {
-  const v = variacao(atual, anterior);
-  if (!v) return null;
-  const sinal = v.abs > 0 ? "+" : v.abs < 0 ? "−" : "";
-  const abs = MEDIDAS[medida].unidade === "%" ? `${formatNumero(Math.abs(v.abs), 0)} p.p.` : formatValor(medida, Math.abs(v.abs));
-  return { texto: `${sinal}${abs}`, pct: v.pct == null ? null : `${v.pct > 0 ? "+" : v.pct < 0 ? "−" : ""}${Math.abs(v.pct)}%`, tom: v.abs > 0 ? "sobe" : v.abs < 0 ? "desce" : "igual" };
-}
+export { formatValor, formatVariacao };
 
 function Variacao({ medida, atual, anterior, className }: { medida: Medida; atual: number | null | undefined; anterior: number | null | undefined; className?: string }) {
   const v = formatVariacao(medida, atual, anterior);

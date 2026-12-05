@@ -85,6 +85,7 @@ import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReunia
 import { CamadaDeEdicao, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
 import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
 import { atletasDosElementos, usaNumerosDoAno, validarOrdem, type ElementoSlide } from "@/lib/slidePersonalizado";
+import { analiseParaSlide, type AnaliseNoSlide } from "@/lib/analises/noSlide";
 import { GaleriaDeApresentacoes } from "@/components/reuniao/GaleriaDeApresentacoes";
 import { CopiaDeSeguranca, EnquadrarFoto, ForaDaApresentacao, NumerosDaReuniao, PessoasDaSecao } from "@/components/reuniao/AjustesDaReuniao";
 import type { AtletaDoc, EventoDoc, HistoricoMensalDoc, HistoricoPontoDoc, RegraPontuacaoDoc } from "@/lib/types";
@@ -382,9 +383,15 @@ export default function ReuniaoResultadosPage() {
     show("success", "Cópia criada com o período e a reunião da agenda atuais. Ela salva sozinha.");
   }
 
-  const abrirNoEditorRef = useRef((r: Rascunho) => abrirNoEditor(r, false));
+  const abrirNoEditorRef = useRef((r: Rascunho, slide?: string) => {
+    abrirNoEditor(r, false);
+    if (slide) setSelecao({ secao: slide, chave: null });
+  });
   useEffect(() => {
-    abrirNoEditorRef.current = (r: Rascunho) => abrirNoEditor(r, false);
+    abrirNoEditorRef.current = (r: Rascunho, slide?: string) => {
+      abrirNoEditor(r, false);
+      if (slide) setSelecao({ secao: slide, chave: null });
+    };
   });
 
   // Nada aberto: a galeria de apresentações.
@@ -440,6 +447,25 @@ export default function ReuniaoResultadosPage() {
 
   const eventoId = rascunho?.eventoId;
   const evento = useMemo(() => dados.eventos?.find((e) => e.id === eventoId) ?? null, [dados.eventos, eventoId]);
+
+  // Bloco "Análise" dos slides personalizados: a mesma conta da tela de Análises,
+  // com os dados que esta tela já carregou. Guardada por consulta enquanto os dados não mudam.
+  const analiseNoSlide = useMemo(() => {
+    if (!dados.pronto) return undefined;
+    const cache = new Map<string, AnaliseNoSlide>();
+    const trimestres = ordenarTrimestres(dados.calendario!.trimestres).map((t) => ({ nome: t.nome, inicio: t.inicio, fim: t.fim }));
+    const criterios = new Map(dados.regras!.map((r) => [r.id, r.descricao]));
+    const entrada = { atletas: dados.atletas!, lancamentos: dados.lancamentos!, resumos: dados.mensais!, regrasTreino: dados.regrasTreino!, diasTreino, hoje: hojeReal };
+    return (consulta: string, linhas: number) => {
+      const chave = `${linhas}|${consulta}`;
+      let r = cache.get(chave);
+      if (!r) {
+        r = analiseParaSlide(consulta, { dados: entrada, trimestres, criterios }, linhas);
+        cache.set(chave, r);
+      }
+      return r;
+    };
+  }, [dados.pronto, dados.calendario, dados.regras, dados.atletas, dados.lancamentos, dados.mensais, dados.regrasTreino, diasTreino, hojeReal]);
 
   const calculo = useMemo(() => {
     if (!dados.pronto || !rascunho) return null;
@@ -548,6 +574,7 @@ export default function ReuniaoResultadosPage() {
       ano: blocoAno,
       premios,
       pessoas: new Map(atletas.map((a) => [a.id, { nome: a.nome, equipe: a.equipe === "corrida" || a.equipe === "bicicleta" ? a.equipe : null, fotoVersao: a.fotoVersao }])),
+      analise: analiseNoSlide,
     });
     const comFoto = [
       ...novos,
@@ -559,7 +586,7 @@ export default function ReuniaoResultadosPage() {
       ...slides.flatMap((sl) => (sl.tipo === "personalizado" ? atletasDosElementos(sl.elementos) : [])),
     ];
     return { slides, novos, corrida, bicicleta, comFoto, itensDestaque, desafiosDoPeriodo, premios };
-  }, [dados, rascunho, evento, hojeReal, desafios, diasTreino]);
+  }, [dados, rascunho, evento, hojeReal, desafios, diasTreino, analiseNoSlide]);
 
   const presentes = usePresentesNaReuniao(evento?.id ?? null);
   const presentesSorteio = useMemo(() => presentes?.map((p) => ({ id: p.atletaId, nome: p.nome, equipe: p.equipe })) ?? null, [presentes]);
@@ -774,8 +801,10 @@ export default function ReuniaoResultadosPage() {
       if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
       return;
     }
+    // ?slide=…: já abre nesse slide (vindo de Análises).
+    const slide = new URLSearchParams(window.location.search).get("slide");
     window.history.replaceState(null, "", window.location.pathname);
-    abrirNoEditorRef.current(r);
+    abrirNoEditorRef.current(r, slide && r.secoes.some((x) => x.id === slide) ? slide : undefined);
   }, [salvas]);
 
   // Saindo com algo por salvar: o navegador pergunta antes.

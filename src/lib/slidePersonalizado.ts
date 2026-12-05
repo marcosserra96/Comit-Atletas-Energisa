@@ -9,6 +9,7 @@
 import { idDoAtleta } from "@/lib/modalidade";
 import { formatNumero, formatPontos, plural } from "@/lib/format";
 import type { Modalidade } from "@/lib/types";
+import type { AnaliseNoSlide } from "@/lib/analises/noSlide";
 
 export const LARGURA_SLIDE = 1920;
 export const ALTURA_SLIDE = 1080;
@@ -16,7 +17,7 @@ export const MAX_ELEMENTOS = 40;
 export const MAX_FOTOS_GRUPO = 24;
 const TAMANHO_MINIMO = 24;
 
-export type TipoElemento = "texto" | "imagem" | "forma" | "atleta" | "numero" | "ranking" | "fotos";
+export type TipoElemento = "texto" | "imagem" | "forma" | "atleta" | "numero" | "ranking" | "fotos" | "analise";
 export type EfeitoEntrada = "nenhum" | "aparece" | "subir" | "esquerda" | "direita" | "zoom";
 /** "abrir": entra quando o slide abre; "clique": no próximo clique; "junto": com o anterior. */
 export type QuandoEntra = "abrir" | "clique" | "junto";
@@ -112,7 +113,26 @@ export interface ElementoFotos extends Caixa {
   forma: "circulo" | "quadrado";
 }
 
-export type ElementoSlide = ElementoTexto | ElementoImagem | ElementoForma | ElementoAtleta | ElementoNumero | ElementoRanking | ElementoFotos;
+export interface ElementoAnalise extends Caixa {
+  tipo: "analise";
+  /** A consulta da tela de Análises ("?medida=km&por=mes…"). */
+  consulta: string;
+  /** Nome que veio junto (análise salva ou pronta); o título do bloco usa ele se não houver outro. */
+  nome: string;
+  /** Título escrito pelo comitê (vazio = o nome ou o título automático). */
+  titulo: string;
+  mostrarTitulo: boolean;
+  visual: "barras" | "tabela";
+  /** Quantas linhas aparecem (meses e dias da semana vão inteiros). */
+  linhas: number;
+  /** Cor das barras (null = a do tema). */
+  cor: string | null;
+}
+
+export type ElementoSlide = ElementoTexto | ElementoImagem | ElementoForma | ElementoAtleta | ElementoNumero | ElementoRanking | ElementoFotos | ElementoAnalise;
+
+/** Mesma regra das análises salvas: só o "?…" da URL, curto e sem caracteres estranhos. */
+export const consultaValida = (v: unknown): v is string => typeof v === "string" && v.length <= 1000 && /^\?[\w%=&.,~+-]*$/.test(v);
 
 export interface FundoPersonalizado {
   /** "claro"/"escuro": a moldura do tema; "cor": cor sólida; "imagem": uma imagem sua. */
@@ -133,6 +153,7 @@ export const NOMES_ELEMENTO: Record<TipoElemento, string> = {
   numero: "Número",
   ranking: "Ranking",
   fotos: "Fotos de atletas",
+  analise: "Análise",
 };
 
 export const EFEITOS: { id: EfeitoEntrada; nome: string }[] = [
@@ -157,7 +178,7 @@ function novoId() {
 }
 
 /** Elemento novo, no meio do slide, com um tamanho bom para o tipo. */
-export function novoElemento(tipo: TipoElemento, extra: { imagemId?: string; proporcao?: number; titulo?: boolean } = {}): ElementoSlide {
+export function novoElemento(tipo: TipoElemento, extra: { imagemId?: string; proporcao?: number; titulo?: boolean; consulta?: string; nome?: string } = {}): ElementoSlide {
   const centro = (l: number, a: number) => ({ id: novoId(), x: Math.round((LARGURA_SLIDE - l) / 2), y: Math.round((ALTURA_SLIDE - a) / 2), l, a });
   switch (tipo) {
     case "texto":
@@ -180,6 +201,8 @@ export function novoElemento(tipo: TipoElemento, extra: { imagemId?: string; pro
       return { ...centro(760, 620), tipo, equipe: "corrida", criterio: "pontos", quantos: 5, periodo: "reuniao", fotos: true };
     case "fotos":
       return { ...centro(1200, 420), tipo, atletaIds: [], nomes: true, forma: "circulo" };
+    case "analise":
+      return { ...centro(1400, 720), tipo, consulta: extra.consulta ?? "?", nome: extra.nome ?? "", titulo: "", mostrarTitulo: true, visual: "barras", linhas: 8, cor: null };
   }
 }
 
@@ -218,7 +241,7 @@ function validarEntrada(v: unknown): EntradaElemento | undefined {
 export function validarElemento(v: unknown): ElementoSlide | null {
   if (!v || typeof v !== "object") return null;
   const e = v as Record<string, unknown>;
-  const tipo = um(e.tipo, ["texto", "imagem", "forma", "atleta", "numero", "ranking", "fotos"] as const, "texto");
+  const tipo = um(e.tipo, ["texto", "imagem", "forma", "atleta", "numero", "ranking", "fotos", "analise"] as const, "texto");
   if (e.tipo !== tipo) return null;
   const entrada = validarEntrada(e.entrada);
   const base = limitarCaixa({
@@ -264,6 +287,19 @@ export function validarElemento(v: unknown): ElementoSlide | null {
         atletaIds: [...new Set((Array.isArray(e.atletaIds) ? e.atletaIds : []).map(idValido).filter((x): x is string => !!x))].slice(0, MAX_FOTOS_GRUPO),
         nomes: e.nomes !== false,
         forma: um(e.forma, ["circulo", "quadrado"] as const, "circulo"),
+      };
+    case "analise":
+      if (!consultaValida(e.consulta)) return null;
+      return {
+        ...caixa,
+        tipo,
+        consulta: e.consulta,
+        nome: texto(e.nome, 80),
+        titulo: texto(e.titulo, 120),
+        mostrarTitulo: e.mostrarTitulo !== false,
+        visual: um(e.visual, ["barras", "tabela"] as const, "barras"),
+        linhas: Math.round(num(e.linhas, 1, 20, 8)),
+        cor: cor(e.cor),
       };
   }
 }
@@ -391,7 +427,8 @@ export type DadosDoElemento =
   | { tipo: "atleta"; atleta: AtletaResolvido | null }
   | { tipo: "numero"; valor: string; rotulo: string }
   | { tipo: "ranking"; titulo: string; linhas: LinhaRanking[] }
-  | { tipo: "fotos"; pessoas: { id: string; nome: string; fotoVersao?: number }[] };
+  | { tipo: "fotos"; pessoas: { id: string; nome: string; fotoVersao?: number }[] }
+  | { tipo: "analise"; analise: AnaliseNoSlide | null };
 
 export type ElementoResolvido = ElementoSlide & { dados?: DadosDoElemento; entrou?: Entrou };
 
@@ -441,7 +478,13 @@ export function rotuloDoNumero(dado: DadoGeral, equipe: EquipeDoDado) {
 
 export function resolverElementos(
   elementos: readonly ElementoSlide[],
-  ctx: { reuniao: NumerosDoPeriodo; ano?: NumerosDoPeriodo | null; pessoas?: ReadonlyMap<string, PessoaDoSlide> },
+  ctx: {
+    reuniao: NumerosDoPeriodo;
+    ano?: NumerosDoPeriodo | null;
+    pessoas?: ReadonlyMap<string, PessoaDoSlide>;
+    /** Calcula uma análise com os dados do dia (null enquanto os dados não chegaram). */
+    analise?: (consulta: string, linhas: number) => AnaliseNoSlide | null;
+  },
   ordem?: readonly string[],
 ): { elementos: ElementoResolvido[]; passos: number } {
   const { porId, passos } = calcularEntradas(elementos, ordem);
@@ -507,6 +550,8 @@ export function resolverElementos(
             return p ? [{ id, nome: p.nome, fotoVersao: p.fotoVersao }] : [];
           }),
         });
+      case "analise":
+        return com({ tipo: "analise", analise: ctx.analise?.(el.consulta, el.linhas) ?? null });
       default:
         return { ...el, ...(entrou ? { entrou } : {}) };
     }
@@ -537,6 +582,7 @@ export function nomeDoElemento(el: ElementoSlide, nomeDoAtleta?: (id: string) =>
   if (el.tipo === "numero") return `${base} · ${el.rotulo.trim() || rotuloDoNumero(el.dado, el.equipe)}`;
   if (el.tipo === "ranking") return `${base} · ${NOME_EQUIPE[el.equipe]}`;
   if (el.tipo === "fotos") return `${base} · ${el.atletaIds.length}`;
+  if (el.tipo === "analise") return `${base} · ${el.titulo.trim() || el.nome || "sem nome"}`;
   if (el.tipo === "forma") return el.forma === "circulo" ? "Círculo" : el.forma === "linha" ? "Linha" : "Retângulo";
   return base;
 }
