@@ -79,6 +79,19 @@ export function textoVisivel(texto: string, whiteSpace: string, transformacao: s
 const BLOCOS_INLINE = new Set(["inline", "contents"]);
 
 /** O bloco do texto: o elemento mais próximo que não é inline (uma caixa no PowerPoint por bloco). */
+/**
+ * Quanto um elemento está aumentado em relação à raiz do slide (o "tamanho" das
+ * partes de um slide pronto usa `scale`): o tamanho calculado da fonte não inclui isso.
+ */
+function zoomNaRaiz(el: Element, raiz: Element) {
+  const fator = (x: Element) => {
+    const largura = (x as HTMLElement).offsetWidth;
+    return largura > 0 ? x.getBoundingClientRect().width / largura : 1;
+  };
+  const f = fator(el) / (fator(raiz) || 1);
+  return Number.isFinite(f) && f > 0.2 && f < 5 ? Math.round(f * 100) / 100 : 1;
+}
+
 function blocoDe(el: Element, raiz: Element) {
   let atual: Element | null = el;
   while (atual && atual !== raiz) {
@@ -157,7 +170,7 @@ export function extrairTextos(raiz: HTMLElement): { caixas: CaixaDeTexto[]; pint
         topos.push(q.top);
         if (primeiroTopo === Infinity) primeiroTopo = q.top;
       }
-      maiorFonte = Math.max(maiorFonte, parseFloat(getComputedStyle(t.parentElement!).fontSize) || 0);
+      maiorFonte = Math.max(maiorFonte, (parseFloat(getComputedStyle(t.parentElement!).fontSize) || 0) * zoomNaRaiz(t.parentElement!, raiz));
     }
     if (!Number.isFinite(x1)) continue;
     // Fora do slide (cortado por overflow): não vai.
@@ -189,7 +202,8 @@ export function extrairTextos(raiz: HTMLElement): { caixas: CaixaDeTexto[]; pint
           text: parte,
           options: {
             ...fonteDoPeso(primeiraFonte(cs.fontFamily), Number(cs.fontWeight) || 400),
-            fontSize: Math.round((parseFloat(cs.fontSize) || 16) * PT * 10) / 10,
+            // Parte com tamanho mudado (zoom no CSS): o tamanho calculado não inclui o zoom.
+            fontSize: Math.round((parseFloat(cs.fontSize) || 16) * zoomNaRaiz(pai, raiz) * PT * 10) / 10,
             italic: cs.fontStyle === "italic",
             ...cor,
             ...(Number.isFinite(espacamento) && espacamento !== 0 ? { charSpacing: Math.round(espacamento * PT * 10) / 10 } : {}),

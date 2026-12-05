@@ -206,6 +206,7 @@ export function CamadaDeEdicao({
     <div
       ref={ref}
       aria-hidden="true"
+      data-camada-edicao=""
       onPointerDown={(e) => {
         if (e.button !== 0 || transparente) return;
         e.stopPropagation();
@@ -336,6 +337,76 @@ export function parteSobOMouse(raiz: HTMLElement, x: number, y: number): { camin
   const indices: number[] = [];
   for (let n: HTMLElement = escolhido; n !== raiz; n = n.parentElement!) indices.unshift(Array.prototype.indexOf.call(n.parentElement!.children, n));
   return { caminho: indices.join("."), caixa: escolhido.getBoundingClientRect() };
+}
+
+/**
+ * A parte de um slide pronto num ponto da tela (para escolher e mudar o
+ * tamanho). `dentro` é a área do slide no editor (onde está a camada de edição).
+ */
+export function parteNoPonto(dentro: HTMLElement, x: number, y: number, atual: string | null = null): string | null {
+  const camada = dentro.querySelector<HTMLElement>("[data-camada-edicao]");
+  const raiz = raizDoSlide(camada);
+  if (!raiz) return null;
+  // Clicou de novo dentro da parte escolhida: desce um nível (como entrar num grupo no PowerPoint).
+  if (atual) {
+    let no: Element | null = raiz;
+    for (const i of atual.split(".")) no = no?.children[Number(i)] ?? null;
+    const alvo = document.elementsFromPoint(x, y).find((el) => no?.contains(el) && el !== no && !el.closest("[data-camada-extras]"));
+    if (no && alvo) {
+      let filho: Element = alvo;
+      while (filho.parentElement && filho.parentElement !== no) filho = filho.parentElement;
+      // Texto em linha (span) não muda de tamanho com `scale`: a parte é sempre um bloco.
+      const emLinha = (el: Element) => getComputedStyle(el).display === "inline";
+      if (filho.parentElement === no && !emLinha(filho)) {
+        // Filho único que ocupa a parte toda não muda nada: desce até onde há escolha.
+        let caminho = `${atual}.${Array.prototype.indexOf.call(no.children, filho)}`;
+        let atualNo: Element = filho;
+        while (atualNo.children.length === 1 && atualNo.contains(alvo) && atualNo !== alvo && !emLinha(atualNo.children[0])) {
+          atualNo = atualNo.children[0];
+          caminho += ".0";
+        }
+        return caminho;
+      }
+      return atual;
+    }
+  }
+  return parteSobOMouse(raiz, x, y)?.caminho ?? null;
+}
+
+/** A moldura da parte escolhida de um slide pronto, com o tamanho dela. */
+export function ParteSelecionada({ caminho, escala }: { caminho: string; escala: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [caixa, setCaixa] = useState<{ x: number; y: number; l: number; a: number } | null>(null);
+  useLayoutEffect(() => {
+    const medir = () => {
+      const eu = ref.current;
+      // Irmão de cima: a camada de edição está logo antes; a raiz do slide é o primeiro filho.
+      const raiz = raizDoSlide(eu?.parentElement?.querySelector<HTMLElement>("[data-camada-edicao]") ?? null);
+      if (!eu || !raiz) return setCaixa(null);
+      let no: Element | null = raiz;
+      for (const i of caminho.split(".")) no = no?.children[Number(i)] ?? null;
+      if (!no) return setCaixa(null);
+      const base = eu.getBoundingClientRect();
+      const k = base.width / LARGURA_SLIDE || 1;
+      const r = no.getBoundingClientRect();
+      setCaixa({ x: (r.left - base.left) / k, y: (r.top - base.top) / k, l: r.width / k, a: r.height / k });
+    };
+    medir();
+    // O zoom muda o tamanho da parte depois do desenho (fonte carregando, ajuste novo).
+    const id = window.setTimeout(medir, 120);
+    return () => window.clearTimeout(id);
+  }, [caminho, escala]);
+  return (
+    <div ref={ref} aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {caixa ? (
+        <div style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.l, height: caixa.a, outline: "4px solid var(--color-primary)", outlineOffset: 6, borderRadius: 6, boxShadow: "0 0 0 10px rgba(255,255,255,.35)" }}>
+          <span style={{ position: "absolute", left: -4, top: -52, padding: "6px 12px", borderRadius: 8, background: "var(--color-primary)", color: "#fff", fontSize: 22, fontWeight: 700, whiteSpace: "nowrap", fontFamily: "system-ui, sans-serif" }}>
+            Parte do slide{escala !== 1 ? ` · ${Math.round(escala * 100)}%` : ""}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export function EscolherPartes({ ocultos, onAlternar }: { ocultos: readonly string[]; onAlternar: (caminho: string) => void }) {

@@ -1166,6 +1166,8 @@ export interface ExtrasDoSlide {
   passos: number;
   /** Partes do slide escondidas (caminho de índices a partir da raiz: "0.2.1"). */
   ocultos: string[];
+  /** Partes com tamanho mudado (caminho → escala, 1 = original). */
+  ajustes?: Record<string, number>;
 }
 
 /** Camada livre de um slide pronto: elementos por cima e partes escondidas. Chave: a do slide. */
@@ -1173,9 +1175,20 @@ export interface CamadaDoSlide {
   elementos: ElementoSlide[];
   ordemEntrada?: string[];
   ocultos?: string[];
+  /** Tamanho das partes do slide pronto (caminho → escala, 0,5 a 3; sem a parte = 1). */
+  ajustes?: Record<string, number>;
 }
 
 export const MAX_OCULTOS = 30;
+export const MAX_AJUSTES = 30;
+export const ESCALA_MINIMA = 0.5;
+export const ESCALA_MAXIMA = 3;
+
+/** Escala de uma parte, dentro dos limites e com duas casas (1 = sem ajuste). */
+export function escalaValida(v: unknown): number {
+  const n = typeof v === "number" && Number.isFinite(v) ? v : 1;
+  return Math.round(Math.min(ESCALA_MAXIMA, Math.max(ESCALA_MINIMA, n)) * 100) / 100;
+}
 const CAMINHO_PARTE = /^\d{1,3}(\.\d{1,3}){0,15}$/;
 
 export function validarCamadas(v: unknown): Record<string, CamadaDoSlide> {
@@ -1186,9 +1199,17 @@ export function validarCamadas(v: unknown): Record<string, CamadaDoSlide> {
     const c = bruto as Partial<CamadaDoSlide>;
     const elementos = validarElementos(c.elementos);
     const ocultos = [...new Set((Array.isArray(c.ocultos) ? c.ocultos : []).filter((x): x is string => typeof x === "string" && CAMINHO_PARTE.test(x)))].slice(0, MAX_OCULTOS);
-    if (!elementos.length && !ocultos.length) continue;
+    const ajustes = Object.fromEntries(
+      Object.entries(c.ajustes && typeof c.ajustes === "object" ? c.ajustes : {})
+        .filter(([caminho]) => CAMINHO_PARTE.test(caminho))
+        .map(([caminho, v]) => [caminho, escalaValida(v)] as const)
+        .filter(([, v]) => v !== 1)
+        .slice(0, MAX_AJUSTES),
+    );
+    const temAjustes = Object.keys(ajustes).length > 0;
+    if (!elementos.length && !ocultos.length && !temAjustes) continue;
     const ordemEntrada = validarOrdem(c.ordemEntrada, elementos);
-    out[chave] = { elementos, ...(ordemEntrada.length ? { ordemEntrada } : {}), ...(ocultos.length ? { ocultos } : {}) };
+    out[chave] = { elementos, ...(ordemEntrada.length ? { ordemEntrada } : {}), ...(ocultos.length ? { ocultos } : {}), ...(temAjustes ? { ajustes } : {}) };
   }
   return out;
 }
@@ -1804,7 +1825,7 @@ export function montarRoteiro(params: {
       const c = params.camadas[slides[j].chave];
       if (!c || slides[j].tipo === "personalizado") continue;
       const r = resolverElementos(c.elementos, { reuniao: numeros(params), ano: params.ano ? numeros(params.ano) : null, pessoas: params.pessoas, analise: params.analise }, c.ordemEntrada);
-      slides[j] = { ...slides[j], extras: { elementos: r.elementos, passos: r.passos, ocultos: c.ocultos ?? [] } };
+      slides[j] = { ...slides[j], extras: { elementos: r.elementos, passos: r.passos, ocultos: c.ocultos ?? [], ...(c.ajustes ? { ajustes: c.ajustes } : {}) } };
     }
   }
   return slides;

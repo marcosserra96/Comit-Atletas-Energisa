@@ -12,6 +12,7 @@ import {
   BringToFront,
   ChevronDown,
   Copy,
+  EyeOff,
   ImagePlus,
   Italic,
   ListOrdered,
@@ -19,6 +20,7 @@ import {
   PaintBucket,
   PanelRight,
   Plus,
+  RotateCcw,
   SendToBack,
   Sparkles,
   Trash2,
@@ -129,14 +131,14 @@ function CorNaFaixa({ rotulo, valor, onChange, icone, permitePadrao = true }: { 
 }
 
 /** Tamanho com − e +, como a caixa de tamanho da fonte. */
-function TamanhoNaFaixa({ valor, min, max, onChange, rotulo }: { valor: number; min: number; max: number; onChange: (v: number) => void; rotulo: string }) {
+function TamanhoNaFaixa({ valor, min, max, onChange, rotulo, passo: passoFixo, sufixo }: { valor: number; min: number; max: number; onChange: (v: number) => void; rotulo: string; passo?: number; sufixo?: string }) {
   const [texto, setTexto] = useState(String(valor));
   const [valorAntes, setValorAntes] = useState(valor);
   if (valor !== valorAntes) {
     setValorAntes(valor);
     setTexto(String(valor));
   }
-  const passo = valor >= 100 ? 8 : valor >= 40 ? 4 : 2;
+  const passo = passoFixo ?? (valor >= 100 ? 8 : valor >= 40 ? 4 : 2);
   const aplicar = (v: number) => onChange(Math.max(min, Math.min(max, Math.round(v))));
   return (
     <div className="flex h-8 shrink-0 items-center rounded-[var(--radius-sm)] border border-border bg-bg-card" title={rotulo}>
@@ -152,6 +154,7 @@ function TamanhoNaFaixa({ valor, min, max, onChange, rotulo }: { valor: number; 
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         className="w-9 bg-transparent text-center text-sm font-semibold tabular-nums text-text outline-none"
       />
+      {sufixo ? <span className="-ml-1 pr-0.5 text-xs text-text-light">{sufixo}</span> : null}
       <button type="button" onClick={() => aplicar(valor + passo)} aria-label="Aumentar" className="flex size-7 items-center justify-center text-text-light hover:text-text">
         <Plus className="size-3.5" aria-hidden="true" />
       </button>
@@ -463,6 +466,56 @@ export function AbaAnimacoes({ acoes, onPainel }: { acoes: AcoesDosElementos | n
                 : "Entra quando o slide abre."
               : "Sem animação: já aparece com o slide."}
       </p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Parte de um slide pronto                                             */
+/* ------------------------------------------------------------------ */
+
+/** Passo do − e + do tamanho das partes, em pontos percentuais. */
+const PASSO_ESCALA = 10;
+
+/** Tamanho de uma parte do slide pronto, em %, com − e + (como aumentar/diminuir fonte). */
+export function GrupoTamanhoDaParte({ escala, onEscala }: { escala: number; onEscala: (v: number) => void }) {
+  const pct = Math.round(escala * 100);
+  const mudar = (v: number) => onEscala(Math.round(Math.min(3, Math.max(0.5, v)) * 100) / 100);
+  return (
+    <GrupoDaFaixa nome="Tamanho">
+      <Linhas>
+        <Linha>
+          <TamanhoNaFaixa rotulo="Tamanho da parte" valor={pct} min={50} max={300} passo={PASSO_ESCALA} sufixo="%" onChange={(v) => mudar(v / 100)} />
+        </Linha>
+        <Linha>
+          {[0.8, 1, 1.25, 1.5].map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => mudar(v)}
+              aria-pressed={escala === v}
+              className={cn("h-7 rounded-[var(--radius-sm)] px-2 text-xs font-semibold tabular-nums", escala === v ? "bg-primary-subtle text-primary" : "text-text-light hover:bg-bg-inset hover:text-text")}
+            >
+              {v === 1 ? "Original" : `${Math.round(v * 100)}%`}
+            </button>
+          ))}
+        </Linha>
+      </Linhas>
+    </GrupoDaFaixa>
+  );
+}
+
+/** Aba Formatar de uma parte do slide pronto (título, bloco de números, lista…). */
+export function AbaDaParte({ escala, onEscala, onEsconder }: { escala: number; onEscala: (v: number) => void; onEsconder: () => void }) {
+  return (
+    <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1 [@media(max-height:1000px)]:gap-x-2.5">
+      <GrupoTamanhoDaParte escala={escala} onEscala={onEscala} />
+      <SeparadorDaFaixa />
+      <GrupoDaFaixa nome="Parte do slide">
+        <BotaoDaFaixa icone={<RotateCcw />} rotulo="Restaurar" onClick={() => onEscala(1)} disabled={escala === 1} title="Volta ao tamanho original" />
+        <BotaoDaFaixa icone={<EyeOff />} rotulo="Esconder" onClick={onEsconder} title="Some só deste slide (Design › Mostrar tudo traz de volta)" />
+      </GrupoDaFaixa>
+      <p className="hidden max-w-96 self-center text-xs text-text-light [text-wrap:pretty] lg:block">Clique de novo dentro da parte para escolher um pedaço menor.</p>
     </div>
   );
 }
