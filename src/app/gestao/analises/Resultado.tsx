@@ -6,14 +6,17 @@ import { cn } from "@/lib/cn";
 import { formatNumero } from "@/lib/format";
 import { MEDIDAS, temOrdemNatural, variacao, type Dimensao, type LinhaResultado, type Medida, type ResultadoAnalise } from "@/lib/analises/motor";
 import { formatValor, formatVariacao } from "@/lib/analises/formatar";
+import { SEM_VALOR } from "@/lib/analises/faixas";
 
 export { formatValor, formatVariacao };
 
-function Variacao({ medida, atual, anterior, className }: { medida: Medida; atual: number | null | undefined; anterior: number | null | undefined; className?: string }) {
+function Variacao({ medida, atual, anterior, neutra, className }: { medida: Medida; atual: number | null | undefined; anterior: number | null | undefined; neutra?: boolean; className?: string }) {
   const v = formatVariacao(medida, atual, anterior);
   if (!v) return <span className={cn("text-text-muted", className)}>—</span>;
+  // Neutra: nas faixas, mais gente numa faixa não é bom nem ruim por si (pode ser a do 0%).
+  const tom = neutra ? (v.tom === "igual" ? "text-text-light" : "text-text-secondary") : v.tom === "sobe" ? "text-success" : v.tom === "desce" ? "text-danger" : "text-text-light";
   return (
-    <span className={cn("font-semibold tabular-nums", v.tom === "sobe" ? "text-success" : v.tom === "desce" ? "text-danger" : "text-text-light", className)}>
+    <span className={cn("font-semibold tabular-nums", tom, className)}>
       {v.texto}
       {v.pct ? <span className="ml-1 text-xs font-medium opacity-80">({v.pct})</span> : null}
     </span>
@@ -24,10 +27,30 @@ const LIMITE_GRAFICO = 15;
 
 /* ---------- Gráfico ---------- */
 
-export function Grafico({ resultado, medida, linhas, comparando, porVariacao, rotuloAtual, rotuloAnterior }: { resultado: ResultadoAnalise; medida: Medida; linhas: Dimensao; comparando: boolean; porVariacao: boolean; rotuloAtual: string; rotuloAnterior: string | null }) {
+export function Grafico({
+  resultado,
+  medida,
+  linhas,
+  comparando,
+  porVariacao,
+  rotuloAtual,
+  rotuloAnterior,
+  textoDoValor,
+}: {
+  resultado: ResultadoAnalise;
+  medida: Medida;
+  linhas: Dimensao;
+  comparando: boolean;
+  porVariacao: boolean;
+  rotuloAtual: string;
+  rotuloAnterior: string | null;
+  /** Texto ao lado da barra (faixas: "12 · 30%"). */
+  textoDoValor?: (l: LinhaResultado) => string;
+}) {
   const itens = resultado.linhas;
   if (!itens.length || resultado.colunas) return null;
-  const vertical = temOrdemNatural(linhas) && itens.length <= 24;
+  // Faixas: barras deitadas, a faixa mais alta em cima (o rótulo "80 a 99%" não cabe embaixo de uma coluna).
+  const vertical = linhas !== "faixa" && temOrdemNatural(linhas) && itens.length <= 24;
   const visiveis = vertical ? itens : itens.slice(0, LIMITE_GRAFICO);
   const maximo = Math.max(1, ...visiveis.flatMap((l) => [l.valor ?? 0, comparando ? (l.anterior ?? 0) : 0]));
   // Meses do mesmo ano: o eixo não precisa repetir o ano ("mar", não "mar/26").
@@ -80,7 +103,7 @@ export function Grafico({ resultado, medida, linhas, comparando, porVariacao, ro
       {legenda}
       <ol className="flex flex-col gap-2.5" aria-label="Gráfico de barras">
         {visiveis.map((l) => (
-          <li key={l.chave} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-3 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_5.5rem]">
+          <li key={l.chave} className={cn("grid items-center gap-3", textoDoValor ? "grid-cols-[minmax(0,7rem)_minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)_8rem]" : "grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_5.5rem]")}>
             <span className="truncate text-sm text-text" title={l.rotulo}>
               {l.rotulo}
             </span>
@@ -88,7 +111,9 @@ export function Grafico({ resultado, medida, linhas, comparando, porVariacao, ro
               <div className="h-3 rounded-r-[4px] bg-primary transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${((l.valor ?? 0) / maximo) * 100}%`, minWidth: l.valor ? 2 : 0 }} />
               {comparando ? <div className="h-1.5 rounded-r-[4px] bg-text-muted/40" style={{ width: `${((l.anterior ?? 0) / maximo) * 100}%` }} /> : null}
             </div>
-            {porVariacao ? (
+            {textoDoValor ? (
+              <span className="text-right text-sm font-semibold tabular-nums text-text">{textoDoValor(l)}</span>
+            ) : porVariacao ? (
               <Variacao medida={medida} atual={l.valor} anterior={l.anterior} className="text-right text-sm" />
             ) : (
               <span className="text-right text-sm font-semibold tabular-nums text-text">{formatValor(medida, l.valor)}</span>
@@ -137,7 +162,26 @@ function RotuloAbrivel({ l, onAbrir, className }: { l: LinhaResultado; onAbrir?:
   );
 }
 
-export function TabelaResultado({ resultado, medida, rotuloLinha, comparando, porVariacao, mostrarPosicao, onAbrirLinha }: { resultado: ResultadoAnalise; medida: Medida; rotuloLinha: string; comparando: boolean; porVariacao: boolean; mostrarPosicao: boolean; onAbrirLinha?: (l: LinhaResultado) => void }) {
+export function TabelaResultado({
+  resultado,
+  medida,
+  rotuloLinha,
+  comparando,
+  porVariacao,
+  mostrarPosicao,
+  onAbrirLinha,
+  emFaixas = false,
+}: {
+  resultado: ResultadoAnalise;
+  medida: Medida;
+  rotuloLinha: string;
+  comparando: boolean;
+  porVariacao: boolean;
+  mostrarPosicao: boolean;
+  onAbrirLinha?: (l: LinhaResultado) => void;
+  /** Linhas são faixas: o valor é de atletas, com a parte do total ao lado e variação sem cor. */
+  emFaixas?: boolean;
+}) {
   const [ordem, setOrdem] = useState<{ campo: Ordem; desc: boolean }>({ campo: "padrao", desc: true });
   const linhas = useMemo(() => {
     if (ordem.campo === "padrao") return resultado.linhas;
@@ -166,7 +210,12 @@ export function TabelaResultado({ resultado, medida, rotuloLinha, comparando, po
           <tr>
             {mostrarPosicao ? <th scope="col" className="w-10 px-3 py-2.5 text-left font-semibold">#</th> : null}
             <CabecalhoOrdenavel rotulo={rotuloLinha} campo="rotulo" ordem={ordem} setOrdem={setOrdem} alinhar="left" />
-            <CabecalhoOrdenavel rotulo={MEDIDAS[medida].rotulo} campo="valor" ordem={ordem} setOrdem={setOrdem} />
+            <CabecalhoOrdenavel rotulo={emFaixas ? "Atletas" : MEDIDAS[medida].rotulo} campo="valor" ordem={ordem} setOrdem={setOrdem} />
+            {emFaixas ? (
+              <th scope="col" className="px-3 py-2.5 text-right font-semibold">
+                % dos atletas
+              </th>
+            ) : null}
             {comparando ? <CabecalhoOrdenavel rotulo="Antes" campo="anterior" ordem={ordem} setOrdem={setOrdem} /> : null}
             {comparando ? <CabecalhoOrdenavel rotulo="Variação" campo="variacao" ordem={ordem} setOrdem={setOrdem} /> : null}
           </tr>
@@ -184,10 +233,11 @@ export function TabelaResultado({ resultado, medida, rotuloLinha, comparando, po
                 ) : null}
               </td>
               <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-text">{formatValor(medida, l.valor)}</td>
+              {emFaixas ? <td className="px-3 py-2.5 text-right tabular-nums text-text-secondary">{resultado.total && l.chave !== SEM_VALOR ? `${Math.round(((l.valor ?? 0) / resultado.total) * 100)}%` : "—"}</td> : null}
               {comparando ? <td className="px-3 py-2.5 text-right tabular-nums text-text-secondary">{formatValor(medida, l.anterior)}</td> : null}
               {comparando ? (
                 <td className="px-3 py-2.5 text-right">
-                  <Variacao medida={medida} atual={l.valor} anterior={l.anterior} />
+                  <Variacao medida={medida} atual={l.valor} anterior={l.anterior} neutra={emFaixas} />
                 </td>
               ) : null}
             </tr>
@@ -200,10 +250,10 @@ export function TabelaResultado({ resultado, medida, rotuloLinha, comparando, po
 
 /* ---------- Tabela cruzada (linhas × colunas) ---------- */
 
-export function TabelaCruzada({ resultado, medida, rotuloLinha, onAbrirLinha }: { resultado: ResultadoAnalise; medida: Medida; rotuloLinha: string; onAbrirLinha?: (l: LinhaResultado) => void }) {
+export function TabelaCruzada({ resultado, medida, rotuloLinha, onAbrirLinha, rotuloTotal }: { resultado: ResultadoAnalise; medida: Medida; rotuloLinha: string; onAbrirLinha?: (l: LinhaResultado) => void; rotuloTotal?: string }) {
   const colunas = resultado.colunas ?? [];
   const maximo = Math.max(1, ...resultado.linhas.flatMap((l) => Object.values(l.celulas ?? {}).map((v) => v ?? 0)));
-  const totalLabel = MEDIDAS[medida].agregacao === "soma" ? "Total" : MEDIDAS[medida].agregacao === "maximo" ? "Maior" : MEDIDAS[medida].agregacao === "contagem" ? "Total" : "Média";
+  const totalLabel = rotuloTotal ?? MEDIDAS[medida].agregacao === "soma" ? "Total" : MEDIDAS[medida].agregacao === "maximo" ? "Maior" : MEDIDAS[medida].agregacao === "contagem" ? "Total" : "Média";
   return (
     <div className="-mx-4 overflow-x-auto sm:mx-0">
       <table className="w-full border-collapse text-sm">

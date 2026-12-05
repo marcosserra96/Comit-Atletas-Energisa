@@ -14,7 +14,7 @@ import type { AtletaDoc, HistoricoMensalDoc, HistoricoPontoDoc, TipoLancamento }
 export type Medida = "pontos" | "treinos" | "km" | "provas" | "aderencia" | "lancamentos" | "atletas" | "maiorDistancia" | "mesesComTreino" | "mediaMensal";
 /** Média mensal: dividir pelos meses do período ou só pelos meses desde que o atleta começou a treinar. */
 export type BaseMensal = "periodo" | "inicio";
-export type Dimensao = "atleta" | "equipe" | "mes" | "criterio" | "tipo" | "sexo" | "faixaEtaria" | "localidade" | "diaSemana" | "entrada";
+export type Dimensao = "atleta" | "faixa" | "equipe" | "mes" | "criterio" | "tipo" | "sexo" | "faixaEtaria" | "localidade" | "diaSemana" | "entrada";
 export type Modo = "total" | "media";
 
 export interface Periodo {
@@ -45,6 +45,8 @@ export interface ConfigAnalise {
   ordem?: "valor" | "variacao";
   /** Só na média mensal de treinos. Sem valor, os meses do período. */
   baseMensal?: BaseMensal;
+  /** Por faixa: onde começa cada faixa. Sem valor, faixas automáticas. */
+  faixas?: number[] | null;
 }
 
 export interface MedidaInfo {
@@ -72,6 +74,8 @@ export const MEDIDAS: Record<Medida, MedidaInfo> = {
 
 export const DIMENSOES: Record<Dimensao, { rotulo: string; curto: string; doAtleta: boolean }> = {
   atleta: { rotulo: "Atleta", curto: "atleta", doAtleta: true },
+  // Quantos atletas em cada faixa do valor (calculada em faixas.ts).
+  faixa: { rotulo: "Faixas de valor", curto: "faixa", doAtleta: false },
   equipe: { rotulo: "Equipe", curto: "equipe", doAtleta: true },
   mes: { rotulo: "Mês", curto: "mês", doAtleta: false },
   criterio: { rotulo: "Critério", curto: "critério", doAtleta: false },
@@ -86,6 +90,7 @@ export const DIMENSOES: Record<Dimensao, { rotulo: string; curto: string; doAtle
 /** Combinações que não fazem sentido (a medida não existe naquele recorte). */
 export function combinacaoInvalida(medida: Medida, dim: Dimensao | null): string | null {
   if (!dim) return null;
+  if (dim === "faixa" && medida === "atletas") return "Faixas dividem os atletas pelo valor de cada um: escolha outra medida, como Treinos ou Aderência.";
   if (medida === "aderencia" && (dim === "criterio" || dim === "tipo" || dim === "diaSemana")) {
     return "Aderência é do atleta no período todo: não se divide por critério, tipo ou dia da semana.";
   }
@@ -283,6 +288,53 @@ export interface ResultadoAnalise {
   linhasAntesDoCorte: number;
   /** O resumo mensal ficou de fora (filtro por critério ou tipo). */
   semResumoMensal: boolean;
+  /** Por faixa: quem está em cada uma (chave da linha → atletas). */
+  membros?: Record<string, MembroDaFaixa[]>;
+  /** Por faixa: o valor do atleta do meio. */
+  mediana?: number | null;
+}
+
+export interface MembroDaFaixa {
+  id: string;
+  nome: string;
+  equipe?: string;
+  valor: number | null;
+  /** Com comparação: o valor no período anterior. */
+  anterior?: number | null;
+}
+
+/**
+ * O valor de cada atleta (base das faixas): os mesmos filtros e regras da
+ * análise, uma linha por atleta. Com colunas por mês, o valor de cada mês;
+ * com colunas do atleta (equipe, sexo…), a coluna de cada um.
+ */
+export function valoresPorAtleta(cfg: ConfigAnalise, entrada: DadosAnalise) {
+  const porModalidade = cfg.equipe !== "todas" || cfg.colunas === "equipe";
+  const dados = porModalidade ? { ...entrada, ...separarPorModalidade(entrada) } : entrada;
+  const atletas = atletasDaAnalise(dados.atletas, cfg);
+  const porMes = cfg.colunas === "mes";
+  const base: ConfigAnalise = { ...cfg, linhas: "atleta", colunas: porMes ? "mes" : null, minimo: null, top: null, modo: "total" };
+  const atual = calcular(base, dados, cfg.periodo, atletas);
+  const anterior = cfg.anterior && !cfg.colunas ? calcular(base, dados, cfg.anterior, atletas) : null;
+  // Todos os do período anterior (também quem não está mais no atual).
+  const anteriores = anterior ? new Map([...anterior.porLinha].map(([id, l]) => [id, l.valor])) : null;
+  const porId = new Map(atletas.map((a) => [a.id, a]));
+  const ref = cfg.periodo.ate;
+  const dimColuna = cfg.colunas && DIMENSOES[cfg.colunas].doAtleta ? cfg.colunas : null;
+  const lista = [...atual.porLinha.entries()].map(([id, l]) => {
+    const a = porId.get(id)!;
+    return {
+      id,
+      nome: a.nome,
+      equipe: equipeLabel[a.equipe],
+      valor: l.valor,
+      ...(anteriores ? { anterior: anteriores.get(id) ?? null } : {}),
+      ...(porMes ? { celulas: Object.fromEntries(l.celulas) as Record<string, number | null> } : {}),
+      ...(dimColuna ? { coluna: chaveDoAtleta(dimColuna, a, ref) } : {}),
+    };
+  });
+  const colunas = porMes ? [...atual.colunas.values()].sort((a, b) => a.chave.localeCompare(b.chave)) : null;
+  return { lista, colunas, anteriores, atletasNoFiltro: atletas.length, semResumoMensal: atual.semResumoMensal };
 }
 
 interface Bloco {

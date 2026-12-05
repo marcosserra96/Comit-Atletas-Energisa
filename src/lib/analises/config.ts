@@ -1,5 +1,6 @@
 import { DIMENSOES, MEDIDAS, periodoAnterior, type BaseMensal, type ConfigAnalise, type Dimensao, type Medida, type Modo, type Periodo } from "./motor";
 import type { TipoLancamento } from "@/lib/types";
+import { faixaAceitaColuna, normalizarCortes } from "./faixas";
 
 /**
  * O que o comitê escolhe na tela, guardado na URL (dá para salvar nos favoritos
@@ -28,6 +29,8 @@ export interface EscolhaAnalise {
   ordem: "valor" | "variacao";
   /** Média mensal de treinos: meses do período ou desde que o atleta começou. */
   baseMensal: BaseMensal;
+  /** Por faixa: onde começa cada faixa (null = automáticas). */
+  faixas: number[] | null;
 }
 
 export const ESCOLHA_PADRAO: EscolhaAnalise = {
@@ -48,6 +51,7 @@ export const ESCOLHA_PADRAO: EscolhaAnalise = {
   top: null,
   ordem: "valor",
   baseMensal: "periodo",
+  faixas: null,
 };
 
 export const PERIODOS: Record<PresetPeriodo, string> = {
@@ -77,7 +81,10 @@ export function lerEscolha(busca: string): EscolhaAnalise {
   const p = new URLSearchParams(busca);
   const dims = Object.keys(DIMENSOES) as Dimensao[];
   const linhas = um(p.get("por"), dims, ESCOLHA_PADRAO.linhas);
-  const colunas = p.get("col") ? um<Dimensao | "">(p.get("col"), dims, "") || null : null;
+  const colunasLidas = p.get("col") ? um<Dimensao | "">(p.get("col"), dims, "") || null : null;
+  // Faixas só abrem em mês ou em algo do atleta; nunca como coluna.
+  const colunas = colunasLidas === "faixa" || (linhas === "faixa" && !faixaAceitaColuna(colunasLidas)) ? null : colunasLidas;
+  const cortes = (p.get("faixas") ?? "").split(/[;,]/).map((x) => numero(x.trim())).filter((x): x is number => x != null);
   return {
     medida: um(p.get("medida"), Object.keys(MEDIDAS) as Medida[], ESCOLHA_PADRAO.medida),
     linhas,
@@ -96,6 +103,7 @@ export function lerEscolha(busca: string): EscolhaAnalise {
     top: numero(p.get("top")),
     ordem: p.get("ordem") === "variacao" ? "variacao" : "valor",
     baseMensal: p.get("base") === "inicio" ? "inicio" : "periodo",
+    faixas: cortes.length ? normalizarCortes(cortes) : null,
   };
 }
 
@@ -122,6 +130,7 @@ export function escreverEscolha(e: EscolhaAnalise): string {
   if (e.top != null) p.set("top", String(e.top));
   if (e.ordem !== d.ordem) p.set("ordem", e.ordem);
   if (e.medida === "mediaMensal" && e.baseMensal !== d.baseMensal) p.set("base", e.baseMensal);
+  if (e.linhas === "faixa" && e.faixas?.length) p.set("faixas", e.faixas.join(";"));
   const s = p.toString();
   return s ? `?${s}` : "";
 }
@@ -288,6 +297,7 @@ export function configDaEscolha(e: EscolhaAnalise, p: PeriodoResolvido): ConfigA
     top: e.top,
     ordem: e.comparar ? e.ordem : "valor",
     ...(e.medida === "mediaMensal" ? { baseMensal: e.baseMensal } : {}),
+    ...(e.linhas === "faixa" ? { faixas: e.faixas, minimo: null, top: null, modo: "total" as const } : {}),
   };
 }
 
@@ -304,6 +314,7 @@ export const PRONTAS: AnalisePronta[] = [
   { id: "mais-treinos", titulo: "Quem mais treinou", descricao: "Treinos por atleta no trimestre", escolha: { medida: "treinos", linhas: "atleta", periodo: "trimestre" } },
   { id: "evolucao", titulo: "Maior evolução", descricao: "Quem mais aumentou os treinos em relação ao trimestre anterior", escolha: { medida: "treinos", linhas: "atleta", periodo: "trimestre", comparar: true, ordem: "variacao" } },
   { id: "aderencia", titulo: "Aderência", descricao: "Treinos feitos ÷ previstos, por atleta", escolha: { medida: "aderencia", linhas: "atleta", periodo: "trimestre" } },
+  { id: "faixas-aderencia", titulo: "Faixas de aderência", descricao: "Quantos atletas com 100%, de 80 a 99%, de 50 a 79%…", escolha: { medida: "aderencia", linhas: "faixa", periodo: "trimestre" } },
   { id: "constancia", titulo: "Constância no ano", descricao: "Treinos de cada atleta, mês a mês", escolha: { medida: "treinos", linhas: "atleta", colunas: "mes", periodo: "ano" } },
   { id: "media-mensal", titulo: "Média mensal de treinos", descricao: "Treinos por mês de cada atleta no ano, desde que começou", escolha: { medida: "mediaMensal", linhas: "atleta", periodo: "ano", baseMensal: "inicio" } },
   { id: "km", titulo: "Mais quilômetros", descricao: "Km por atleta no ano", escolha: { medida: "km", linhas: "atleta", periodo: "ano" } },

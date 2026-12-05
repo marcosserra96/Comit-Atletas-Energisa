@@ -11,10 +11,12 @@ import { InlineAlert } from "@/components/ui/InlineAlert";
 import { tipoLancamentoLabel } from "@/lib/labels";
 import { PERIODOS, type EscolhaAnalise, type PresetPeriodo } from "@/lib/analises/config";
 import { DIMENSOES, MEDIDAS, combinacaoInvalida, type Dimensao, type Medida } from "@/lib/analises/motor";
+import { COLUNAS_DAS_FAIXAS, faixaAceitaColuna } from "@/lib/analises/faixas";
+import { EditorDeFaixas } from "./EditorDeFaixas";
 import type { TipoLancamento } from "@/lib/types";
 
 const ORDEM_MEDIDAS: Medida[] = ["treinos", "pontos", "km", "aderencia", "mediaMensal", "provas", "mesesComTreino", "maiorDistancia", "atletas", "lancamentos"];
-const ORDEM_DIMENSOES: Dimensao[] = ["atleta", "equipe", "mes", "criterio", "tipo", "diaSemana", "sexo", "faixaEtaria", "localidade", "entrada"];
+const ORDEM_DIMENSOES: Dimensao[] = ["atleta", "faixa", "equipe", "mes", "criterio", "tipo", "diaSemana", "sexo", "faixaEtaria", "localidade", "entrada"];
 const TIPOS: TipoLancamento[] = ["treino", "evento", "avulso", "reuniao"];
 
 const campo =
@@ -48,13 +50,17 @@ export function Construtor({
   escolha,
   mudar,
   criterios,
+  cortesAtuais,
 }: {
   escolha: EscolhaAnalise;
   mudar: (parcial: Partial<EscolhaAnalise>) => void;
   criterios: { id: string; descricao: string }[];
+  /** Por faixa: os começos das faixas em uso (as automáticas, para partir delas). */
+  cortesAtuais?: number[];
 }) {
+  const emFaixas = escolha.linhas === "faixa";
   const ids = { de: useId(), ate: useId(), minimo: useId() };
-  const filtrosAtivos = [escolha.criterio, escolha.tipo, escolha.sexo !== "todos", !escolha.somenteAtivos, escolha.minimo != null, escolha.top != null, escolha.modo === "media"].filter(Boolean).length;
+  const filtrosAtivos = [escolha.criterio, escolha.tipo, escolha.sexo !== "todos", !escolha.somenteAtivos, !emFaixas && escolha.minimo != null, !emFaixas && escolha.top != null, !emFaixas && escolha.modo === "media"].filter(Boolean).length;
   const [maisFiltros, setMaisFiltros] = useState(filtrosAtivos > 0);
   const medida = MEDIDAS[escolha.medida];
   const aviso = combinacaoInvalida(escolha.medida, escolha.linhas) ?? combinacaoInvalida(escolha.medida, escolha.colunas);
@@ -79,7 +85,8 @@ export function Construtor({
             value={escolha.linhas}
             onChange={(e) => {
               const linhas = e.target.value as Dimensao;
-              mudar({ linhas, colunas: escolha.colunas === linhas ? null : escolha.colunas });
+              const colunaServe = escolha.colunas !== linhas && (linhas !== "faixa" || faixaAceitaColuna(escolha.colunas));
+              mudar({ linhas, colunas: colunaServe ? escolha.colunas : null });
             }}
             aria-label="Agrupar por"
           >
@@ -94,7 +101,7 @@ export function Construtor({
           <Rotulo>Abrir em colunas</Rotulo>
           <Select value={escolha.colunas ?? ""} onChange={(e) => mudar({ colunas: (e.target.value || null) as Dimensao | null })} aria-label="Abrir em colunas">
             <option value="">Sem colunas</option>
-            {ORDEM_DIMENSOES.filter((d) => d !== escolha.linhas && d !== "atleta").map((d) => (
+            {(emFaixas ? COLUNAS_DAS_FAIXAS : ORDEM_DIMENSOES.filter((d) => d !== escolha.linhas && d !== "atleta" && d !== "faixa")).map((d) => (
               <option key={d} value={d}>
                 {DIMENSOES[d].rotulo}
               </option>
@@ -146,6 +153,7 @@ export function Construtor({
           </p>
         </div>
       ) : null}
+      {emFaixas && !aviso ? <EditorDeFaixas medida={escolha.medida} faixas={escolha.faixas} cortesAtuais={cortesAtuais ?? []} mudar={(faixas) => mudar({ faixas })} /> : null}
       {aviso ? <InlineAlert tone="warning">{aviso}</InlineAlert> : null}
 
       <div className="flex flex-col gap-4 border-t border-border pt-4 lg:flex-row lg:items-center lg:justify-between">
@@ -167,7 +175,7 @@ export function Construtor({
             detalhe={escolha.colunas ? "Disponível sem colunas" : undefined}
             disabled={!!escolha.colunas}
           />
-          {escolha.comparar && !escolha.colunas && escolha.linhas !== "mes" && escolha.linhas !== "diaSemana" ? (
+          {escolha.comparar && !escolha.colunas && escolha.linhas !== "mes" && escolha.linhas !== "diaSemana" && !emFaixas ? (
             <SegmentedControl
               value={escolha.ordem}
               onChange={(ordem) => mudar({ ordem })}
@@ -221,6 +229,7 @@ export function Construtor({
               <option value="M">Masculino</option>
             </Select>
           </div>
+          {emFaixas ? null : (
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
               <Rotulo htmlFor={ids.minimo}>{`Mínimo${medida.unidade ? ` (${medida.unidade})` : ""}`}</Rotulo>
@@ -246,7 +255,9 @@ export function Construtor({
               </Select>
             </div>
           </div>
+          )}
           <Interruptor ativo={escolha.somenteAtivos} onChange={(somenteAtivos) => mudar({ somenteAtivos })} rotulo="Só atletas ativos" detalhe="Desligado, entram também os inativos" />
+          {emFaixas ? null : (
           <Interruptor
             ativo={escolha.modo === "media" && aceitaMedia}
             onChange={(v) => mudar({ modo: v ? "media" : "total" })}
@@ -254,6 +265,7 @@ export function Construtor({
             detalhe={aceitaMedia ? "Compara grupos de tamanhos diferentes" : escolha.linhas === "atleta" ? "Não se aplica por atleta" : `${medida.rotulo} já é ${medida.agregacao === "media" ? "uma média" : medida.agregacao === "maximo" ? "o maior valor" : "uma contagem"}`}
             disabled={!aceitaMedia}
           />
+          )}
         </div>
       ) : null}
     </Card>

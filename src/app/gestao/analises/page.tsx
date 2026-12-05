@@ -23,7 +23,10 @@ import {
   resolverPeriodo,
   type EscolhaAnalise,
 } from "@/lib/analises/config";
-import { DIMENSOES, MEDIDAS, combinacaoInvalida, executarAnalise, registrosDaLinha, variacao, type LinhaResultado } from "@/lib/analises/motor";
+import { DIMENSOES, MEDIDAS, combinacaoInvalida, registrosDaLinha, variacao, type LinhaResultado } from "@/lib/analises/motor";
+import { SEM_VALOR, analisar, parteDoTotal, textoDaFaixa } from "@/lib/analises/faixas";
+import { formatNumero } from "@/lib/format";
+import { AtletasDaFaixa } from "./AtletasDaFaixa";
 import { NOME_MAXIMO, type AnaliseSalva } from "@/lib/analises/salvas";
 import { filtrosDaAnalise, tituloDaAnalise } from "@/lib/analises/formatar";
 import { apiAutenticada } from "@/lib/apiCliente";
@@ -137,7 +140,7 @@ function Analises() {
 
   const resultado = useMemo(() => {
     if (!escolha || !periodo || !dados || !regrasTreino || invalida) return null;
-    return executarAnalise(configDaEscolha(escolha, periodo), {
+    return analisar(configDaEscolha(escolha, periodo), {
       atletas: dados.atletas,
       lancamentos: dados.lancamentos,
       resumos: dados.resumos,
@@ -152,7 +155,7 @@ function Analises() {
     [dados, regrasTreino, diasTreino, hoje],
   );
   const registros = useMemo(
-    () => (linhaAberta && escolha && periodo && dadosAnalise ? registrosDaLinha(configDaEscolha(escolha, periodo), dadosAnalise, linhaAberta.chave) : null),
+    () => (linhaAberta && escolha && escolha.linhas !== "faixa" && periodo && dadosAnalise ? registrosDaLinha(configDaEscolha(escolha, periodo), dadosAnalise, linhaAberta.chave) : null),
     [linhaAberta, escolha, periodo, dadosAnalise],
   );
 
@@ -165,7 +168,10 @@ function Analises() {
   const medida = MEDIDAS[escolha.medida];
   const comparando = escolha.comparar && !escolha.colunas && !!periodo.anterior;
   const ativa = prontaAtiva(escolha);
-  const modoMedia = escolha.modo === "media" && medida.agregacao === "soma" && escolha.linhas !== "atleta";
+  const emFaixas = escolha.linhas === "faixa";
+  const modoMedia = !emFaixas && escolha.modo === "media" && medida.agregacao === "soma" && escolha.linhas !== "atleta";
+  // Em faixas, os números da tabela são de atletas (quantos em cada faixa), não da medida.
+  const medidaDaTabela = emFaixas ? "atletas" : escolha.medida;
   const titulo = tituloDaAnalise(escolha);
   const criterioNome = criterios.find((c) => c.id === escolha.criterio)?.descricao;
   const filtrosTexto = filtrosDaAnalise(escolha, criterioNome);
@@ -242,15 +248,16 @@ function Analises() {
 
   async function exportar() {
     if (!resultado || !escolha) return;
-    const rotuloLinha = DIMENSOES[escolha.linhas].rotulo;
+    const rotuloLinha = emFaixas ? `Faixa de ${medida.curto}` : DIMENSOES[escolha.linhas].rotulo;
     const linhas = resultado.linhas.map((l) => {
       const base: Record<string, unknown> = { [rotuloLinha]: l.rotulo };
       if (l.detalhe) base.Equipe = l.detalhe;
       if (l.meses != null) base["Meses considerados"] = l.meses;
       if (resultado.colunas) for (const c of resultado.colunas) base[c.rotulo] = l.celulas?.[c.chave] ?? null;
-      base[resultado.colunas ? "Total" : medida.rotulo] = l.valor;
+      base[resultado.colunas ? "Total" : emFaixas ? "Atletas" : medida.rotulo] = l.valor;
+      if (emFaixas && l.chave !== SEM_VALOR) base["% dos atletas"] = parteDoTotal(l.valor, resultado.total) ?? 0;
       if (comparando) {
-        base[`${medida.rotulo} antes`] = l.anterior ?? null;
+        base[`${emFaixas ? "Atletas" : medida.rotulo} antes`] = l.anterior ?? null;
         base["Variação"] = variacao(l.valor, l.anterior)?.abs ?? null;
         base["Variação (%)"] = variacao(l.valor, l.anterior)?.pct ?? null;
       }
@@ -259,10 +266,27 @@ function Analises() {
     await exportToExcel(`analise-${escolha.medida}-por-${escolha.linhas}-${periodo!.periodo.de}.xlsx`, "Análise", linhas);
   }
 
+  /** Faixas: quantos têm valor, a mediana e quantos estão na faixa mais alta. */
+  function numerosDasFaixas() {
+    if (!resultado || !escolha || !periodo) return [];
+    const topo = resultado.faixas?.[0];
+    const noTopo = topo ? resultado.linhas.find((l) => l.chave === topo.chave) : null;
+    const semValor = resultado.linhas.find((l) => l.chave === SEM_VALOR)?.valor ?? 0;
+    return [
+      {
+        rotulo: "Atletas nas faixas",
+        valor: formatNumero(resultado.total ?? 0, 0),
+        detalhe: semValor ? `${semValor} sem dado no período` : comparando && resultado.totalAnterior != null ? `${resultado.totalAnterior} no período anterior` : `de ${resultado.atletasNoFiltro} no filtro`,
+      },
+      { rotulo: "Mediana", valor: formatValor(escolha.medida, resultado.mediana), detalhe: "Metade fica acima, metade abaixo" },
+      ...(topo && noTopo ? [{ rotulo: `Na faixa ${topo.rotulo}`, valor: textoDaFaixa(noTopo.valor, resultado.total) }] : []),
+    ];
+  }
+
   const totalRotulo = { soma: modoMedia ? "Média por atleta" : "Total", media: "Média", maximo: "Maior", contagem: "Total" }[medida.agregacao];
   const comValor = resultado?.linhas.filter((l) => (l.valor ?? 0) > 0) ?? [];
-  const porVariacao = comparando && escolha.ordem === "variacao" && escolha.linhas !== "mes" && escolha.linhas !== "diaSemana";
-  const lider = !resultado?.colunas && resultado?.linhas.length && !["mes", "diaSemana"].includes(escolha.linhas) ? (porVariacao ? resultado.linhas[0] : [...resultado.linhas].sort((a, b) => (b.valor ?? -Infinity) - (a.valor ?? -Infinity))[0]) : null;
+  const porVariacao = comparando && !emFaixas && escolha.ordem === "variacao" && escolha.linhas !== "mes" && escolha.linhas !== "diaSemana";
+  const lider = !emFaixas && !resultado?.colunas && resultado?.linhas.length && !["mes", "diaSemana"].includes(escolha.linhas) ? (porVariacao ? resultado.linhas[0] : [...resultado.linhas].sort((a, b) => (b.valor ?? -Infinity) - (a.valor ?? -Infinity))[0]) : null;
   const variacaoLider = lider && porVariacao ? formatVariacao(escolha.medida, lider.valor, lider.anterior) : null;
   const variacaoTotal = comparando && resultado ? formatVariacao(escolha.medida, resultado.total, resultado.totalAnterior) : null;
 
@@ -333,7 +357,7 @@ function Analises() {
         </section>
       ) : null}
 
-      <Construtor escolha={escolha} mudar={mudar} criterios={criterios} />
+      <Construtor escolha={escolha} mudar={mudar} criterios={criterios} cortesAtuais={resultado?.faixas?.map((f) => f.de)} />
 
       {erro ? (
         <InlineAlert tone="danger">
@@ -410,6 +434,9 @@ function Analises() {
             />
           ) : (
             <>
+              {emFaixas ? (
+                <PainelNumeros emLinhasNoCelular itens={numerosDasFaixas()} />
+              ) : (
               <PainelNumeros
                 emLinhasNoCelular={!!lider}
                 itens={[
@@ -427,19 +454,46 @@ function Analises() {
                   { rotulo: "Atletas no filtro", valor: String(resultado.atletasNoFiltro) },
                 ]}
               />
+              )}
               {resultado.colunas ? (
-                <TabelaCruzada resultado={resultado} medida={escolha.medida} rotuloLinha={DIMENSOES[escolha.linhas].rotulo} onAbrirLinha={setLinhaAberta} />
+                <TabelaCruzada
+                  // Faixas por mês: a última coluna é a faixa do período inteiro, não a soma dos meses.
+                  rotuloTotal={emFaixas ? (escolha.colunas === "mes" ? "No período" : "Total") : undefined}
+                  resultado={resultado}
+                  medida={medidaDaTabela} rotuloLinha={emFaixas ? `Faixa de ${medida.curto}` : DIMENSOES[escolha.linhas].rotulo} onAbrirLinha={setLinhaAberta} />
               ) : (
                 <>
-                  <Grafico resultado={resultado} medida={escolha.medida} linhas={escolha.linhas} comparando={comparando} porVariacao={porVariacao} rotuloAtual={periodo.titulo} rotuloAnterior={periodo.tituloAnterior} />
+                  <Grafico
+                    resultado={resultado}
+                    medida={medidaDaTabela}
+                    linhas={escolha.linhas}
+                    comparando={comparando}
+                    porVariacao={porVariacao}
+                    rotuloAtual={periodo.titulo}
+                    rotuloAnterior={periodo.tituloAnterior}
+                    textoDoValor={emFaixas ? (l) => (l.chave === SEM_VALOR ? formatNumero(l.valor ?? 0, 0) : `${formatNumero(l.valor ?? 0, 0)} · ${parteDoTotal(l.valor, resultado.total) ?? 0}%`) : undefined}
+                  />
                   {/* A tabela fica fora da imagem: o gráfico já mostra os mesmos números. */}
                   <div data-fora-da-imagem="" className="flex flex-col gap-2">
-                    <p className="text-xs text-text-light">Clique num nome para ver os lançamentos que formam o número.</p>
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <p className="text-xs text-text-light">{emFaixas ? "Clique numa faixa para ver quem está nela." : "Clique num nome para ver os lançamentos que formam o número."}</p>
+                      {/* Atalho entre as duas formas de olhar o mesmo número. */}
+                      {escolha.linhas === "atleta" && escolha.medida !== "atletas" && !escolha.colunas ? (
+                        <Button variant="ghost" size="sm" onClick={() => mudar({ linhas: "faixa" })}>
+                          Ver em faixas
+                        </Button>
+                      ) : emFaixas ? (
+                        <Button variant="ghost" size="sm" onClick={() => mudar({ linhas: "atleta", colunas: null })}>
+                          Ver atleta por atleta
+                        </Button>
+                      ) : null}
+                    </div>
                     <TabelaResultado
                       key={`${escolha.medida}-${escolha.linhas}`}
                       resultado={resultado}
-                      medida={escolha.medida}
-                      rotuloLinha={DIMENSOES[escolha.linhas].rotulo}
+                      medida={medidaDaTabela}
+                      emFaixas={emFaixas}
+                      rotuloLinha={emFaixas ? `Faixa de ${medida.curto}` : DIMENSOES[escolha.linhas].rotulo}
                       comparando={comparando}
                       porVariacao={porVariacao}
                       mostrarPosicao={escolha.linhas === "atleta"}
@@ -453,8 +507,25 @@ function Analises() {
           </div>
         </Card>
       )}
+      <AtletasDaFaixa
+        linha={emFaixas ? linhaAberta : null}
+        membros={(linhaAberta && resultado?.membros?.[linhaAberta.chave]) || []}
+        total={resultado?.total ?? null}
+        medida={escolha.medida}
+        periodoTitulo={periodo.titulo}
+        comparando={comparando}
+        onFechar={() => setLinhaAberta(null)}
+        onAbrirAtleta={
+          podeVerFicha
+            ? (id) => {
+                setFichaId(idDoAtleta(id));
+                setLinhaAberta(null);
+              }
+            : undefined
+        }
+      />
       <DetalheDaLinha
-        linha={linhaAberta}
+        linha={emFaixas ? null : linhaAberta}
         registros={registros}
         medida={escolha.medida}
         porAtleta={escolha.linhas === "atleta"}
