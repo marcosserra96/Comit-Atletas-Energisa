@@ -20,7 +20,7 @@ import { SlideReuniao } from "@/components/reuniao/SlidesReuniao";
 import { Apresentador, SlideAjustado, SlideEscalado, gerarPdfDosSlides, type AcaoDoSlide } from "@/components/reuniao/Apresentador";
 import { EditorDoSlide, GaleriaDeSlides, useAcoesDoRoteiro } from "@/components/reuniao/EditorRoteiro";
 import { BotaoDaFaixa, FaixaDeOpcoes, GrupoDaFaixa, SeparadorDaFaixa } from "@/components/reuniao/FaixaDeOpcoes";
-import { PainelDeSlides } from "@/components/reuniao/PainelDeSlides";
+import { PainelDeSlides, QuemEsta } from "@/components/reuniao/PainelDeSlides";
 import { useSorteio } from "@/components/reuniao/useSorteio";
 import { useEnquetes } from "@/components/reuniao/useEnquetes";
 import { DURACAO_ENQUETE_MS, pesquisaDaEnquete } from "@/lib/enquete";
@@ -42,7 +42,8 @@ import { horarioDoEvento } from "@/lib/eventos";
 import { formatShortDate, plural } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
 import { hojeBrasil, normalizarCalendario, ordenarTrimestres, trimestreVigente, type CalendarioPremiacaoDoc } from "@/lib/calendarioPremiacao";
-import { apagarReuniao, buscarReuniao, listarReunioes, ReuniaoAlteradaError, salvarReuniao, type ConflitoDeEdicao, useImagensReuniao, usePresentesNaReuniao, useQrPresenca } from "@/lib/reuniaoCliente";
+import { apagarReuniao, buscarReuniao, listarReunioes, ReuniaoAlteradaError, salvarReuniao, sincronizarReuniao, type ConflitoDeEdicao, type PresencaNaReuniao, useImagensReuniao, usePresentesNaReuniao, useQrPresenca } from "@/lib/reuniaoCliente";
+import { mesclarReuniao } from "@/lib/mesclarReuniao";
 import { useLogosEventos } from "@/lib/logosEventos";
 import { listarDesafios } from "@/lib/desafiosCliente";
 import { agruparPorAtleta, participacaoNoDesafio, type DesafioDoc } from "@/lib/desafios";
@@ -97,6 +98,14 @@ import type { AtletaDoc, EventoDoc, HistoricoMensalDoc, HistoricoPontoDoc, Regra
 type Rascunho = Omit<ReuniaoResultadosDoc, "id"> & { id?: string };
 
 /** Tudo que os slides usam, carregado uma vez. */
+/** Cor fixa de cada pessoa na edição ao mesmo tempo (pelo uid). */
+const CORES_PESSOAS = ["#0b72b9", "#d9480f", "#2b8a3e", "#9c36b5", "#c2255c", "#087f8c"];
+function corDaPessoa(uid: string) {
+  let h = 0;
+  for (const c of uid) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return CORES_PESSOAS[h % CORES_PESSOAS.length];
+}
+
 function useDadosReuniao() {
   const [atletas, setAtletas] = useState<AtletaDoc[] | null>(null);
   const [lancamentos, setLancamentos] = useState<HistoricoPontoDoc[] | null>(null);
@@ -335,6 +344,10 @@ export default function ReuniaoResultadosPage() {
   const versao = useRef(0);
   const [salvando, setSalvando] = useState(false);
   const [apresentando, setApresentando] = useState<number | null>(null);
+  const apresentandoRef = useRef(apresentando);
+  useEffect(() => {
+    apresentandoRef.current = apresentando;
+  });
   const [exportando, setExportando] = useState<number | null>(null);
   const [formato, setFormato] = useState<"pdf" | "pptx">("pdf");
   // Apresentação a apagar (a aberta ou uma da galeria).
@@ -362,7 +375,10 @@ export default function ReuniaoResultadosPage() {
    * "voltar" do navegador (ou o botão Apresentações) volta para a galeria.
    */
   function abrirNoEditor(r: Rascunho, nova: boolean) {
-    if (r.id) baseDoServidor.current.set(r.id, r.atualizadoEm ?? null);
+    if (r.id) {
+      baseDoServidor.current.set(r.id, r.atualizadoEm ?? null);
+      ultimoDoServidor.current.set(r.id, r);
+    }
     setConflito(null);
     setErroSalvar(null);
     setRascunho(r);
@@ -691,23 +707,43 @@ export default function ReuniaoResultadosPage() {
    * o que fazer, em vez de apagar o trabalho da outra pessoa.
    */
   const baseDoServidor = useRef(new Map<string, string | null>());
+  /** A reunião como estava no servidor na versão-base (para juntar com as mudanças de outra pessoa). */
+  const ultimoDoServidor = useRef(new Map<string, Rascunho>());
+  /** Outras pessoas com esta apresentação aberta agora. */
+  const [editandoJunto, setPresentesEditando] = useState<{ id: string | null; lista: PresencaNaReuniao[] }>({ id: null, lista: [] });
   const [conflito, setConflito] = useState<ConflitoDeEdicao | null>(null);
   const baseDe = (r: Rascunho) => (r.id ? (baseDoServidor.current.has(r.id) ? baseDoServidor.current.get(r.id)! : (r.atualizadoEm ?? null)) : null);
 
   const salvar = useCallback(
     async (silencioso: boolean, forcar = false) => {
-      const atual = rascunhoAtual.current;
+      let atual = rascunhoAtual.current;
       if (!atual) return;
-      const v = versao.current;
+      let v = versao.current;
       setSalvando(true);
       try {
-        const { id, atualizadoEm } = await salvarReuniao(atual, { base: baseDe(atual), forcar });
+        let salvo: { id: string; atualizadoEm: string } | null = null;
+        // Outra pessoa salvou antes: junta as mudanças dela com as daqui e tenta de novo.
+        for (let tentativa = 0; !salvo; tentativa++) {
+          try {
+            salvo = await salvarReuniao(atual, { base: baseDe(atual), forcar });
+          } catch (e) {
+            if (!(e instanceof ReuniaoAlteradaError) || !atual.id || tentativa >= 2) throw e;
+            const juntou = await juntarComServidor(atual.id);
+            if (!juntou) throw e;
+            atual = juntou;
+            v = versao.current;
+          }
+        }
+        const { id, atualizadoEm } = salvo;
+        const enviado: Rascunho = atual;
         baseDoServidor.current.set(id, atualizadoEm);
-        setRascunho((r) => (r ? { ...r, id, atualizadoEm } : { ...atual, id, atualizadoEm }));
+        ultimoDoServidor.current.set(id, { ...enviado, id, atualizadoEm });
+        setRascunho((r) => (r ? { ...r, id, atualizadoEm } : { ...enviado, id, atualizadoEm }));
         if (versao.current === v) setAlterado(false);
         setErroSalvar(null);
         setConflito(null);
-        setSalvas((await listarReunioes()).map(completarSecoes));
+        // A lista da galeria só é relida ao salvar à mão (e ao fechar): o salvamento automático é frequente.
+        if (!silencioso || !enviado.id) setSalvas((await listarReunioes()).map(completarSecoes));
         if (!silencioso) show("success", "Reunião salva.");
       } catch (e) {
         if (e instanceof ReuniaoAlteradaError) {
@@ -723,8 +759,34 @@ export default function ReuniaoResultadosPage() {
         setSalvando(false);
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [show],
   );
+
+  /**
+   * Traz a versão salva por outra pessoa. Sem nada por salvar aqui, a tela passa
+   * a mostrar a versão dela; com mudanças aqui, junta as duas (slides e
+   * elementos diferentes nunca se perdem). Devolve o que ficou na tela.
+   */
+  async function juntarComServidor(id: string): Promise<Rascunho | null> {
+    const remoto = completarSecoes(await buscarReuniao(id).catch(() => null as never));
+    if (!remoto || rascunhoAtual.current?.id !== id) return null;
+    const local = rascunhoAtual.current;
+    const base = ultimoDoServidor.current.get(id);
+    const resultado = alteradoRef.current && base ? mesclarReuniao(base, local, remoto) : remoto;
+    baseDoServidor.current.set(id, remoto.atualizadoEm ?? null);
+    ultimoDoServidor.current.set(id, remoto);
+    rascunhoAtual.current = resultado;
+    setRascunho(resultado);
+    // O Desfazer voltaria a um estado sem as mudanças da outra pessoa: recomeça daqui.
+    limparHistorico();
+    if (alteradoRef.current) versao.current += 1;
+    return resultado;
+  }
+  const juntarRef = useRef(juntarComServidor);
+  useEffect(() => {
+    juntarRef.current = juntarComServidor;
+  });
 
   /** Troca o que está na tela pela versão do servidor (a da outra pessoa). */
   const abrirVersaoDoServidor = useCallback(
@@ -732,6 +794,7 @@ export default function ReuniaoResultadosPage() {
       try {
         const r = completarSecoes(await buscarReuniao(id));
         baseDoServidor.current.set(id, r.atualizadoEm ?? null);
+        ultimoDoServidor.current.set(id, r);
         setRascunho(r);
         setAlterado(false);
         setErroSalvar(null);
@@ -754,24 +817,24 @@ export default function ReuniaoResultadosPage() {
       const base = baseDe(atual);
       const doServidor = await buscarReuniao(atual.id).catch(() => null);
       if (!doServidor?.atualizadoEm || !base || doServidor.atualizadoEm === base || rascunhoAtual.current?.id !== atual.id) return;
-      const quem = doServidor.atualizadoPorNome?.split(" ")[0] ?? "Alguém";
-      if (!alteradoRef.current) void abrirVersaoDoServidor(atual.id, `${quem} mudou esta reunião. A tela já mostra a versão nova.`);
-      else setConflito({ porNome: doServidor.atualizadoPorNome ?? null, porUid: null, em: doServidor.atualizadoEm });
+      void juntarRef.current(atual.id);
     };
     document.addEventListener("visibilitychange", conferir);
     return () => document.removeEventListener("visibilitychange", conferir);
   }, [abrirVersaoDoServidor]);
 
-  // Salva sozinho 2 s depois da última mudança (sem toast; o estado aparece no topo).
+  // Salva sozinho logo depois da última mudança (sem toast; o estado aparece no topo).
+  // Curto, para quem está editando junto ver a mudança em poucos segundos.
   useEffect(() => {
     if (!alterado || salvando || erroSalvar) return;
-    const t = setTimeout(() => void salvar(true), 2000);
+    const t = setTimeout(() => void salvar(true), 1200);
     return () => clearTimeout(t);
   }, [rascunho, alterado, salvando, erroSalvar, salvar]);
 
   /** Volta para a galeria (salvando antes o que faltar). */
   const fecharEditor = useCallback(async () => {
     if (alteradoRef.current && rascunhoAtual.current) await salvar(true);
+    listarReunioes().then((l) => setSalvas(l.map(completarSecoes)), () => undefined);
     setRascunho(null);
     setAlterado(false);
     setConflito(null);
@@ -863,6 +926,45 @@ export default function ReuniaoResultadosPage() {
   }, [slides, selecao]);
   const secaoSelecionada = selecao.secao ?? slides?.[indiceAtual]?.secaoId ?? null;
 
+  // Edição ao mesmo tempo: a cada 3 s, avisa onde está, vê quem mais está aqui
+  // e, se alguém salvou, traz (juntando com o que houver por salvar aqui).
+  const idEditando = rascunho?.id ?? null;
+  const secaoParaPresenca = apresentando === null ? secaoSelecionada : null;
+  useEffect(() => {
+    if (!idEditando) return;
+    let ativo = true;
+    let ocupado = false;
+    const sincronizar = async () => {
+      if (ocupado || document.visibilityState !== "visible" || salvandoRef.current) return;
+      const atual = rascunhoAtual.current;
+      if (!atual?.id || atual.id !== idEditando) return;
+      ocupado = true;
+      try {
+        const r = await sincronizarReuniao(atual.id, baseDe(atual), secaoParaPresenca);
+        if (!ativo) return;
+        setPresentesEditando({ id: atual.id, lista: r.presentes });
+        // Ao vivo (apresentando), não mexe nos slides: só junta depois.
+        if (r.mudou && !salvandoRef.current && apresentandoRef.current === null) await juntarRef.current(atual.id);
+      } catch {
+        /* sem conexão: tenta de novo na próxima */
+      } finally {
+        ocupado = false;
+      }
+    };
+    void sincronizar();
+    const t = setInterval(() => void sincronizar(), 3000);
+    return () => {
+      ativo = false;
+      clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idEditando, secaoParaPresenca]);
+  const quemMaisEsta = useMemo(
+    () => (idEditando && editandoJunto.id === idEditando ? editandoJunto.lista.map((p) => ({ ...p, cor: corDaPessoa(p.uid) })) : []),
+    [idEditando, editandoJunto],
+  );
+
+
   const secoesDoPainel = useMemo(
     () =>
       (rascunho?.secoes ?? []).map((sec) => ({
@@ -870,8 +972,9 @@ export default function ReuniaoResultadosPage() {
         nome: nomeDaSecao(sec, rascunho?.livres.find((l) => l.id === sec.id), rascunho?.premios?.find((p) => p.id === sec.id)),
         ativo: sec.ativo,
         slides: (slides ?? []).flatMap((sl, i) => (sl.secaoId === sec.id ? [{ indice: i, chave: sl.chave, rotulo: sl.rotulo ?? "" }] : [])),
+        quem: quemMaisEsta.filter((p) => p.secao === sec.id),
       })),
-    [rascunho, slides],
+    [rascunho, slides, quemMaisEsta],
   );
 
   function selecionarSlide(i: number) {
@@ -1327,6 +1430,14 @@ export default function ReuniaoResultadosPage() {
                 · <CheckCircle2 className="size-3.5 text-success" aria-hidden="true" /> Salvo
               </span>
             ) : null}
+            {quemMaisEsta.length ? (
+              <span className="inline-flex items-center gap-1.5" title={quemMaisEsta.map((p) => `${p.nome}${p.secao ? ` · ${secoesDoPainel.find((x) => x.id === p.secao)?.nome ?? ""}` : ""}`).join("\n")}>
+                · <QuemEsta quem={quemMaisEsta} />
+                <span className="font-medium text-text-secondary">
+                  {quemMaisEsta.length === 1 ? `${quemMaisEsta[0].nome.split(" ")[0]} está editando junto` : `${quemMaisEsta.length} pessoas editando junto`}
+                </span>
+              </span>
+            ) : null}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -1674,6 +1785,18 @@ export default function ReuniaoResultadosPage() {
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto p-3">
               {!secaoAtual.ativo ? <p className="mb-3 rounded-[var(--radius-sm)] bg-bg-inset px-2.5 py-2 text-xs text-text-light">Oculto na apresentação. Use Início → Mostrar para incluir.</p> : null}
+              {quemMaisEsta.some((p) => p.secao === secaoAtual.id) ? (
+                <p className="mb-3 flex items-center gap-2 rounded-[var(--radius-sm)] bg-primary-subtle/60 px-2.5 py-2 text-xs text-text">
+                  <QuemEsta quem={quemMaisEsta.filter((p) => p.secao === secaoAtual.id)} />
+                  <span>
+                    {quemMaisEsta
+                      .filter((p) => p.secao === secaoAtual.id)
+                      .map((p) => p.nome.split(" ")[0])
+                      .join(" e ")}{" "}
+                    também está neste slide. Mudanças em elementos diferentes se juntam; no mesmo, vale a última.
+                  </span>
+                </p>
+              ) : null}
               <EditorDoSlide
                 key={secaoAtual.id}
                 secao={secaoAtual}
