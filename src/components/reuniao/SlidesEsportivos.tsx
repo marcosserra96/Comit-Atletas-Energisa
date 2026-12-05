@@ -19,6 +19,7 @@ import { ENQUADRAMENTO_PADRAO, chaveLogoEvento, type ChaveTexto, type EstiloLivr
 import { ContextoSlide, Editavel, Linha, T, cliquePptx, marcaPptx, type EfeitoPptx, kmInteiro, nomeCurto, type MolduraSlide } from "@/components/reuniao/slideComum";
 import { ElementosDoSlide, FundoDeImagem, type PaletaLivre } from "@/components/reuniao/SlidePersonalizado";
 import { fundoEscuro } from "@/lib/reuniaoResultados";
+import { Medalha as MedalhaDeDesafio } from "@/components/conquistas/Medalha";
 
 /**
  * Estilo "Esportivo" da apresentação: layout editorial (título condensado à
@@ -786,6 +787,105 @@ const SITUACAO = {
   proximo: { texto: "Próximo", cor: E.azul },
 } as const;
 
+/**
+ * Novidade: os desafios. À esquerda, como funciona em três passos (é uma
+ * sequência de verdade); à direita, os desafios que vêm aí com a medalha, a
+ * meta, as datas e os pontos de quem completar.
+ */
+function DesafiosEsportivo({ ano, desafios, restantes, moldura }: Extract<SlideDef, { tipo: "desafios" }> & { moldura?: MolduraSlide }) {
+  const e = useEntrada();
+  const passos: [ChaveTexto, ChaveTexto][] = [
+    ["desafios.passo1", "desafios.passo1texto"],
+    ["desafios.passo2", "desafios.passo2texto"],
+    ["desafios.passo3", "desafios.passo3texto"],
+  ];
+  const n = Math.max(1, desafios.length);
+  const topoLista = 352;
+  const fimLista = A - 150 - (restantes > 0 ? 44 : 0);
+  const gap = 20;
+  const alturaCartao = Math.min(168, Math.floor((fimLista - topoLista - gap * (n - 1)) / n));
+  const medalha = Math.min(112, alturaCartao - 36);
+  return (
+    <Quadro tom="escuro" moldura={moldura}>
+      <Cabecalho
+        tom="escuro"
+        rotulo={<T k="desafios.sobretitulo" />}
+        titulo={
+          <>
+            <T k="desafios.titulo" /> <span style={{ color: E.lime }}>{ano}</span>
+          </>
+        }
+        largura={760}
+      />
+      <div {...e("aparece", 2, { position: "absolute", left: M, top: 262, width: 720, fontSize: 32, fontWeight: 500, lineHeight: 1.3, color: "rgba(255,255,255,.8)" })}>
+        <T k="desafios.chamada" />
+      </div>
+
+      {/* Como funciona: três passos ligados por uma linha. */}
+      <div style={{ position: "absolute", left: M, top: 400, width: 720 }}>
+        <div aria-hidden="true" style={{ position: "absolute", left: 47, top: 60, bottom: 60, width: 4, borderRadius: 2, background: "linear-gradient(180deg, rgba(156,195,31,.7), rgba(156,195,31,.15))" }} />
+        {passos.map(([titulo, texto], i) => (
+          <div key={titulo} {...e("esquerda", 3 + i, { position: "relative", display: "flex", gap: 32, alignItems: "flex-start", marginTop: i ? 44 : 0 })}>
+            <span style={{ width: 98, height: 98, flexShrink: 0, borderRadius: "50%", background: i === 2 ? E.lime : E.navy2, border: `4px solid ${E.lime}`, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: DISPLAY, fontSize: 60, fontWeight: 900, lineHeight: 1, color: i === 2 ? E.navy : E.lime }}>{i + 1}</span>
+            <div style={{ minWidth: 0, paddingTop: 6 }}>
+              <Linha style={{ fontFamily: DISPLAY, fontSize: 52, fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: "#fff" }}>
+                <T k={titulo} />
+              </Linha>
+              <div style={{ marginTop: 10, fontSize: 28, fontWeight: 500, lineHeight: 1.3, color: "rgba(255,255,255,.75)" }}>
+                <T k={texto} />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Os desafios que vêm aí. */}
+      <div style={{ position: "absolute", left: 960, right: M, top: 284 }}>
+        <div {...e("aparece", 3, { display: "flex", alignItems: "center", gap: 16, fontSize: 26, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: E.lime })}>
+          <span style={{ width: 44, height: 6, borderRadius: 3, background: E.lime, flexShrink: 0 }} />
+          <T k="desafios.lista" />
+        </div>
+      </div>
+      <div style={{ position: "absolute", left: 960, right: M, top: topoLista, display: "flex", flexDirection: "column", gap }}>
+        {desafios.length === 0 ? (
+          <div {...e("cresce", 4, { height: 360, display: "flex", alignItems: "center", gap: 40, padding: "0 48px", borderRadius: 28, background: "rgba(255,255,255,.06)", border: "3px dashed rgba(156,195,31,.5)" })}>
+            <MedalhaDeDesafio icone="estrela" nivel={4} conquistada tamanho={150} />
+            <div style={{ fontFamily: DISPLAY, fontSize: 56, fontWeight: 800, lineHeight: 1.05, textTransform: "uppercase", color: "#fff" }}>
+              <T k="desafios.vazio" />
+            </div>
+          </div>
+        ) : (
+          desafios.map((d, i) => (
+            <div key={d.id} {...e("direita", 4 + i * 0.8, { height: alturaCartao, display: "flex", alignItems: "center", gap: 28, padding: "0 32px 0 24px", borderRadius: 22, background: "rgba(255,255,255,.07)", border: "2px solid rgba(255,255,255,.1)" })}>
+              <MedalhaDeDesafio icone={d.icone} nivel={d.nivel} conquistada tamanho={medalha} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <Linha minimo={0.6} style={{ fontFamily: DISPLAY, fontSize: Math.min(50, alturaCartao * 0.32), fontWeight: 800, lineHeight: 1, textTransform: "uppercase", color: "#fff" }}>
+                  {d.titulo}
+                </Linha>
+                <Linha minimo={0.7} style={{ marginTop: 8, fontSize: Math.min(28, alturaCartao * 0.19), fontWeight: 600, color: "rgba(255,255,255,.88)" }}>
+                  {d.meta}
+                </Linha>
+                <Linha minimo={0.7} style={{ marginTop: 4, fontSize: Math.min(23, alturaCartao * 0.16), fontWeight: 500, color: "rgba(255,255,255,.62)" }}>
+                  {`${d.quando} · ${d.quem}`}
+                </Linha>
+              </div>
+              {d.pontos > 0 ? (
+                <div style={{ flexShrink: 0, textAlign: "center", color: E.lime }}>
+                  <div style={{ fontFamily: DISPLAY, fontSize: Math.min(76, alturaCartao * 0.5), fontWeight: 900, lineHeight: 0.9, fontVariantNumeric: "tabular-nums" }}>+{formatPontos(d.pontos)}</div>
+                  <div style={{ marginTop: 4, fontSize: 22, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>{d.pontos === 1 ? "ponto" : "pontos"}</div>
+                </div>
+              ) : (
+                <div style={{ flexShrink: 0, fontSize: 22, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "rgba(255,255,255,.62)" }}>Medalha</div>
+              )}
+            </div>
+          ))
+        )}
+        {restantes > 0 ? <div style={{ fontSize: 26, fontWeight: 600, color: "rgba(255,255,255,.7)" }}>{`+ ${restantes} ${restantes === 1 ? "desafio" : "desafios"} no app`}</div> : null}
+      </div>
+    </Quadro>
+  );
+}
+
 function Regras({ regras, periodos, moldura }: Extract<SlideDef, { tipo: "regras" }> & { moldura?: MolduraSlide }) {
   const altura = Math.min(108, Math.floor(640 / Math.max(regras.length, 1)));
   const fonte = regras.length > 6 ? 30 : 34;
@@ -1401,6 +1501,8 @@ export function slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemP
           moldura={moldura}
         />
       );
+    case "desafios":
+      return <DesafiosEsportivo {...slide} moldura={moldura} />;
     case "app":
       return (
         <ComQr

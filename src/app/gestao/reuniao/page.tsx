@@ -644,6 +644,7 @@ export default function ReuniaoResultadosPage() {
       pessoas: new Map(atletas.map((a) => [a.id, { nome: a.nome, equipe: a.equipe === "corrida" || a.equipe === "bicicleta" ? a.equipe : null, fotoVersao: a.fotoVersao }])),
       analise: analiseNoSlide,
       camadas: rascunho.camadas,
+      desafios,
       detalhesDoPodio: (detalhes, equipe, datas) => detalhesDosAtletas(detalhes, dadosAnalise, equipe, datas),
     });
     const comFoto = [
