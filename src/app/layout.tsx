@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import { ToastProvider } from "@/components/ui/Toast";
 import { SessionProvider } from "@/lib/session/SessionProvider";
 import { ThemeInit } from "@/components/ThemeInit";
@@ -8,10 +8,18 @@ import { PwaRegister } from "@/components/PwaRegister";
 import { MotionProvider } from "@/components/MotionProvider";
 import "./globals.css";
 
-const inter = Inter({
+// Inter dentro do projeto (de @fontsource/inter, licença OFL): o build não depende de baixar
+// a fonte do Google. Com next/font/google, uma falha de rede no build derrubava o deploy.
+const inter = localFont({
   variable: "--font-inter",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  display: "swap",
+  src: [
+    { path: "./fonts/inter-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/inter-latin-500-normal.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/inter-latin-600-normal.woff2", weight: "600", style: "normal" },
+    { path: "./fonts/inter-latin-700-normal.woff2", weight: "700", style: "normal" },
+    { path: "./fonts/inter-latin-800-normal.woff2", weight: "800", style: "normal" },
+  ],
 });
 
 export const metadata: Metadata = {
