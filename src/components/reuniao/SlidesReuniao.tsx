@@ -1,5 +1,6 @@
 "use client";
 
+import { Medalha as MedalhaDeDesafio } from "@/components/conquistas/Medalha";
 import "@fontsource/barlow/500.css";
 import "@fontsource/barlow/600.css";
 import "@fontsource/barlow/700.css";
@@ -546,6 +547,78 @@ function Regras({ regras, periodos }: Extract<SlideDef, { tipo: "regras" }>) {
               ))}
             </div>
           ) : null}
+        </div>
+      </div>
+      <LogoCanto />
+    </Base>
+  );
+}
+
+/** Novidade: como funcionam os desafios (três passos) e os que vêm aí, com os pontos. */
+function Desafios({ ano, desafios, restantes }: Extract<SlideDef, { tipo: "desafios" }>) {
+  const passos: [ChaveTexto, ChaveTexto][] = [
+    ["desafios.passo1", "desafios.passo1texto"],
+    ["desafios.passo2", "desafios.passo2texto"],
+    ["desafios.passo3", "desafios.passo3texto"],
+  ];
+  const n = Math.max(1, desafios.length);
+  const alturaLinha = Math.min(150, Math.floor((640 - (restantes > 0 ? 50 : 0)) / n));
+  return (
+    <Base fundo="conteudo">
+      <TituloConteudo extra={<T k="desafios.sobretitulo" />}>
+        <T k="desafios.titulo" /> {ano}
+      </TituloConteudo>
+      <div style={{ position: "absolute", left: 72, right: 72, top: 150, fontSize: 32, fontWeight: 600, color: COR.cinza }}>
+        <T k="desafios.chamada" />
+      </div>
+      <div style={{ position: "absolute", left: 72, right: 72, top: 220, bottom: 130, display: "flex", gap: 40 }}>
+        <div style={{ ...cartao, width: 640, padding: "40px 44px", display: "flex", flexDirection: "column", justifyContent: "space-around" }}>
+          {passos.map(([titulo, texto], i) => (
+            <div key={titulo} style={{ display: "flex", gap: 26, alignItems: "flex-start" }}>
+              <span style={{ width: 84, height: 84, flexShrink: 0, borderRadius: "50%", background: `linear-gradient(180deg, #ff8a2b, ${COR.laranja})`, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 48, fontWeight: 900, boxShadow: "0 8px 18px rgba(243,112,33,.3)" }}>{i + 1}</span>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 38, fontWeight: 900, color: COR.navy, lineHeight: 1.1, textTransform: "uppercase" }}>
+                  <T k={titulo} />
+                </div>
+                <div style={{ marginTop: 8, fontSize: 27, fontWeight: 600, color: COR.cinza, lineHeight: 1.3 }}>
+                  <T k={texto} />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div style={{ ...cartao, flex: 1, minWidth: 0, padding: "34px 44px", display: "flex", flexDirection: "column" }}>
+          <div style={{ fontSize: 38, fontWeight: 900, color: COR.navy, paddingBottom: 16, borderBottom: `3px solid ${COR.azulClaro}` }}>
+            <T k="desafios.lista" />
+          </div>
+          {desafios.length === 0 ? (
+            <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 36 }}>
+              <MedalhaDeDesafio icone="estrela" nivel={4} conquistada tamanho={140} />
+              <div style={{ fontSize: 42, fontWeight: 900, color: COR.navy, lineHeight: 1.2 }}>
+                <T k="desafios.vazio" />
+              </div>
+            </div>
+          ) : (
+            desafios.map((d, i) => (
+              <div key={d.id} style={{ display: "flex", alignItems: "center", gap: 24, minHeight: alturaLinha, borderTop: i > 0 ? "2px solid #e8eef6" : "none" }}>
+                <MedalhaDeDesafio icone={d.icone} nivel={d.nivel} conquistada tamanho={Math.min(100, alturaLinha - 30)} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Linha minimo={0.6} style={{ fontSize: Math.min(40, alturaLinha * 0.28), fontWeight: 900, color: COR.navy, lineHeight: 1.1 }}>{d.titulo}</Linha>
+                  <Linha minimo={0.7} style={{ marginTop: 4, fontSize: Math.min(27, alturaLinha * 0.2), fontWeight: 700, color: COR.navy }}>{d.meta}</Linha>
+                  <Linha minimo={0.7} style={{ marginTop: 2, fontSize: Math.min(23, alturaLinha * 0.17), fontWeight: 600, color: COR.cinza }}>{`${d.quando} · ${d.quem}`}</Linha>
+                </div>
+                {d.pontos > 0 ? (
+                  <span style={{ flexShrink: 0, width: 190, display: "flex", alignItems: "baseline", justifyContent: "center", gap: 8, padding: "12px 0", borderRadius: 16, background: `linear-gradient(180deg, #ff8a2b, ${COR.laranja})`, color: "#fff", boxShadow: "0 8px 18px rgba(243,112,33,.3)" }}>
+                    <span style={{ fontSize: 42, fontWeight: 900, lineHeight: 1 }}>+{formatPontos(d.pontos)}</span>
+                    <span style={{ fontSize: 22, fontWeight: 800 }}>{d.pontos === 1 ? "ponto" : "pontos"}</span>
+                  </span>
+                ) : (
+                  <span style={{ flexShrink: 0, fontSize: 24, fontWeight: 800, color: COR.cinza }}>Medalha</span>
+                )}
+              </div>
+            ))
+          )}
+          {restantes > 0 ? <div style={{ marginTop: "auto", paddingTop: 12, fontSize: 26, fontWeight: 700, color: COR.cinza }}>{`+ ${restantes} ${restantes === 1 ? "desafio" : "desafios"} no app`}</div> : null}
         </div>
       </div>
       <LogoCanto />
@@ -1264,7 +1337,7 @@ function paletaClassica(escuro: boolean, fonte: string): PaletaLivre {
 }
 
 /** Slides de fundo escuro em cada estilo (o texto automático dos elementos fica claro). */
-const ESCUROS_ESPORTIVO = new Set<SlideDef["tipo"]>(["capa", "divisoria", "podio", "premio", "presenca", "app", "obrigado", "fala", "contagem", "sorteio", "retrospectiva", "totais", "destaques"]);
+const ESCUROS_ESPORTIVO = new Set<SlideDef["tipo"]>(["capa", "divisoria", "podio", "premio", "presenca", "app", "desafios", "obrigado", "fala", "contagem", "sorteio", "retrospectiva", "totais", "destaques"]);
 const ESCUROS_CLASSICO = new Set<SlideDef["tipo"]>(["contagem", "sorteio", "retrospectiva"]);
 
 /**
@@ -1455,6 +1528,8 @@ function ConteudoDoSlide({
       return <Premio {...slide} fotos={fotos} revelados={passo} />;
     case "agenda":
       return <Agenda {...slide} imagens={imagens} />;
+    case "desafios":
+      return <Desafios {...slide} />;
     case "app":
       return <App qr={qrApp} url={urlApp} />;
     case "obrigado":

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { Award, BarChart3, Bold, Check, EyeOff, ImagePlus, Images, LayoutTemplate, Mic, Shapes, Sparkles, TrendingUp, Trophy, Type } from "lucide-react";
+import { Flag, Award, BarChart3, Bold, Check, EyeOff, ImagePlus, Images, LayoutTemplate, Mic, Shapes, Sparkles, TrendingUp, Trophy, Type } from "lucide-react";
 import { arrayMove } from "@dnd-kit/sortable";
 import { GRADE_EDITOR } from "@/components/reuniao/estiloEditor";
 import { FormatacaoLivre } from "@/components/reuniao/FormatacaoLivre";
@@ -184,6 +184,15 @@ function EditorSecao({
           />
           {secao.periodo === "ano" ? <p className="text-xs text-text-light">Do começo do ano até o fim do período da reunião, comparado com o mesmo trecho do ano anterior.</p> : null}
         </div>
+      ) : null}
+      {secao.tipo === "desafios" ? (
+        <p className="rounded-[var(--radius)] bg-bg-inset/60 px-3 py-2.5 text-xs text-text-light [text-wrap:pretty]">
+          Os desafios do slide vêm do cadastro em{" "}
+          <a href="/gestao/desafios" target="_blank" rel="noreferrer" className="font-semibold text-primary hover:underline">
+            Desafios
+          </a>
+          : os que terminam depois do fim do período da reunião, até quatro. Sem nenhum cadastrado, o slide avisa que os primeiros saem em breve.
+        </p>
       ) : null}
       {secao.tipo === "destaques" ? (
         <fieldset className="col-span-full flex flex-col gap-1.5">
@@ -460,6 +469,7 @@ const GRUPOS_GALERIA: { titulo: string; opcoes: OpcaoGaleria[] }[] = [
       { premio: true, titulo: "Premiação com critérios", descricao: "Atleta do ano e outros prêmios, com os pesos que você define", icone: Trophy },
       { secao: "premiacao", periodo: "ano", titulo: "Premiação do ano", descricao: "Pódio e classificação do ano até agora", icone: Award },
       { secao: "destaques", titulo: "Mais destaques do período", descricao: "Outro slide com outras categorias", icone: Sparkles },
+      { secao: "desafios", titulo: "Desafios", descricao: "Novidade para os atletas: como funcionam e os desafios que vêm aí, com os pontos", icone: Flag },
     ],
   },
 ];

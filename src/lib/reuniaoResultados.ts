@@ -28,6 +28,8 @@ import {
   type PessoaDoSlide,
 } from "@/lib/slidePersonalizado";
 import type { AnaliseNoSlide } from "@/lib/analises/noSlide";
+import { desafiosParaOSlide, type DesafioNoSlide } from "@/lib/desafiosNoSlide";
+import type { DesafioDoc } from "@/lib/desafios";
 
 // ---------- configuração salva da reunião ----------
 
@@ -41,6 +43,8 @@ export type TipoSecao =
   | "destaques"
   | "premiacao"
   | "agenda"
+  /** Novidade: como funcionam os desafios e os que vêm aí, com os pontos. */
+  | "desafios"
   | "app"
   | "sorteio"
   | "obrigado"
@@ -309,6 +313,7 @@ export const TITULO_SECAO: Record<Exclude<TipoSecao, "livre">, { titulo: string;
   premiacao: { titulo: "Premiação", dica: "Pódio e classificação de cada equipe" },
   agenda: { titulo: "Agenda", dica: "Programação de eventos do ano" },
   app: { titulo: "Aplicativo", dica: "QR code para instalar o app" },
+  desafios: { titulo: "Desafios", dica: "Novidade: como funcionam e os desafios que vêm aí, com os pontos" },
   sorteio: { titulo: "Sorteio", dica: "Sorteio ao vivo entre quem registrou presença" },
   obrigado: { titulo: "Obrigado", dica: "Encerramento" },
   contagem: { titulo: "Contagem regressiva", dica: "“Começamos em 5:00” no telão, com o QR de presença" },
@@ -332,6 +337,17 @@ export const TEXTOS_PADRAO = {
   "premiacao.podio": "Time de",
   "agenda.sobretitulo": "Agenda",
   "agenda.titulo": "Programação",
+  "desafios.sobretitulo": "Novidade",
+  "desafios.titulo": "Desafios",
+  "desafios.chamada": "Metas com prazo que valem medalha e pontos no ranking",
+  "desafios.passo1": "O comitê lança",
+  "desafios.passo1texto": "Cada desafio tem meta, prazo e pontos. Chega um aviso no app.",
+  "desafios.passo2": "Você treina",
+  "desafios.passo2texto": "Treinos e provas lançados contam sozinhos. O app mostra quanto falta.",
+  "desafios.passo3": "Completou, ganhou",
+  "desafios.passo3texto": "A medalha aparece na hora e os pontos entram no ranking.",
+  "desafios.lista": "Vêm aí",
+  "desafios.vazio": "Os primeiros desafios saem em breve. Fique de olho no app!",
   "app.linha1": "Aplicativo",
   "app.linha2": "Atletas Energisa",
   "sorteio.titulo": "Sorteio",
@@ -418,6 +434,19 @@ export const CAMPOS_DE_TEXTO: Partial<Record<TipoSecao, CampoDeTexto[]>> = {
   agenda: [
     { chave: "agenda.sobretitulo", rotulo: "Abertura, linha de cima" },
     { chave: "agenda.titulo", rotulo: "Título da programação" },
+  ],
+  desafios: [
+    { chave: "desafios.sobretitulo", rotulo: "Linha acima do título" },
+    { chave: "desafios.titulo", rotulo: "Título (o ano vem depois)" },
+    { chave: "desafios.chamada", rotulo: "Frase abaixo do título" },
+    { chave: "desafios.passo1", rotulo: "Passo 1" },
+    { chave: "desafios.passo1texto", rotulo: "Passo 1, explicação" },
+    { chave: "desafios.passo2", rotulo: "Passo 2" },
+    { chave: "desafios.passo2texto", rotulo: "Passo 2, explicação" },
+    { chave: "desafios.passo3", rotulo: "Passo 3" },
+    { chave: "desafios.passo3texto", rotulo: "Passo 3, explicação" },
+    { chave: "desafios.lista", rotulo: "Título da lista de desafios" },
+    { chave: "desafios.vazio", rotulo: "Sem desafios cadastrados" },
   ],
   app: [
     { chave: "app.sobretitulo", rotulo: "Linha acima do título", so: "esportivo" },
@@ -764,7 +793,7 @@ export function validarReuniao(entrada: unknown): { erro: string } | { dados: Om
   if (!data.test(periodo.inicio ?? "") || !data.test(periodo.fim ?? "") || periodo.fim < periodo.inicio) {
     return { erro: "Escolha o período dos resultados." };
   }
-  const tipos = new Set<TipoSecao>(["capa", "presenca", "novos", "aniversariantes", "regras", "resultados", "destaques", "premiacao", "agenda", "app", "sorteio", "obrigado", "contagem", "livre", "premio"]);
+  const tipos = new Set<TipoSecao>(["capa", "presenca", "novos", "aniversariantes", "regras", "resultados", "destaques", "premiacao", "agenda", "desafios", "app", "sorteio", "obrigado", "contagem", "livre", "premio"]);
   const layoutDe = (v: unknown): SlideLivre["layout"] =>
     v === "divisoria" || v === "enquete" || v === "fala" || v === "retrospectiva" || v === "personalizado" ? v : "conteudo";
   const livres = (Array.isArray(e.livres) ? e.livres : []).slice(0, 30).map((l) => ({
@@ -1148,6 +1177,7 @@ export type SlideDef = (
   | { chave: string; tipo: "classificacao"; modalidade: Modalidade; periodo: string; colunas: LinhaResultado[][]; pagina: number; paginas: number; temNovos: boolean }
   | { chave: string; tipo: "agenda"; ano: string; colunas: ColunaAgenda[] }
   | { chave: string; tipo: "app" }
+  | { chave: string; tipo: "desafios"; ano: string; desafios: DesafioNoSlide[]; restantes: number }
   | { chave: string; tipo: "sorteio" }
   | { chave: string; tipo: "obrigado" }
 ) & {
@@ -1591,6 +1621,8 @@ export function montarRoteiro(params: {
   analise?: (consulta: string, linhas: number) => AnaliseNoSlide | null;
   /** Camadas livres dos slides prontos (chave do slide → camada). */
   camadas?: Record<string, CamadaDoSlide>;
+  /** Desafios cadastrados (o slide "Desafios" mostra os que vêm depois do período). */
+  desafios?: readonly DesafioDoc[];
   /** Dados escolhidos para o pódio comum, por atleta (id → textos). */
   detalhesDoPodio?: (detalhes: readonly DetalheDoPodio[], equipe: Modalidade, periodo: { inicio: string; fim: string }) => Map<string, string[]>;
 }): SlideDef[] {
@@ -1805,6 +1837,9 @@ export function montarRoteiro(params: {
       case "agenda":
         slides.push({ chave: `${k}-div`, tipo: "divisoria", sobretitulo: t("agenda.sobretitulo"), titulo: ano, subtitulo: "", fundo: "agenda", chaves: { sobretitulo: "agenda.sobretitulo" } });
         if (params.agenda.length > 0) slides.push({ chave: k, tipo: "agenda", ano, colunas: params.agenda });
+        break;
+      case "desafios":
+        slides.push({ chave: k, tipo: "desafios", ...desafiosParaOSlide(params.desafios ?? [], periodo.fim) });
         break;
       case "app":
         slides.push({ chave: k, tipo: "app" });
