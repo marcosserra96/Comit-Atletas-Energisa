@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { collection, getDocs } from "firebase/firestore";
-import { Bookmark, ChartColumnBig, Download, ImageDown, Link2, RotateCcw, Trash2 } from "lucide-react";
+import { Bookmark, ChartColumnBig, Download, ImageDown, Link2, Presentation, RotateCcw, Trash2 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { useActiveSession } from "@/lib/session/SessionProvider";
 import { temPermissao } from "@/lib/permissoes";
@@ -12,7 +12,6 @@ import { useDiasTreino } from "@/lib/useDiasTreino";
 import { useTrimestresDoCalendario } from "@/lib/useTrimestresDoCalendario";
 import { hojeBrasil } from "@/lib/calendarioPremiacao";
 import { exportToExcel } from "@/lib/excel";
-import { equipeLabel, tipoLancamentoLabel } from "@/lib/labels";
 import { cn } from "@/lib/cn";
 import {
   ESCOLHA_PADRAO,
@@ -26,12 +25,14 @@ import {
 } from "@/lib/analises/config";
 import { DIMENSOES, MEDIDAS, combinacaoInvalida, executarAnalise, registrosDaLinha, variacao, type LinhaResultado } from "@/lib/analises/motor";
 import { NOME_MAXIMO, type AnaliseSalva } from "@/lib/analises/salvas";
+import { filtrosDaAnalise, tituloDaAnalise } from "@/lib/analises/formatar";
 import { apiAutenticada } from "@/lib/apiCliente";
 import { idDoAtleta } from "@/lib/modalidade";
 import { Modal } from "@/components/ui/Modal";
 import { TextField } from "@/components/ui/TextField";
 import { FichaAtletaModal } from "../atletas/ficha/FichaAtletaModal";
 import { DetalheDaLinha } from "./DetalheDaLinha";
+import { LevarParaApresentacao } from "./LevarParaApresentacao";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -62,6 +63,9 @@ function Analises() {
   const { show } = useToast();
   const { usuario } = useActiveSession();
   const podeVerFicha = temPermissao(usuario, "atletas");
+  // Levar para a apresentação: precisa poder editar as reuniões de resultados.
+  const podeApresentacao = temPermissao(usuario, "informativo");
+  const [levando, setLevando] = useState(false);
   // Detalhe de uma linha ("de onde veio esse número") e a ficha aberta a partir dele.
   const [linhaAberta, setLinhaAberta] = useState<LinhaResultado | null>(null);
   const [fichaId, setFichaId] = useState<string | null>(null);
@@ -162,17 +166,9 @@ function Analises() {
   const comparando = escolha.comparar && !escolha.colunas && !!periodo.anterior;
   const ativa = prontaAtiva(escolha);
   const modoMedia = escolha.modo === "media" && medida.agregacao === "soma" && escolha.linhas !== "atleta";
-  const titulo = `${medida.rotulo}${modoMedia ? " (média por atleta)" : ""} por ${DIMENSOES[escolha.linhas].curto}${escolha.colunas ? ` e ${DIMENSOES[escolha.colunas].curto}` : ""}`;
+  const titulo = tituloDaAnalise(escolha);
   const criterioNome = criterios.find((c) => c.id === escolha.criterio)?.descricao;
-  const filtrosTexto = [
-    escolha.equipe !== "todas" ? equipeLabel[escolha.equipe] : null,
-    escolha.somenteAtivos ? "só ativos" : "ativos e inativos",
-    escolha.sexo !== "todos" ? (escolha.sexo === "F" ? "feminino" : "masculino") : null,
-    criterioNome ? `critério ${criterioNome}` : null,
-    escolha.tipo ? `lançados como ${tipoLancamentoLabel[escolha.tipo]}` : null,
-    escolha.minimo != null ? `a partir de ${formatValor(escolha.medida, escolha.minimo)}` : null,
-    escolha.top != null ? `top ${escolha.top}` : null,
-  ].filter(Boolean);
+  const filtrosTexto = filtrosDaAnalise(escolha, criterioNome);
 
   async function copiarLink() {
     try {
@@ -363,6 +359,12 @@ function Analises() {
               <p className="text-xs text-text-light first-letter:uppercase">{filtrosTexto.join(", ")}</p>
             </div>
             <div className="flex shrink-0 flex-wrap gap-2" data-fora-da-imagem="">
+              {podeApresentacao ? (
+                <Button variant="secondary" size="sm" onClick={() => setLevando(true)} disabled={!resultado.linhas.length}>
+                  <Presentation className="size-4" aria-hidden="true" />
+                  Levar para a apresentação
+                </Button>
+              ) : null}
               <Button variant="secondary" size="sm" onClick={() => setSalvando({ nome: salvaAtiva?.nome ?? titulo })}>
                 <Bookmark className="size-4" aria-hidden="true" />
                 {salvaAtiva ? "Salva" : "Salvar"}
@@ -469,6 +471,7 @@ function Analises() {
       />
       <FichaAtletaModal atleta={dados?.atletas.find((a) => a.id === fichaId) ?? null} onClose={() => setFichaId(null)} />
 
+      {levando ? <LevarParaApresentacao aberto consulta={consultaAtual} nomeSugerido={salvaAtiva?.nome ?? titulo} onClose={() => setLevando(false)} /> : null}
       <Modal
         open={!!salvando}
         onClose={() => setSalvando(null)}

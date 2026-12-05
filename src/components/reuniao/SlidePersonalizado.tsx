@@ -5,6 +5,7 @@ import { iniciais } from "@/lib/fotoRegras";
 import { modalidadeLabel } from "@/lib/labels";
 import { ENQUADRAMENTO_PADRAO, fundoEscuro } from "@/lib/reuniaoResultados";
 import type { EfeitoEntrada, ElementoResolvido } from "@/lib/slidePersonalizado";
+import type { AnaliseNoSlide } from "@/lib/analises/noSlide";
 import { ContextoSlide, Linha, nomeCurto, type EfeitoPptx } from "@/components/reuniao/slideComum";
 
 /**
@@ -99,6 +100,12 @@ function Conteudo({ el, fotos, imagens, paleta }: { el: ElementoResolvido; fotos
       return el.dados?.tipo === "numero" ? <Numero l={el.l} a={el.a} valor={el.dados.valor} rotulo={el.dados.rotulo} cor={el.cor ?? paleta.acento} corPropria={!!el.cor} paleta={paleta} /> : null;
     case "ranking":
       return el.dados?.tipo === "ranking" ? <Ranking el={el} titulo={el.dados.titulo} linhas={el.dados.linhas} fotos={fotos} paleta={paleta} editor={editor} /> : null;
+    case "analise":
+      return el.dados?.tipo === "analise" && el.dados.analise ? (
+        <Analise el={el} a={el.dados.analise} paleta={paleta} editor={editor} />
+      ) : editor ? (
+        <Vazio texto="Calculando a análise…" paleta={paleta} raio={24} />
+      ) : null;
     case "fotos":
       return el.dados?.tipo === "fotos" && el.dados.pessoas.length > 0 ? (
         <GrupoDeFotos l={el.l} a={el.a} pessoas={el.dados.pessoas} nomes={el.nomes} circulo={el.forma === "circulo"} fotos={fotos} paleta={paleta} />
@@ -322,6 +329,121 @@ function ValorComUnidade({ valor, fonte, paleta }: { valor: string; fonte: numbe
       <span style={{ fontFamily: paleta.titulo, fontSize: fonte * 1.05, fontWeight: 800, color: paleta.texto, fontVariantNumeric: "tabular-nums" }}>{numero}</span>
       {unidade ? <span style={{ fontSize: fonte * 0.55, fontWeight: 600, color: paleta.suave }}>{unidade}</span> : null}
     </span>
+  );
+}
+
+/** Verde e vermelho da variação, legíveis no fundo claro e no escuro. */
+const corDaVariacao = (tom: "sobe" | "desce" | "igual", paleta: PaletaLivre) =>
+  tom === "sobe" ? (paleta.escuro ? "#8ee0a6" : "#1f8a4c") : tom === "desce" ? (paleta.escuro ? "#ff9b9b" : "#c93636") : paleta.suave;
+
+/** Análise da tela de Análises: barras (ou colunas, para meses) ou tabela, com os números do dia. */
+function Analise({ el, a, paleta, editor }: { el: Extract<ElementoResolvido, { tipo: "analise" }>; a: AnaliseNoSlide; paleta: PaletaLivre; editor: boolean }) {
+  const fonteTitulo = Math.round(Math.max(26, Math.min(72, el.a * 0.075, el.l * 0.065)));
+  const fonteSub = Math.round(Math.max(16, fonteTitulo * 0.46));
+  const cabecalho = el.mostrarTitulo ? Math.round(fonteTitulo * 1.1 + fonteSub * 1.5 + 24) : 0;
+  const rodape = a.restantes > 0 ? 34 : 0;
+  const corpo = Math.max(60, el.a - cabecalho - rodape);
+  const titulo = el.titulo.trim() || el.nome || a.titulo;
+  const barra = el.cor ?? (paleta.escuro ? paleta.destaque : paleta.acento);
+  const max = Math.max(0, ...a.linhas.map((l) => l.valor ?? 0)) || 1;
+  const vazio = a.erro ? (editor ? a.erro : "") : a.linhas.length === 0 ? "Sem números neste período." : null;
+
+  let conteudo: ReactNode;
+  if (vazio !== null) {
+    conteudo = <div style={{ height: corpo, display: "flex", alignItems: "center", justifyContent: "center", fontSize: Math.max(20, fonteSub), fontWeight: 600, color: paleta.suave, textAlign: "center" }}>{vazio}</div>;
+  } else if (el.visual === "tabela") {
+    const colunas = a.colunas ?? [a.rotuloValor, ...(a.comparando ? ["Variação"] : [])];
+    const n = a.linhas.length + 1;
+    // Poucas linhas não viram faixas enormes: altura limitada, a tabela fica no topo.
+    const alturaLinha = Math.max(28, Math.min(96, corpo / n));
+    const primeira = Math.max(180, Math.min(el.l * 0.36, 520));
+    const larguraCol = (el.l - primeira) / Math.max(1, a.colunas ? colunas.length + 1 : colunas.length);
+    const fonte = Math.round(Math.max(13, Math.min(34, alturaLinha * 0.42, larguraCol * 0.3)));
+    const celula = (t: string, forte = false, cor?: string) => (
+      <div style={{ flex: 1, minWidth: 0, textAlign: "right", paddingRight: Math.round(fonte * 0.5), fontSize: fonte, fontWeight: forte ? 800 : 500, color: cor ?? paleta.texto, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t}</div>
+    );
+    conteudo = (
+      <div style={{ height: corpo, display: "flex", flexDirection: "column" }}>
+        <div style={{ height: alturaLinha, display: "flex", alignItems: "center", borderBottom: `3px solid ${barra}` }}>
+          <div style={{ width: primeira, flexShrink: 0 }} />
+          {colunas.map((c) => (
+            <div key={c} style={{ flex: 1, minWidth: 0, textAlign: "right", paddingRight: Math.round(fonte * 0.5), fontSize: fonte * 0.78, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", color: paleta.suave, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {c}
+            </div>
+          ))}
+          {a.colunas ? <div style={{ flex: 1, minWidth: 0, textAlign: "right", paddingRight: Math.round(fonte * 0.5), fontSize: fonte * 0.78, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", color: paleta.suave }}>Total</div> : null}
+        </div>
+        {a.linhas.map((l, i) => (
+          <div key={`${l.rotulo}-${i}`} style={{ height: alturaLinha, display: "flex", alignItems: "center", background: i % 2 === 0 ? paleta.cartao : "transparent", borderRadius: 10 }}>
+            <div style={{ width: primeira, flexShrink: 0, paddingLeft: Math.round(fonte * 0.5), paddingRight: 12 }}>
+              <Linha minimo={0.7} style={{ fontSize: fonte, fontWeight: 600, color: paleta.texto }}>{l.rotulo}</Linha>
+            </div>
+            {a.colunas ? l.celulas?.map((c, j) => <div key={j} style={{ flex: 1, minWidth: 0, display: "flex" }}>{celula(c)}</div>) : null}
+            {celula(l.texto, true)}
+            {a.comparando && !a.colunas ? celula(l.variacao ? `${l.variacao.texto}${l.variacao.pct ? ` (${l.variacao.pct})` : ""}` : "—", true, l.variacao ? corDaVariacao(l.variacao.tom, paleta) : paleta.suave) : null}
+          </div>
+        ))}
+      </div>
+    );
+  } else if (a.temporal && a.linhas.length > 1) {
+    // Meses e dias da semana: colunas verticais, na ordem do tempo.
+    const n = a.linhas.length;
+    const larguraCol = el.l / n;
+    const fonte = Math.round(Math.max(13, Math.min(30, larguraCol * 0.3)));
+    const alturaMax = corpo - fonte * 3.2;
+    conteudo = (
+      <div style={{ height: corpo, display: "flex", alignItems: "flex-end" }}>
+        {a.linhas.map((l, i) => {
+          const h = Math.max(4, ((l.valor ?? 0) / max) * alturaMax);
+          return (
+            <div key={`${l.rotulo}-${i}`} style={{ width: larguraCol, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", height: "100%" }}>
+              <div style={{ fontSize: fonte, fontWeight: 800, color: paleta.texto, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", marginBottom: 6 }}>{l.valor == null ? "—" : l.texto.replace(/ km$/, "")}</div>
+              <div style={{ width: "62%", height: h, background: barra, borderRadius: `${Math.min(10, larguraCol * 0.12)}px ${Math.min(10, larguraCol * 0.12)}px 0 0` }} />
+              <div style={{ marginTop: 8, width: "100%", textAlign: "center", fontSize: fonte * 0.85, fontWeight: 600, color: paleta.suave, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.rotulo}</div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  } else {
+    // Barras deitadas: rótulo, barra proporcional e o valor.
+    const n = Math.max(1, a.linhas.length);
+    const espaco = 8;
+    const alturaLinha = Math.max(24, Math.min(110, (corpo - espaco * (n - 1)) / n));
+    const fonte = Math.round(Math.max(14, Math.min(40, alturaLinha * 0.42)));
+    const rotulo = Math.max(160, Math.min(el.l * 0.32, 480));
+    const valor = Math.max(110, fonte * (a.comparando ? 6.5 : 4));
+    conteudo = (
+      <div style={{ height: corpo, display: "flex", flexDirection: "column", gap: espaco }}>
+        {a.linhas.map((l, i) => (
+          <div key={`${l.rotulo}-${i}`} style={{ height: alturaLinha, display: "flex", alignItems: "center", gap: 16 }}>
+            <div style={{ width: rotulo, flexShrink: 0 }}>
+              <Linha minimo={0.65} style={{ fontSize: fonte, fontWeight: 600, color: paleta.texto, textAlign: "right" }}>{l.rotulo}</Linha>
+            </div>
+            <div style={{ flex: 1, height: Math.round(alturaLinha * 0.62), display: "flex", alignItems: "center" }}>
+              <div style={{ width: `${Math.max(1, ((l.valor ?? 0) / max) * 100)}%`, height: "100%", background: barra, borderRadius: Math.round(alturaLinha * 0.16) }} />
+            </div>
+            <div style={{ width: valor, flexShrink: 0, display: "flex", alignItems: "baseline", gap: 10, whiteSpace: "nowrap" }}>
+              <span style={{ fontFamily: paleta.titulo, fontSize: fonte * 1.1, fontWeight: 800, color: paleta.texto, fontVariantNumeric: "tabular-nums" }}>{l.texto}</span>
+              {a.comparando && l.variacao ? <span style={{ fontSize: fonte * 0.7, fontWeight: 700, color: corDaVariacao(l.variacao.tom, paleta) }}>{l.variacao.pct ?? l.variacao.texto}</span> : null}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", fontFamily: paleta.corpo }}>
+      {el.mostrarTitulo ? (
+        <div style={{ height: cabecalho, flexShrink: 0 }}>
+          <Linha minimo={0.6} style={{ fontFamily: paleta.titulo, fontSize: fonteTitulo, fontWeight: paleta.pesoTitulo, lineHeight: 1.05, color: paleta.texto }}>{titulo}</Linha>
+          <Linha minimo={0.7} style={{ marginTop: 6, fontSize: fonteSub, fontWeight: 600, color: paleta.suave }}>{a.subtitulo}</Linha>
+        </div>
+      ) : null}
+      {conteudo}
+      {a.restantes > 0 ? <div style={{ height: rodape, display: "flex", alignItems: "flex-end", fontSize: 20, fontWeight: 600, color: paleta.suave }}>+ {a.restantes} {a.restantes === 1 ? "outro" : "outros"}</div> : null}
+    </div>
   );
 }
 

@@ -27,6 +27,7 @@ import {
   type FundoPersonalizado,
   type PessoaDoSlide,
 } from "@/lib/slidePersonalizado";
+import type { AnaliseNoSlide } from "@/lib/analises/noSlide";
 
 // ---------- configuração salva da reunião ----------
 
@@ -626,6 +627,25 @@ export function acrescentarAoRoteiro<T extends Pick<ReuniaoResultadosDoc, "secoe
         ? { ...novoSlideLivre("fala"), titulo: "", sobretitulo: "" }
         : { ...novoSlideLivre("conteudo"), titulo: "Avisos" };
   secoes.splice(antesDoFim(), 0, { id: livre.id, tipo: "livre", ativo: true });
+  return { reuniao: { ...reuniao, secoes, livres: [...reuniao.livres, livre] }, id: livre.id };
+}
+
+/**
+ * Slide personalizado com uma análise (vindo da tela de Análises): o nome no
+ * título e a análise ocupando o resto. Entra antes do encerramento.
+ */
+export function acrescentarAnalise<T extends Pick<ReuniaoResultadosDoc, "secoes" | "livres">>(reuniao: T, analise: { consulta: string; nome: string }): { reuniao: T; id: string } {
+  const secoes = [...reuniao.secoes];
+  const i = secoes.findIndex((x) => x.tipo === "app" || x.tipo === "obrigado");
+  const base = novoSlideLivre("personalizado");
+  const titulo = base.elementos?.[0];
+  const nome = analise.nome.trim().slice(0, 80);
+  const elementos: ElementoSlide[] = [
+    ...(titulo && titulo.tipo === "texto" ? [{ ...titulo, texto: nome || "Análise" }] : []),
+    { ...novoElemento("analise", { consulta: analise.consulta, nome }), x: 128, y: 250, l: 1664, a: 700, mostrarTitulo: false } as ElementoSlide,
+  ];
+  const livre: SlideLivre = { ...base, elementos };
+  secoes.splice(i < 0 ? secoes.length : i, 0, { id: livre.id, tipo: "livre", ativo: true });
   return { reuniao: { ...reuniao, secoes, livres: [...reuniao.livres, livre] }, id: livre.id };
 }
 
@@ -1470,6 +1490,8 @@ export function montarRoteiro(params: {
   premios?: Record<string, ResultadoPremio>;
   /** Nome, equipe e foto de cada atleta (blocos dos slides personalizados). */
   pessoas?: ReadonlyMap<string, PessoaDoSlide>;
+  /** Calcula uma análise para o bloco "Análise" dos slides personalizados. */
+  analise?: (consulta: string, linhas: number) => AnaliseNoSlide | null;
 }): SlideDef[] {
   const { reuniao } = params;
   const { periodo } = reuniao;
@@ -1524,7 +1546,7 @@ export function montarRoteiro(params: {
         if (!l) break;
         if (l.layout === "personalizado") {
           const numeros = (b: { corrida: ResultadoEquipe; bicicleta: ResultadoEquipe }) => ({ corrida: b.corrida, bicicleta: b.bicicleta });
-          const r = resolverElementos(l.elementos ?? [], { reuniao: numeros(params), ano: params.ano ? numeros(params.ano) : null, pessoas: params.pessoas }, l.ordemEntrada);
+          const r = resolverElementos(l.elementos ?? [], { reuniao: numeros(params), ano: params.ano ? numeros(params.ano) : null, pessoas: params.pessoas, analise: params.analise }, l.ordemEntrada);
           slides.push({ chave: k, tipo: "personalizado", livreId: l.id, fundo: validarFundo(l.fundo), elementos: r.elementos, passos: r.passos });
         } else if (l.layout === "enquete") {
           slides.push({ chave: k, tipo: "enquete", livreId: l.id, pergunta: l.titulo, opcoes: opcoesDaEnquete(l.texto), pesquisaId: l.pesquisaId ?? null });

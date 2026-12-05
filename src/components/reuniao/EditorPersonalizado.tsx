@@ -11,8 +11,10 @@ import {
   ArrowUp,
   Bold,
   BringToFront,
+  ChartColumnBig,
   Circle,
   Copy,
+  ExternalLink,
   Hash,
   Heading,
   ImagePlus,
@@ -71,6 +73,9 @@ import {
   type TipoElemento,
 } from "@/lib/slidePersonalizado";
 import type { SlideLivre } from "@/lib/reuniaoResultados";
+import { apiAutenticada } from "@/lib/apiCliente";
+import { ESCOLHA_PADRAO, PRONTAS, escreverEscolha } from "@/lib/analises/config";
+import type { AnaliseSalva } from "@/lib/analises/salvas";
 import type { AtletaDoc } from "@/lib/types";
 
 /* ------------------------------------------------------------------ */
@@ -373,9 +378,66 @@ const INSERIR: { tipo: TipoElemento; titulo?: boolean; nome: string; Icone: type
   { tipo: "numero", nome: "Número", Icone: Hash, grupo: "portal" },
   { tipo: "ranking", nome: "Ranking", Icone: ListOrdered, grupo: "portal" },
   { tipo: "fotos", nome: "Fotos", Icone: Users, grupo: "portal" },
+  { tipo: "analise", nome: "Análise", Icone: ChartColumnBig, grupo: "portal" },
 ];
 
-const ICONE: Record<TipoElemento, typeof Type> = { texto: Type, imagem: ImagePlus, forma: Square, atleta: UserRound, numero: Hash, ranking: ListOrdered, fotos: Users };
+const ICONE: Record<TipoElemento, typeof Type> = { texto: Type, imagem: ImagePlus, forma: Square, atleta: UserRound, numero: Hash, ranking: ListOrdered, fotos: Users, analise: ChartColumnBig };
+
+/** Análises que dá para pôr no slide: as salvas pelo comitê e as prontas. */
+function EscolherAnalise({ onEscolher, onCancelar }: { onEscolher: (a: { consulta: string; nome: string }) => void; onCancelar: () => void }) {
+  const [salvas, setSalvas] = useState<AnaliseSalva[] | null>(null);
+  const [semAcesso, setSemAcesso] = useState(false);
+  useEffect(() => {
+    let ativo = true;
+    apiAutenticada<{ analises: AnaliseSalva[] }>("/api/analises/salvas")
+      .then((r) => ativo && setSalvas(r.analises))
+      .catch(() => {
+        if (!ativo) return;
+        setSalvas([]);
+        setSemAcesso(true);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, []);
+  const item = (consulta: string, nome: string, descricao: string) => (
+    <li key={`${nome}-${consulta}`}>
+      <button
+        type="button"
+        onClick={() => onEscolher({ consulta, nome })}
+        className="flex min-h-11 w-full flex-col justify-center rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left hover:bg-bg-inset/70 focus-visible:bg-bg-inset focus-visible:outline-none"
+      >
+        <span className="text-sm font-semibold text-text">{nome}</span>
+        <span className="text-xs text-text-light">{descricao}</span>
+      </button>
+    </li>
+  );
+  return (
+    <section className="flex flex-col gap-3 rounded-[var(--radius)] border border-primary/30 bg-primary-subtle/20 p-3" aria-label="Escolher a análise">
+      <div className="flex items-center gap-2">
+        <ChartColumnBig className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        <h3 className="min-w-0 flex-1 text-sm font-bold text-text">Qual análise?</h3>
+        <button type="button" onClick={onCancelar} className="flex size-8 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text" aria-label="Cancelar">
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+      <div className="flex flex-col gap-1">
+        <p className="text-xs font-bold uppercase tracking-wide text-text-muted">Salvas pelo comitê</p>
+        {salvas === null ? (
+          <p className="px-2.5 py-2 text-xs text-text-light">Carregando…</p>
+        ) : salvas.length === 0 ? (
+          <p className="px-2.5 py-2 text-xs text-text-light">{semAcesso ? "Sem acesso às análises salvas." : "Nenhuma ainda. Monte e salve em Análises; ela aparece aqui."}</p>
+        ) : (
+          <ul className="flex max-h-56 flex-col overflow-y-auto">{salvas.map((a) => item(a.consulta, a.nome, a.criadoPorNome ? `Salva por ${a.criadoPorNome}` : "Salva"))}</ul>
+        )}
+      </div>
+      <div className="flex flex-col gap-1">
+        <p className="text-xs font-bold uppercase tracking-wide text-text-muted">Prontas</p>
+        <ul className="flex max-h-56 flex-col overflow-y-auto">{PRONTAS.map((p) => item(escreverEscolha({ ...ESCOLHA_PADRAO, ...p.escolha }) || "?", p.titulo, p.descricao))}</ul>
+      </div>
+    </section>
+  );
+}
 
 function Secao({ titulo, children, acao }: { titulo: string; children: ReactNode; acao?: ReactNode }) {
   return (
@@ -512,6 +574,7 @@ export function PainelPersonalizado({
   const entradaImagem = useRef<HTMLInputElement>(null);
   const destinoImagem = useRef<"novo" | "trocar" | "fundo">("novo");
   const [enviando, setEnviando] = useState(false);
+  const [escolhendoAnalise, setEscolhendoAnalise] = useState<"novo" | "trocar" | null>(null);
   const porId = useMemo(() => new Map((atletas ?? []).map((a) => [a.id, a])), [atletas]);
   const nomeDoAtleta = (id: string) => porId.get(id)?.nome;
 
@@ -537,6 +600,10 @@ export function PainelPersonalizado({
     if (tipo === "imagem") {
       destinoImagem.current = "novo";
       entradaImagem.current?.click();
+      return;
+    }
+    if (tipo === "analise") {
+      setEscolhendoAnalise("novo");
       return;
     }
     inserir(novoElemento(tipo, { titulo }));
@@ -589,8 +656,9 @@ export function PainelPersonalizado({
       <input ref={entradaImagem} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => void aoEscolherImagem(e.target.files?.[0])} />
 
       <Secao titulo="Inserir">
-        <div className="grid grid-cols-4 gap-1.5">
-          {INSERIR.map(({ tipo, titulo, nome, Icone, grupo: g }) => (
+        {(["basico", "portal"] as const).map((grupoDaVez) => (
+        <div key={grupoDaVez} className={cn("grid gap-1.5", grupoDaVez === "basico" ? "grid-cols-4" : "grid-cols-5")}>
+          {INSERIR.filter((x) => x.grupo === grupoDaVez).map(({ tipo, titulo, nome, Icone, grupo: g }) => (
             <button
               key={nome}
               type="button"
@@ -607,10 +675,20 @@ export function PainelPersonalizado({
             </button>
           ))}
         </div>
+        ))}
         <p className="text-xs text-text-light [text-wrap:pretty]">Os blocos em azul trazem números do portal e se atualizam sozinhos. Arraste no slide para mover; puxe as alças para mudar o tamanho. Dois cliques num texto para escrever nele.</p>
       </Secao>
 
-      {sel ? (
+      {escolhendoAnalise ? (
+        <EscolherAnalise
+          onCancelar={() => setEscolhendoAnalise(null)}
+          onEscolher={({ consulta, nome }) => {
+            if (escolhendoAnalise === "trocar" && sel?.tipo === "analise") mudar(sel.id, { consulta, nome, titulo: "" } as Partial<ElementoSlide>);
+            else inserir(novoElemento("analise", { consulta, nome }));
+            setEscolhendoAnalise(null);
+          }}
+        />
+      ) : sel ? (
         <Propriedades
           key={sel.id}
           el={sel}
@@ -620,6 +698,7 @@ export function PainelPersonalizado({
           numeroDoClique={entradas.porId.get(sel.id)?.passo ?? 0}
           onMudar={(campos) => mudar(sel.id, campos)}
           onTrocarImagem={() => pedirImagem("trocar")}
+          onTrocarAnalise={() => setEscolhendoAnalise("trocar")}
           onOrganizar={organizar}
           onDuplicar={() => {
             if (elementos.length >= MAX_ELEMENTOS) return;
@@ -746,6 +825,7 @@ function Propriedades({
   numeroDoClique,
   onMudar,
   onTrocarImagem,
+  onTrocarAnalise,
   onOrganizar,
   onDuplicar,
   onExcluir,
@@ -758,6 +838,7 @@ function Propriedades({
   numeroDoClique: number;
   onMudar: (campos: Partial<ElementoSlide>) => void;
   onTrocarImagem: () => void;
+  onTrocarAnalise: () => void;
   onOrganizar: (acao: "frente" | "tras" | "centroH" | "centroV") => void;
   onDuplicar: () => void;
   onExcluir: () => void;
@@ -975,6 +1056,32 @@ function Propriedades({
             Nomes
             <Switch ativo={el.nomes} onChange={(v) => m({ nomes: v })} rotulo="Mostrar nomes" />
           </label>
+        </>
+      ) : null}
+
+      {el.tipo === "analise" ? (
+        <>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="secondary" onClick={onTrocarAnalise}>
+              <ChartColumnBig className="size-4" aria-hidden="true" />
+              Trocar a análise
+            </Button>
+            <a href={`/gestao/analises${el.consulta === "?" ? "" : el.consulta}`} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1.5 px-1 text-sm font-semibold text-primary hover:underline">
+              <ExternalLink className="size-4" aria-hidden="true" />
+              Abrir em Análises
+            </a>
+          </div>
+          <TextField label="Título" value={el.titulo} maxLength={120} placeholder={el.nome || "Título automático da análise"} onChange={(e) => m({ titulo: e.target.value })} />
+          <label className="flex items-center justify-between gap-3 text-sm text-text">
+            Mostrar título e período
+            <Switch ativo={el.mostrarTitulo} onChange={(v) => m({ mostrarTitulo: v })} rotulo="Mostrar título e período" />
+          </label>
+          <Campo rotulo="Visual">
+            <Opcoes rotulo="Visual" valor={el.visual} opcoes={[{ v: "barras", nome: "Gráfico" }, { v: "tabela", nome: "Tabela" }]} onChange={(v) => m({ visual: v })} />
+          </Campo>
+          <Intervalo rotulo="Linhas mostradas" valor={el.linhas} min={1} max={20} onChange={(v) => m({ linhas: v })} />
+          <p className="-mt-2 text-xs text-text-light">Análises por mês ou dia da semana aparecem inteiras. Para mudar a medida, o período ou os filtros, ajuste em Análises e troque aqui.</p>
+          <SeletorCor rotulo="Cor das barras" valor={el.cor} onChange={(c) => m({ cor: c })} />
         </>
       ) : null}
 
