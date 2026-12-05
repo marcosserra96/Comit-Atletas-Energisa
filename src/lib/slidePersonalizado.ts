@@ -41,6 +41,8 @@ interface Caixa {
   /** Altura. */
   a: number;
   entrada?: EntradaElemento;
+  /** Escondido pelo painel de seleção: fica guardado, mas não aparece no slide, na apresentação nem no PowerPoint. */
+  oculto?: boolean;
 }
 
 export interface ElementoTexto extends Caixa {
@@ -272,7 +274,7 @@ export function validarElemento(v: unknown): ElementoSlide | null {
     a: num(e.a, 1, 4000, 200),
     tipo,
   });
-  const caixa = { id: base.id, x: base.x, y: base.y, l: base.l, a: base.a, ...(entrada ? { entrada } : {}) };
+  const caixa = { id: base.id, x: base.x, y: base.y, l: base.l, a: base.a, ...(entrada ? { entrada } : {}), ...(e.oculto === true ? { oculto: true } : {}) };
   const periodo = um(e.periodo, ["reuniao", "ano"] as const, "reuniao");
   switch (tipo) {
     case "texto":
@@ -381,7 +383,7 @@ export const ATRASO_ENTRE_ELEMENTOS = 150;
 export const ATRASO_ENTRE_ITENS = 280;
 
 /** Elemento que tem animação (efeito ou espera um clique). */
-export const temEntrada = (el: ElementoSlide) => (el.tipo === "lista" && el.itemAItem !== "nao" && el.itens.length > 0) || (!!el.entrada && (el.entrada.efeito !== "nenhum" || el.entrada.quando !== "abrir"));
+export const temEntrada = (el: ElementoSlide) => !el.oculto && ((el.tipo === "lista" && el.itemAItem !== "nao" && el.itens.length > 0) || (!!el.entrada && (el.entrada.efeito !== "nenhum" || el.entrada.quando !== "abrir")));
 
 /** Os animados, na ordem de entrada: a ordem escolhida e, depois, a de criação. */
 export function ordemDasEntradas(elementos: readonly ElementoSlide[], ordem: readonly string[] | undefined): ElementoSlide[] {
@@ -544,7 +546,8 @@ export function resolverElementos(
   const { porId, passos } = calcularEntradas(elementos, ordem);
   const numerosDe = (p: PeriodoDoDado) => (p === "ano" && ctx.ano ? ctx.ano : ctx.reuniao);
   const pessoa = (id: string) => ctx.pessoas?.get(id) ?? null;
-  const out = elementos.map((el): ElementoResolvido => {
+  // Os escondidos pelo painel de seleção não vão para o slide.
+  const out = elementos.filter((el) => !el.oculto).map((el): ElementoResolvido => {
     const entrou = porId.get(el.id);
     const com = (dados: DadosDoElemento): ElementoResolvido => ({ ...el, dados, ...(entrou ? { entrou } : {}) });
     switch (el.tipo) {

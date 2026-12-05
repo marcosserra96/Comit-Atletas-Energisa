@@ -15,6 +15,8 @@ import {
   Circle,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   Hash,
   Heading,
   ImagePlus,
@@ -195,7 +197,7 @@ export function CamadaDeEdicao({
   }
 
   const caixa = (el: ElementoSlide): Retangulo => (vivo && vivo.id === el.id ? vivo : el);
-  const sel = elementos.find((e) => e.id === selecionado) ?? null;
+  const sel = elementos.find((e) => e.id === selecionado && !e.oculto) ?? null;
   const linha = 2 / k;
   const rSel = sel ? caixa(sel) : null;
   const ladoAlca = 14 / k;
@@ -214,12 +216,13 @@ export function CamadaDeEdicao({
       }}
       style={{ position: "absolute", inset: 0, pointerEvents: editandoTexto || transparente ? "none" : "auto" }}
     >
-      {elementos.map((el) => {
+      {elementos.filter((el) => !el.oculto).map((el) => {
         const r = caixa(el);
         const ativo = el.id === selecionado;
         return (
           <div
             key={el.id}
+            data-elemento={el.id}
             onPointerDown={(e) => comecar(e, el, "mover")}
             onPointerMove={mover}
             onPointerUp={() => soltar()}
@@ -399,7 +402,7 @@ export function useAtalhosDoPersonalizado(params: {
     const tecla = (e: KeyboardEvent) => {
       const p = atual.current;
       const alvo = e.target as HTMLElement | null;
-      if (alvo && (alvo.closest("input, textarea, select, [role=dialog], [role=listbox]") || alvo.isContentEditable)) return;
+      if (alvo && (alvo.closest("input, textarea, select, [role=dialog], [role=listbox], [role=menu]") || alvo.isContentEditable)) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const el = p.elementos.find((x) => x.id === p.selecionado);
       // Colar vale mesmo sem nada selecionado.
@@ -759,6 +762,44 @@ export function useAcoesDosElementos({
     mudar(sel.id, { entrada: nova.efeito === "nenhum" && nova.quando === "abrir" ? undefined : nova } as Partial<ElementoSlide>);
   }
 
+  // Área de transferência dos elementos (a mesma do Ctrl+C / Ctrl+V).
+  function copiar() {
+    if (sel) areaDeTransferencia = sel;
+  }
+  function recortar() {
+    if (!sel) return;
+    areaDeTransferencia = sel;
+    excluir();
+  }
+  function colar() {
+    if (!areaDeTransferencia || elementos.length >= MAX_ELEMENTOS) return;
+    const novo = duplicarElemento(areaDeTransferencia);
+    areaDeTransferencia = novo;
+    mudarElementos([...elementos, novo]);
+    onSelecionar(novo.id);
+  }
+  /** Um passo para a frente (+1) ou para trás (-1) na pilha. */
+  function moverNaPilha(id: string, direcao: -1 | 1) {
+    const i = elementos.findIndex((x) => x.id === id);
+    const j = i + direcao;
+    if (i < 0 || j < 0 || j >= elementos.length) return;
+    const novos = [...elementos];
+    [novos[i], novos[j]] = [novos[j], novos[i]];
+    mudarElementos(novos);
+  }
+  /** Esconder ou mostrar (painel de seleção). Escondido não fica selecionado. */
+  function alternarOculto(id: string) {
+    const el = elementos.find((x) => x.id === id);
+    if (!el) return;
+    const oculto = !el.oculto;
+    mudarElementos(elementos.map((x) => (x.id === id ? ({ ...x, oculto: oculto || undefined } as ElementoSlide) : x)));
+    if (oculto && selecionado === id) onSelecionar(null);
+  }
+  function mostrarTodos(oculto: boolean) {
+    mudarElementos(elementos.map((x) => ({ ...x, oculto: oculto || undefined }) as ElementoSlide));
+    if (oculto) onSelecionar(null);
+  }
+
   const campoDeImagem = <input ref={entradaImagem} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => void aoEscolherImagem(e.target.files?.[0])} />;
   return {
     elementos,
@@ -781,11 +822,88 @@ export function useAcoesDosElementos({
     moverEntrada,
     mudarEntrada,
     mudarFundo: (f: Partial<FundoPersonalizado>) => onChange({ ...livre, fundo: { ...fundo, ...f } }),
+    copiar,
+    recortar,
+    colar,
+    podeColar: () => !!areaDeTransferencia && elementos.length < MAX_ELEMENTOS,
+    moverNaPilha,
+    alternarOculto,
+    mostrarTodos,
     campoDeImagem,
   };
 }
 
 export type AcoesDosElementos = ReturnType<typeof useAcoesDosElementos>;
+
+/**
+ * Painel de seleção, como no PowerPoint: todos os elementos do slide (o de cima
+ * da lista fica na frente), para escolher, mudar de camada e esconder.
+ */
+export function PainelDeSelecao({ acoes, nomeDoAtleta }: { acoes: AcoesDosElementos; nomeDoAtleta: (id: string) => string | undefined }) {
+  const { elementos, entradas } = acoes;
+  const pilha = [...elementos].reverse();
+  const escondidos = elementos.filter((e) => e.oculto).length;
+  const botao = "flex size-8 shrink-0 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-30";
+  return (
+    <Secao
+      titulo={`No slide · ${elementos.length}`}
+      id="selecao"
+      acao={
+        elementos.length > 1 ? (
+          <button type="button" onClick={() => acoes.mostrarTodos(escondidos === 0)} className="text-xs font-semibold text-primary hover:underline">
+            {escondidos === 0 ? "Esconder todos" : "Mostrar todos"}
+          </button>
+        ) : undefined
+      }
+    >
+      {elementos.length === 0 ? (
+        <p className="rounded-[var(--radius)] bg-bg-inset/60 px-3 py-2.5 text-sm text-text-light">Nada inserido ainda. Use a aba Inserir.</p>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {pilha.map((el, i) => {
+            const Icone = ICONE[el.tipo];
+            const e = entradas.porId.get(el.id);
+            const ativo = acoes.sel?.id === el.id;
+            const nome = nomeDoElemento(el, nomeDoAtleta);
+            return (
+              <li key={el.id} className={cn("flex min-h-10 items-center gap-1 rounded-[var(--radius-sm)] pl-2", ativo ? "bg-primary-subtle/60" : "hover:bg-bg-inset/60")}>
+                <button
+                  type="button"
+                  onClick={() => (el.oculto ? acoes.alternarOculto(el.id) : acoes.selecionar(el.id))}
+                  title={el.oculto ? "Escondido: clique para mostrar" : "Selecionar no slide"}
+                  className={cn("flex min-h-10 min-w-0 flex-1 items-center gap-2.5 text-left text-sm focus-visible:outline-none", el.oculto ? "text-text-muted" : "text-text")}
+                >
+                  <Icone className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                  <span className={cn("min-w-0 flex-1 truncate", el.oculto && "line-through decoration-text-muted/60")}>{nome}</span>
+                  {e ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-[11px] font-semibold text-primary">
+                      {e.passo > 0 ? <MousePointerClick className="size-3" aria-hidden="true" /> : <Sparkles className="size-3" aria-hidden="true" />}
+                      {e.passo > 0 ? `Clique ${e.passo}` : "Ao abrir"}
+                    </span>
+                  ) : null}
+                </button>
+                <button type="button" disabled={i === 0} onClick={() => acoes.moverNaPilha(el.id, 1)} aria-label={`Trazer ${nome} um passo para a frente`} title="Um passo para a frente" className={botao}>
+                  <ArrowUp className="size-4" aria-hidden="true" />
+                </button>
+                <button type="button" disabled={i === pilha.length - 1} onClick={() => acoes.moverNaPilha(el.id, -1)} aria-label={`Enviar ${nome} um passo para trás`} title="Um passo para trás" className={botao}>
+                  <ArrowDown className="size-4" aria-hidden="true" />
+                </button>
+                <button type="button" onClick={() => acoes.alternarOculto(el.id)} aria-pressed={!!el.oculto} aria-label={el.oculto ? `Mostrar ${nome}` : `Esconder ${nome}`} title={el.oculto ? "Mostrar" : "Esconder"} className={botao}>
+                  {el.oculto ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {elementos.length > 1 ? (
+        <p className="flex items-center gap-1.5 text-xs text-text-light [text-wrap:pretty]">
+          <Layers className="size-3.5 shrink-0" aria-hidden="true" />O de cima da lista fica na frente. Escondidos não aparecem na apresentação.
+        </p>
+      ) : null}
+    </Secao>
+  );
+}
 
 /** A ordem em que os elementos entram (o "Painel de animação"). */
 export function OrdemDasAnimacoes({ acoes, nomeDoAtleta }: { acoes: AcoesDosElementos; nomeDoAtleta: (id: string) => string | undefined }) {
@@ -862,7 +980,7 @@ export function PainelPersonalizado({
   camada?: ReactNode;
 }) {
   const acoes = useAcoesDosElementos({ livre, selecionado, onSelecionar, onChange });
-  const { elementos, fundo, sel, enviando, entradas, animados, moverEntrada, mudar, pedirImagem, organizar } = acoes;
+  const { fundo, sel, enviando, entradas, animados, mudar, pedirImagem, organizar } = acoes;
   const porId = useMemo(() => new Map((atletas ?? []).map((a) => [a.id, a])), [atletas]);
   const nomeDoAtleta = (id: string) => porId.get(id)?.nome;
 
@@ -938,37 +1056,7 @@ export function PainelPersonalizado({
           </Secao>
           )}
 
-          <Secao titulo={`No slide · ${elementos.length}`} id="selecao">
-            {elementos.length === 0 ? (
-              <p className="rounded-[var(--radius)] bg-bg-inset/60 px-3 py-2.5 text-sm text-text-light">Nada inserido ainda. Use a aba Inserir.</p>
-            ) : (
-              <ul className="flex flex-col gap-1">
-                {[...elementos].reverse().map((el) => {
-                  const Icone = ICONE[el.tipo];
-                  const e = entradas.porId.get(el.id);
-                  return (
-                    <li key={el.id}>
-                      <button
-                        type="button"
-                        onClick={() => onSelecionar(el.id)}
-                        className="flex min-h-10 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2 text-left text-sm text-text hover:bg-bg-inset/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      >
-                        <Icone className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
-                        <span className="min-w-0 flex-1 truncate">{nomeDoElemento(el, nomeDoAtleta)}</span>
-                        {e ? (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-[11px] font-semibold text-primary">
-                            {e.passo > 0 ? <MousePointerClick className="size-3" aria-hidden="true" /> : <Sparkles className="size-3" aria-hidden="true" />}
-                            {e.passo > 0 ? `Clique ${e.passo}` : "Ao abrir"}
-                          </span>
-                        ) : null}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {elementos.length > 1 ? <p className="flex items-center gap-1.5 text-xs text-text-light"><Layers className="size-3.5" aria-hidden="true" />O de cima da lista fica na frente.</p> : null}
-          </Secao>
+          <PainelDeSelecao acoes={acoes} nomeDoAtleta={nomeDoAtleta} />
 
           {animados.length > 1 ? <OrdemDasAnimacoes acoes={acoes} nomeDoAtleta={nomeDoAtleta} /> : null}
         </>

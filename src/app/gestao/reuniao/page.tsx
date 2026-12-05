@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, Timestamp, updateDoc } from "firebase/firestore";
-import { AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
+import { BringToFront, ClipboardPaste, CopyPlus, Layers, Scissors, SendToBack, Sparkles, AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
 import { useMediaQuery, TELA_BAIXA } from "@/lib/layout/useMediaQuery";
 import { usePedirMenuRecolhido } from "@/lib/layout/menuRecolhido";
 import { db } from "@/lib/firebase";
@@ -89,7 +89,8 @@ import {
   type SlideLivre,
 } from "@/lib/reuniaoResultados";
 import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReuniao";
-import { CamadaDeEdicao, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PropriedadesDoElemento, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
+import { MenuDeContexto, type ItemDoMenu, type MenuAberto } from "@/components/reuniao/MenuDeContexto";
+import { CamadaDeEdicao, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PainelDeSelecao, PropriedadesDoElemento, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
 import { AbaAnimacoes, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar } from "@/components/reuniao/FaixaDoElemento";
 import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
 import { atletasDosElementos, usaNumerosDoAno, validarOrdem, type ElementoSlide } from "@/lib/slidePersonalizado";
@@ -359,8 +360,11 @@ export default function ReuniaoResultadosPage() {
   // Painel de opções à direita, como o painel "Formatar" do PowerPoint: fechado até ser pedido.
   const [editando, setEditando] = useState(false);
   const [alvoDoPainel, setAlvoDoPainel] = useState<string | null>(null);
-  // O painel mostra a ordem das animações (pedido pela aba Animações) até ser fechado.
-  const [painelDeAnimacao, setPainelDeAnimacao] = useState(false);
+  // O que o painel mostra: o normal (opções do slide ou do elemento), a ordem das animações ou a seleção.
+  const [modoDoPainel, setModoDoPainel] = useState<"auto" | "animacoes" | "selecao">("auto");
+  // Menu do botão direito (slide, elemento ou miniatura).
+  // "doSlide": as ações saem do slide escolhido na hora de desenhar (a miniatura clicada acabou de ser escolhida).
+  const [menu, setMenu] = useState<(Omit<MenuAberto, "itens"> & { itens?: ItemDoMenu[]; doSlide?: boolean }) | null>(null);
   // Slide novo: escritos e prêmios abrem as opções (precisam ser preenchidos); os outros, não.
   const abrirOpcoesNoNovo = useRef(false);
   // Slide personalizado: elemento escolhido e texto sendo escrito no slide (valem para a seção onde foram feitos).
@@ -1046,8 +1050,8 @@ export default function ReuniaoResultadosPage() {
   /** Abre o painel de opções, rolando até uma parte dele ("fundo", "animacoes"…). */
   function abrirPainel(alvo: string | null = null) {
     setEditando(true);
-    setPainelDeAnimacao(alvo === "animacoes");
-    setAlvoDoPainel(alvo === "animacoes" ? null : alvo);
+    setModoDoPainel(alvo === "animacoes" || alvo === "selecao" ? alvo : "auto");
+    setAlvoDoPainel(alvo === "animacoes" || alvo === "selecao" ? null : alvo);
   }
   function excluirSecao(id: string) {
     const i = rascunho?.secoes.findIndex((x) => x.id === id) ?? -1;
@@ -1067,7 +1071,7 @@ export default function ReuniaoResultadosPage() {
     const tecla = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const alvo = e.target as HTMLElement | null;
-      if (alvo && (alvo.closest("input, textarea, select, [contenteditable=true], [role=dialog], [role=listbox]") || alvo.isContentEditable)) return;
+      if (alvo && (alvo.closest("input, textarea, select, [contenteditable=true], [role=dialog], [role=listbox], [role=menu]") || alvo.isContentEditable)) return;
       const a = atalhos.current;
       if (e.key === "Escape") {
         setEditando(false);
@@ -1366,6 +1370,88 @@ export default function ReuniaoResultadosPage() {
     onMudar: mudarElementos,
   });
 
+  const fecharMenu = useCallback(() => setMenu(null), []);
+
+  /** Ações do slide escolhido (menu do slide e das miniaturas). */
+  function itensDoSlide(): ItemDoMenu[] {
+    const s = secaoAtual;
+    return [
+      { rotulo: "Novo slide", icone: <Plus />, onClick: () => setGaleria(true) },
+      { rotulo: "Duplicar slide", icone: <Copy />, onClick: () => s && acoes.duplicar(s.id), disabled: !s || !acoes.podeDuplicar(s.id) },
+      { rotulo: s?.ativo === false ? "Mostrar slide" : "Ocultar slide", icone: s?.ativo === false ? <Eye /> : <EyeOff />, onClick: () => s && acoes.mostrar(s.id, !s.ativo), disabled: !s },
+      { rotulo: "Excluir slide", icone: <Trash2 />, onClick: () => s && excluirSecao(s.id), disabled: !s || !acoes.podeRemover(s.id), perigo: true },
+      "separador",
+      { rotulo: "Opções do slide", icone: <PanelRight />, onClick: () => abrirPainel(), disabled: !s },
+      { rotulo: "Apresentar deste slide", icone: <Play />, atalho: "Shift+F5", onClick: () => pedirApresentacao(indiceAtual), disabled: !calculo || total === 0 || !slideAtual },
+    ];
+  }
+
+  /** Botão direito no slide: num elemento, as ações dele; fora, colar e as do slide. */
+  function menuDoSlide(e: React.MouseEvent) {
+    const alvo = e.target as HTMLElement;
+    // Escrevendo num texto: fica o menu do navegador (corretor, copiar o trecho).
+    if (alvo.isContentEditable || alvo.closest("input, textarea")) return;
+    e.preventDefault();
+    const idElemento = editavel && !escondendoAqui ? alvo.closest<HTMLElement>("[data-elemento]")?.dataset.elemento : undefined;
+    const el = idElemento ? elementosNoEditor.find((x) => x.id === idElemento) : undefined;
+    if (el) {
+      escolherElemento(el.id);
+      setMenu({
+        x: e.clientX,
+        y: e.clientY,
+        itens: [
+          { rotulo: "Recortar", icone: <Scissors />, atalho: "Ctrl+X", onClick: ferramentas.recortar },
+          { rotulo: "Copiar", icone: <Copy />, atalho: "Ctrl+C", onClick: ferramentas.copiar },
+          { rotulo: "Colar", icone: <ClipboardPaste />, atalho: "Ctrl+V", onClick: ferramentas.colar, disabled: !ferramentas.podeColar() },
+          { rotulo: "Duplicar", icone: <CopyPlus />, atalho: "Ctrl+D", onClick: ferramentas.duplicar },
+          "separador",
+          ...(el.tipo === "texto" ? [{ rotulo: "Editar o texto", icone: <Type />, atalho: "F2", onClick: () => escreverNoSlide(el.id) }, "separador" as const] : []),
+          { rotulo: "Trazer para a frente", icone: <BringToFront />, onClick: () => ferramentas.organizar("frente") },
+          { rotulo: "Enviar para trás", icone: <SendToBack />, onClick: () => ferramentas.organizar("tras") },
+          { rotulo: "Esconder", icone: <EyeOff />, onClick: () => ferramentas.alternarOculto(el.id) },
+          "separador",
+          {
+            rotulo: "Animação",
+            icone: <Sparkles />,
+            onClick: () => {
+              setFormatarAberto(false);
+              setAba("animacoes");
+              mudarRecolhida(false);
+            },
+          },
+          { rotulo: "Formatar…", icone: <PanelRight />, onClick: () => abrirPainel("elemento") },
+          "separador",
+          { rotulo: "Excluir", icone: <Trash2 />, atalho: "Delete", onClick: ferramentas.excluir, perigo: true },
+        ],
+      });
+      return;
+    }
+    if (editavel && elementoSel) escolherElemento(null);
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      itens: [
+        ...(editavel && !escondendoAqui ? [{ rotulo: "Colar", icone: <ClipboardPaste />, atalho: "Ctrl+V", onClick: ferramentas.colar, disabled: !ferramentas.podeColar() }, "separador" as const] : []),
+        ...itensDoSlide(),
+        ...(editavel ? ["separador" as const, { rotulo: "Painel de seleção", icone: <Layers />, onClick: () => abrirPainel("selecao") }] : []),
+        ...(livrePersonalizado ? [{ rotulo: "Formatar fundo…", icone: <PaintBucket />, onClick: () => abrirPainel("fundo") }] : []),
+        ...(chaveCamada ? [{ rotulo: "Esconder partes do slide", icone: <EyeOff />, onClick: () => setEscondendo(chaveCamada) }] : []),
+      ],
+    });
+  }
+
+  /** Botão direito numa miniatura (ou numa seção oculta/vazia): escolhe e mostra as ações do slide. */
+  function menuDaMiniatura(e: React.MouseEvent) {
+    const alvo = e.target as HTMLElement;
+    const mini = alvo.closest<HTMLElement>("[data-indice]");
+    const secao = alvo.closest<HTMLElement>("[data-secao]");
+    if (!mini && !secao) return;
+    e.preventDefault();
+    if (mini) selecionarSlide(Number(mini.dataset.indice));
+    else if (secao?.dataset.secao) selecionarSecao(secao.dataset.secao);
+    setMenu({ x: e.clientX, y: e.clientY, doSlide: true });
+  }
+
   if (!pode) return <NotAuthorized />;
 
   const trimestres = dados.calendario ? ordenarTrimestres(dados.calendario.trimestres) : [];
@@ -1633,7 +1719,8 @@ export default function ReuniaoResultadosPage() {
             <GrupoOrganizar acoes={ferramentas.sel ? ferramentas : null} />
             <SeparadorDaFaixa />
             <GrupoDaFaixa nome="Slide">
-              <BotaoDaFaixa icone={<PanelRight />} rotulo="Opções do slide" onClick={() => (editando ? setEditando(false) : abrirPainel())} disabled={!secaoAtual} title="Textos, tempo e configurações deste slide" />
+              <BotaoDaFaixa icone={<PanelRight />} rotulo="Opções do slide" onClick={() => (editando && modoDoPainel === "auto" ? setEditando(false) : abrirPainel())} disabled={!secaoAtual} title="Textos, tempo e configurações deste slide" />
+              <BotaoDaFaixa icone={<Layers />} rotulo="Painel de seleção" onClick={() => (editando && modoDoPainel === "selecao" ? setEditando(false) : abrirPainel("selecao"))} disabled={!editavel} title="Todos os elementos do slide: escolher, mudar de camada e esconder" />
             </GrupoDaFaixa>
           </div>
         ) : abaVisivel === "design" ? (
@@ -1774,7 +1861,7 @@ export default function ReuniaoResultadosPage() {
             : "lg:grid-cols-[196px_minmax(0,1fr)] lg:max-[1439px]:grid-cols-[150px_minmax(0,1fr)]",
         )}
       >
-        <aside aria-label="Slides" className="relative order-last -mx-1 px-1 py-1 lg:order-none lg:min-h-0 lg:overflow-y-auto">
+        <aside aria-label="Slides" onContextMenu={menuDaMiniatura} className="relative order-last -mx-1 px-1 py-1 lg:order-none lg:min-h-0 lg:overflow-y-auto">
           {calculo && rascunho ? (
             <PainelDeSlides
               secoes={secoesDoPainel}
@@ -1818,6 +1905,7 @@ export default function ReuniaoResultadosPage() {
               onClick={() => {
                 if (editavel && elementoSel) escolherElemento(null);
               }}
+              onContextMenu={menuDoSlide}
               className="group relative flex flex-col rounded-[var(--radius-lg)] lg:min-h-0 lg:flex-1"
             >
               <SlideAjustado className="aspect-video lg:aspect-auto lg:min-h-0 lg:flex-1">
@@ -1894,7 +1982,7 @@ export default function ReuniaoResultadosPage() {
             <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
               <PanelRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
               <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-text">
-                {painelDeAnimacao && editavel ? "Painel de animação" : ferramentas.sel ? "Formatar elemento" : "Opções do slide"}
+                {modoDoPainel === "animacoes" && editavel ? "Painel de animação" : modoDoPainel === "selecao" && editavel ? "Painel de seleção" : ferramentas.sel ? "Formatar elemento" : "Opções do slide"}
                 <span className="font-normal text-text-light"> · {nomeSecaoAtual}</span>
               </h2>
               <button type="button" onClick={() => setEditando(false)} aria-label="Fechar o painel" title="Fechar o painel" className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] text-text-light hover:bg-bg-inset hover:text-text">
@@ -1917,8 +2005,10 @@ export default function ReuniaoResultadosPage() {
                   </span>
                 </p>
               ) : null}
-              {painelDeAnimacao && editavel ? (
+              {modoDoPainel === "animacoes" && editavel ? (
                 <OrdemDasAnimacoes acoes={ferramentas} nomeDoAtleta={(id) => dados.atletas?.find((a) => a.id === id)?.nome} />
+              ) : modoDoPainel === "selecao" && editavel ? (
+                <PainelDeSelecao acoes={ferramentas} nomeDoAtleta={(id) => dados.atletas?.find((a) => a.id === id)?.nome} />
               ) : ferramentas.sel ? (
                 // Com um elemento selecionado, o painel é dele (como o "Formatar" do PowerPoint).
                 <PropriedadesDoElemento acoes={ferramentas} atletas={dados.atletas ?? null} />
@@ -1938,7 +2028,7 @@ export default function ReuniaoResultadosPage() {
                 }
               />
               )}
-              {!ferramentas.sel && !(painelDeAnimacao && editavel) && calculo && ["novos", "aniversariantes", "destaques", "premiacao", "premio"].includes(secaoAtual.tipo) ? (
+              {!ferramentas.sel && !(modoDoPainel !== "auto" && editavel) && calculo && ["novos", "aniversariantes", "destaques", "premiacao", "premio"].includes(secaoAtual.tipo) ? (
                 <div className="mt-4">
                   <PessoasDaSecao
                     pessoas={pessoasNosSlides(calculo.slides.filter((sl) => sl.secaoId === secaoAtual.id))}
@@ -1986,6 +2076,7 @@ export default function ReuniaoResultadosPage() {
         </footer>
       ) : null}
       {ferramentas.campoDeImagem}
+      <MenuDeContexto menu={menu ? { x: menu.x, y: menu.y, itens: menu.doSlide ? itensDoSlide() : (menu.itens ?? []) } : null} onFechar={fecharMenu} />
       <Modal open={!!ferramentas.escolhendoAnalise} onClose={() => ferramentas.setEscolhendoAnalise(null)} title="Inserir uma análise" size="md" mobileSheet>
         <EscolherAnalise onCancelar={() => ferramentas.setEscolhendoAnalise(null)} onEscolher={ferramentas.escolherAnalise} />
       </Modal>
