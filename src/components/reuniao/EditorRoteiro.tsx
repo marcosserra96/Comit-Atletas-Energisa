@@ -6,7 +6,8 @@ import { arrayMove } from "@dnd-kit/sortable";
 import { GRADE_EDITOR } from "@/components/reuniao/estiloEditor";
 import { FormatacaoLivre } from "@/components/reuniao/FormatacaoLivre";
 import { EditorPremio } from "@/components/reuniao/EditorPremio";
-import { novoPremio, type PremioPersonalizado, type ResultadoPremio } from "@/lib/premiacaoPersonalizada";
+import { MAX_DETALHES_PODIO, novoPremio, type DetalheDoPodio, type PremioPersonalizado, type ResultadoPremio } from "@/lib/premiacaoPersonalizada";
+import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/cn";
 import { IMAGEM_SLIDE_LADO } from "@/lib/fotoRegras";
 import { reduzirImagem } from "@/lib/fotos";
@@ -100,6 +101,59 @@ function CamposDeTextoDoSlide({ campos, roteiro, onChange, titulo }: { campos: C
   );
 }
 
+const OPCOES_DETALHE: { rotulo: string; d: DetalheDoPodio }[] = [
+  { rotulo: "Treinos", d: { medida: "treinos", exibir: "total" } },
+  { rotulo: "Km", d: { medida: "km", exibir: "total" } },
+  { rotulo: "Provas", d: { medida: "provas", exibir: "total" } },
+  { rotulo: "Treinos por mês", d: { medida: "treinos", exibir: "mediaMensal" } },
+  { rotulo: "Km por mês", d: { medida: "km", exibir: "mediaMensal" } },
+  { rotulo: "Pontos por mês", d: { medida: "pontos", exibir: "mediaMensal" } },
+  { rotulo: "Meses com treino", d: { medida: "mesesComTreino", exibir: "total" } },
+  { rotulo: "Aderência", d: { medida: "aderencia", exibir: "total" } },
+  { rotulo: "Maior distância", d: { medida: "maiorDistancia", exibir: "total" } },
+];
+const mesmoDetalhe = (a: DetalheDoPodio, b: DetalheDoPodio) => a.medida === b.medida && a.exibir === b.exibir;
+
+/** Premiação: o que o pódio comum mostra além dos pontos (como no pódio com critérios). */
+function DetalhesDoPodioNoEditor({ secao, onChange }: { secao: SecaoReuniao; onChange: (d: NonNullable<SecaoReuniao["detalhesPodio"]>) => void }) {
+  // Sem escolha ainda: o pódio mostra treinos e km.
+  const atual = secao.detalhesPodio ?? { criterio: false, dados: [OPCOES_DETALHE[0].d, OPCOES_DETALHE[1].d] };
+  const cheio = atual.dados.length >= MAX_DETALHES_PODIO;
+  return (
+    <fieldset className="col-span-full flex flex-col gap-2">
+      <legend className="mb-1 text-sm font-medium text-text">No pódio</legend>
+      <label className="flex items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-border px-2.5 py-2 text-sm">
+        <span className="min-w-0">
+          <span className="block font-semibold text-text">Mostrar o critério</span>
+          <span className="block text-xs text-text-light">Quadro com como se chega ao pódio (pontos no período), como no pódio com critérios.</span>
+        </span>
+        <Switch ativo={atual.criterio} onChange={(criterio) => onChange({ ...atual, criterio })} rotulo="Mostrar o critério" />
+      </label>
+      <span className="mt-1 text-sm font-medium text-text">Embaixo do nome, além dos pontos · até {MAX_DETALHES_PODIO}</span>
+      <div className="grid gap-1.5 sm:grid-cols-3">
+        {OPCOES_DETALHE.map((o) => {
+          const i = atual.dados.findIndex((d) => mesmoDetalhe(d, o.d));
+          const marcado = i >= 0;
+          return (
+            <label key={o.rotulo} className={cn("flex min-h-10 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border px-2.5 py-1.5 text-sm", marcado ? "border-primary bg-primary-subtle/50" : "border-border hover:bg-bg-inset/60", !marcado && cheio && "cursor-not-allowed opacity-50")}>
+              <input
+                type="checkbox"
+                checked={marcado}
+                disabled={!marcado && cheio}
+                onChange={(e) => onChange({ ...atual, dados: e.target.checked ? [...atual.dados, o.d] : atual.dados.filter((d) => !mesmoDetalhe(d, o.d)) })}
+                className="size-4 shrink-0 accent-[var(--color-primary)]"
+              />
+              <span className="min-w-0 flex-1 truncate font-medium text-text">{o.rotulo}</span>
+              {marcado ? <span className="shrink-0 text-xs font-semibold tabular-nums text-primary">{i + 1}º</span> : null}
+            </label>
+          );
+        })}
+      </div>
+      <p className="text-xs text-text-light">Aparecem na ordem em que você marca. Médias por mês dividem pelos meses do período que já começaram. Desmarcando tudo, fica só a pontuação.</p>
+    </fieldset>
+  );
+}
+
 /** Seção automática aberta: textos fixos do slide e, na contagem, os minutos. */
 function EditorSecao({
   secao,
@@ -170,6 +224,7 @@ function EditorSecao({
           <p className="text-xs text-text-light">{MODOS_REVELAR_DESTAQUES.find((m) => m.id === (secao.revelar ?? "junto"))?.dica} Nas miniaturas e no PDF, tudo aparece.</p>
         </div>
       ) : null}
+      {secao.tipo === "premiacao" ? <DetalhesDoPodioNoEditor secao={secao} onChange={(detalhesPodio) => mudarSecao({ detalhesPodio })} /> : null}
       <CamposDeTextoDoSlide campos={campos} roteiro={roteiro} onChange={onChange} titulo="Textos do slide" />
       {secao.tipo === "destaques" ? (
         <CamposDeTextoDoSlide

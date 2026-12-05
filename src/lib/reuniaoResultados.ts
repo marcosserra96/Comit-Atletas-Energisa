@@ -13,7 +13,7 @@ import { formatKmTotal, formatNumero, formatPontos, plural } from "@/lib/format"
 import { modalidadeLabel } from "@/lib/labels";
 import { opcoesDaEnquete } from "@/lib/enquete";
 import { OPCOES_PADRAO, type OpcoesRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
-import { novoPremio, pesosNormalizados, rotuloDoCriterio, textoDoValor, validarPremio, type PremioPersonalizado, type ResultadoPremio } from "@/lib/premiacaoPersonalizada";
+import { novoPremio, pesosNormalizados, rotuloDoCriterio, textoDoValor, validarDetalhes, validarPremio, type DetalheDoPodio, type PremioPersonalizado, type ResultadoPremio } from "@/lib/premiacaoPersonalizada";
 import type { AtletaDoc, EventoDoc, HistoricoMensalDoc, HistoricoPontoDoc, Modalidade, RegraPontuacaoDoc } from "@/lib/types";
 import {
   FUNDO_PADRAO,
@@ -63,6 +63,8 @@ export interface SecaoReuniao {
   destaques?: string[];
   /** Destaques: como os cartões aparecem ao apresentar. */
   revelar?: RevelarDestaques;
+  /** Premiação: o que aparece no pódio além dos pontos (sem valor, treinos e km). */
+  detalhesPodio?: { criterio: boolean; dados: DetalheDoPodio[] };
 }
 
 /**
@@ -805,6 +807,9 @@ export function validarReuniao(entrada: unknown): { erro: string } | { dados: Om
       ...(s.tipo === "destaques" && (s.revelar === "um" || s.revelar === "suspense")
         ? { revelar: s.revelar }
         : {}),
+      ...(s.tipo === "premiacao" && s.detalhesPodio && typeof s.detalhesPodio === "object"
+        ? { detalhesPodio: { criterio: s.detalhesPodio.criterio === true, dados: validarDetalhes(s.detalhesPodio.dados) } }
+        : {}),
     }));
   if (secoes.length === 0) return { erro: "A reunião precisa de ao menos um slide." };
   const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length < 200).slice(0, 300) : []);
@@ -1112,7 +1117,15 @@ export type SlideDef = (
     }
   | { chave: string; tipo: "destaques"; periodo: string; itens: Destaque[]; desafios: DesafioConcluido[]; pagina: number; paginas: number; titulo?: string; revelar?: RevelarDestaques }
   | { chave: string; tipo: "aniversariantes"; atletas: Aniversariante[]; pagina: number; paginas: number }
-  | { chave: string; tipo: "podio"; modalidade: Modalidade; periodo: string; podio: ResultadoEquipe["podio"] }
+  | {
+      chave: string;
+      tipo: "podio";
+      modalidade: Modalidade;
+      periodo: string;
+      podio: ResultadoEquipe["podio"];
+      /** Escolhidos pelo comitê: o critério do pódio à vista e os dados embaixo de cada nome. */
+      detalhes?: { criterio: boolean; linhas: Record<string, string[]> };
+    }
   | {
       chave: string;
       tipo: "premio";
@@ -1550,6 +1563,8 @@ export function montarRoteiro(params: {
   analise?: (consulta: string, linhas: number) => AnaliseNoSlide | null;
   /** Camadas livres dos slides prontos (chave do slide → camada). */
   camadas?: Record<string, CamadaDoSlide>;
+  /** Dados escolhidos para o pódio comum, por atleta (id → textos). */
+  detalhesDoPodio?: (detalhes: readonly DetalheDoPodio[], equipe: Modalidade, periodo: { inicio: string; fim: string }) => Map<string, string[]>;
 }): SlideDef[] {
   const { reuniao } = params;
   const { periodo } = reuniao;
@@ -1702,7 +1717,21 @@ export function montarRoteiro(params: {
         slides.push({ chave: `${k}-div`, tipo: "divisoria", sobretitulo: t("premiacao.sobretitulo"), titulo: b.nome, subtitulo: b.intervalo, fundo: "premiacao", chaves: { sobretitulo: "premiacao.sobretitulo" } });
         for (const equipe of [b.corrida, b.bicicleta]) {
           if (equipe.ranking.length === 0) continue;
-          if (equipe.podio.length > 0) slides.push({ chave: `${k}-${equipe.modalidade}-podio`, tipo: "podio", modalidade: equipe.modalidade, periodo: b.rotulo, podio: equipe.podio });
+          if (equipe.podio.length > 0) {
+            const opc = secao.detalhesPodio;
+            let detalhes: { criterio: boolean; linhas: Record<string, string[]> } | undefined;
+            if (opc && (opc.criterio || opc.dados.length) && params.detalhesDoPodio) {
+              const datas = secao.periodo === "ano" && params.ano ? params.ano.periodo : periodo;
+              const valores = opc.dados.length ? params.detalhesDoPodio(opc.dados, equipe.modalidade, datas) : new Map<string, string[]>();
+              const linhas: Record<string, string[]> = {};
+              for (const d of equipe.podio) for (const a of d.atletas) linhas[a.id] = valores.get(idDoAtleta(a.id)) ?? opc.dados.map(() => "");
+              detalhes = { criterio: opc.criterio, linhas };
+            } else if (opc && !opc.criterio && !opc.dados.length) {
+              // Escolheu não mostrar nada além dos pontos.
+              detalhes = { criterio: false, linhas: {} };
+            }
+            slides.push({ chave: `${k}-${equipe.modalidade}-podio`, tipo: "podio", modalidade: equipe.modalidade, periodo: b.rotulo, podio: equipe.podio, ...(detalhes ? { detalhes } : {}) });
+          }
           const paginasTabela = paginarClassificacao(equipe.ranking);
           paginasTabela.forEach((colunas, p) =>
             slides.push({

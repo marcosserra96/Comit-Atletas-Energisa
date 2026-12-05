@@ -649,7 +649,7 @@ const MEDALHA: Record<number, string> = { 1: COR.ouro, 2: COR.prata, 3: COR.bron
 /** Versões mais claras das medalhas para texto sobre o azul-marinho (contraste no telão). */
 const MEDALHA_TEXTO: Record<number, string> = { 1: "#f5bd2e", 2: "#d4dde8", 3: "#ef9a5e" };
 
-function Podio({ modalidade, podio, fotos, periodo, revelados }: Extract<SlideDef, { tipo: "podio" }> & { fotos: Record<string, string>; revelados?: number }) {
+function Podio({ modalidade, podio, fotos, periodo, revelados, detalhes }: Extract<SlideDef, { tipo: "podio" }> & { fotos: Record<string, string>; revelados?: number }) {
   // Só o slide ao vivo anima a revelação (a cópia que sai na transição fica parada).
   const { animar: animarRevelacao } = useContext(ContextoSlide);
   // Revelação no clique: o 3º lugar primeiro, o 1º por último. Sem `revelados`, tudo à vista.
@@ -658,9 +658,24 @@ function Podio({ modalidade, podio, fotos, periodo, revelados }: Extract<SlideDe
   const ordem = [2, 1, 3].map((p) => podio.find((d) => d.posicao === p)).filter((d): d is NonNullable<typeof d> => !!d);
   const nome = modalidade === "corrida" ? "Corrida" : "Bike";
   // Degraus baixos e cheios: o conteúdo ocupa o degrau, e a altura ainda mostra quem ganhou.
-  const altura: Record<number, number> = { 1: 300, 2: 255, 3: 225 };
+  // Cada dado escolhido além do primeiro é uma linha a mais no degrau.
+  const linhasExtras = detalhes ? Math.max(0, Math.max(0, ...Object.values(detalhes.linhas).map((l) => l.filter(Boolean).length)) - 1) : 0;
+  const extra = linhasExtras * 40;
+  const altura: Record<number, number> = { 1: 300 + extra, 2: 255 + extra, 3: 225 + extra };
+  const apoio = (a: { id: string; treinos: number; km: number }) =>
+    detalhes ? (detalhes.linhas[a.id] ?? []).filter(Boolean) : [`${a.treinos} ${a.treinos === 1 ? "treino" : "treinos"} · ${kmInteiro(a.km)} km`];
   return (
     <Base fundo="claro">
+      {detalhes?.criterio ? (
+        <div style={{ position: "absolute", right: 72, top: 60, width: 520, padding: "26px 30px", borderRadius: 28, background: "rgba(255,255,255,.92)", border: "2px solid #d6e3f3", boxShadow: "0 12px 30px rgba(7,29,64,.10)", color: COR.navy }}>
+          <div style={{ fontSize: 24, fontWeight: 800, color: COR.cinza }}>Como se chega ao pódio</div>
+          <div style={{ marginTop: 16, display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 16 }}>
+            <span style={{ fontSize: 30, fontWeight: 800 }}>Pontos no período</span>
+            <span style={{ fontSize: 34, fontWeight: 900, color: COR.laranja }}>100%</span>
+          </div>
+          <div style={{ marginTop: 6, height: 10, borderRadius: 5, background: `linear-gradient(90deg, ${COR.laranja}, ${COR.laranjaEscuro})` }} />
+        </div>
+      ) : null}
       <div style={{ position: "absolute", left: 72, top: 50 }}>
         <Linha style={{ fontSize: 84, fontWeight: 900, lineHeight: 1, ...laranja }}><T k="premiacao.podio" /></Linha>
         <Linha style={{ fontSize: 120, fontWeight: 900, lineHeight: 1, ...marinho }}>{nome}</Linha>
@@ -729,9 +744,11 @@ function Podio({ modalidade, podio, fotos, periodo, revelados }: Extract<SlideDe
                       <span style={{ fontSize: fontePontos, fontWeight: 900, lineHeight: 1 }}>{formatPontos(a.pontos)}</span>
                       <span style={{ fontSize: dupla ? 22 : 26, fontWeight: 800 }}>pontos</span>
                     </div>
-                    <Linha minimo={0.75} style={{ marginTop: 14, fontSize: dupla ? 23 : 27, fontWeight: 700, color: "rgba(255,255,255,.8)" }}>
-                      {a.treinos} {a.treinos === 1 ? "treino" : "treinos"} · {kmInteiro(a.km)} km
-                    </Linha>
+                    {apoio(a).map((t, j) => (
+                      <Linha key={j} minimo={0.75} style={{ marginTop: j === 0 ? 14 : 6, fontSize: dupla ? 23 : 27, fontWeight: 700, color: "rgba(255,255,255,.8)" }}>
+                        {t}
+                      </Linha>
+                    ))}
                   </div>
                 ))}
               </div>
