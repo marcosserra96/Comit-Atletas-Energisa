@@ -103,7 +103,7 @@ function Secao({
     </button>
   );
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cn("group relative rounded-[var(--radius)]", isDragging && "z-10 bg-bg-card shadow-[var(--shadow-elevated)] ring-2 ring-primary/40")}>
+    <li ref={setNodeRef} data-secao={secao.id} style={{ transform: CSS.Translate.toString(transform), transition }} className={cn("group relative rounded-[var(--radius)]", isDragging && "z-10 bg-bg-card shadow-[var(--shadow-elevated)] ring-2 ring-primary/40")}>
       {!secao.ativo ? (
         // Oculta: uma linha discreta, sem miniatura.
         <div className={cn("flex items-center gap-1 rounded-[var(--radius-sm)] py-0.5 pl-6 pr-0.5", selecionada && "bg-primary-subtle/60")}>
@@ -138,7 +138,7 @@ function Secao({
               {secao.slides.map((s, k) => {
                 const ativo = s.indice === indiceSelecionado;
                 return (
-                  <li key={s.chave} id={`miniatura-${s.chave}`} className="relative flex items-start gap-1">
+                  <li key={s.chave} id={`miniatura-${s.chave}`} data-indice={s.indice} className="relative flex items-start gap-1">
                     <span className={cn("w-5 shrink-0 pt-0.5 text-right text-[11px] tabular-nums", ativo ? "font-bold text-primary" : "text-text-muted")}>{s.indice + 1}</span>
                     <button
                       type="button"

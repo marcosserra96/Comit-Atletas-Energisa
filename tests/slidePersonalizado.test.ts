@@ -275,3 +275,16 @@ test("camada livre: valida, entra no slide pronto com os cliques depois dos dele
   const novaSecao = copia.secoes[0].id;
   assert.deepEqual(Object.keys(copia.camadas ?? {}), [`${novaSecao}-corrida-podio`]);
 });
+
+test("elemento escondido (painel de seleção): guardado, mas fora do slide e das animações", () => {
+  const titulo = { ...novoElemento("texto", { titulo: true }), entrada: { efeito: "subir" as const, quando: "clique" as const } };
+  const escondido = { ...novoElemento("texto"), oculto: true, entrada: { efeito: "subir" as const, quando: "clique" as const } };
+  const [a, b] = validarElementos([titulo, escondido]);
+  assert.equal(a.oculto, undefined);
+  assert.equal(b.oculto, true);
+  // Escondido não vira um clique a mais na apresentação.
+  assert.equal(calcularEntradas([a, b]).passos, 1);
+  const r = resolverElementos([a, b], { reuniao: numeros });
+  assert.deepEqual(r.elementos.map((e) => e.id), [a.id]);
+  assert.equal(r.passos, 1);
+});
