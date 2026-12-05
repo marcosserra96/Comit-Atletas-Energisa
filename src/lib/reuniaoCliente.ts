@@ -70,12 +70,20 @@ export function useImagensReuniao(ids: readonly string[]) {
     const faltam = chave.split(",").filter((id) => id && !cacheImagens.has(id));
     if (faltam.length === 0) return;
     let ativo = true;
-    api<{ imagens: Record<string, string> }>(`/api/reunioes-resultados/imagens?ids=${faltam.join(",")}`)
-      .then(({ imagens }) => {
-        for (const [id, url] of Object.entries(imagens)) cacheImagens.set(id, url);
-        if (ativo) forcar((n) => n + 1);
-      })
-      .catch(() => undefined);
+    // O servidor devolve até 30 por pedido: pede em lotes.
+    const lotes: string[][] = [];
+    for (let i = 0; i < faltam.length; i += 30) lotes.push(faltam.slice(i, i + 30));
+    void Promise.all(
+      lotes.map((lote) =>
+        api<{ imagens: Record<string, string> }>(`/api/reunioes-resultados/imagens?ids=${lote.join(",")}`)
+          .then(({ imagens }) => {
+            for (const [id, url] of Object.entries(imagens)) cacheImagens.set(id, url);
+          })
+          .catch(() => undefined),
+      ),
+    ).then(() => {
+      if (ativo) forcar((n) => n + 1);
+    });
     return () => {
       ativo = false;
     };

@@ -17,6 +17,8 @@ import { formatNumero, formatPontos } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
 import { ENQUADRAMENTO_PADRAO, chaveLogoEvento, type ChaveTexto, type EstiloLivre, type FundoDivisoria, type LinhaResultado, type SlideDef } from "@/lib/reuniaoResultados";
 import { ContextoSlide, Editavel, Linha, T, cliquePptx, marcaPptx, type EfeitoPptx, kmInteiro, nomeCurto, type MolduraSlide } from "@/components/reuniao/slideComum";
+import { ElementosDoSlide, FundoDeImagem, type PaletaLivre } from "@/components/reuniao/SlidePersonalizado";
+import { fundoEscuro } from "@/lib/reuniaoResultados";
 
 /**
  * Estilo "Esportivo" da apresentação: layout editorial (título condensado à
@@ -103,6 +105,11 @@ function useEntrada() {
     return animar ? { ...marca, className: `esp-anim esp-${tipo}`, style: { ...style, animationDelay: `calc(var(--atraso-entrada, 0ms) + var(--t-d2, 120ms) * ${Math.round(ordem * passo * 100) / 100})` } } : { ...marca, style };
   };
 }
+
+/** Paletas do slide personalizado neste estilo. */
+const SEM_FOTO = `linear-gradient(160deg, ${E.azulClaro}, ${E.azul})`;
+const PALETA_CLARA: PaletaLivre = { escuro: false, texto: E.navy, suave: E.cinza, acento: E.azul, destaque: E.lime, cartao: "#ffffff", sombra: "0 18px 40px rgba(7,27,54,.12)", titulo: DISPLAY, pesoTitulo: 800, corpo: TEXTO, semFoto: SEM_FOTO };
+const PALETA_ESCURA: PaletaLivre = { escuro: true, texto: "#ffffff", suave: "rgba(255,255,255,.75)", acento: E.lime, destaque: E.lime, cartao: "rgba(255,255,255,.09)", sombra: "none", titulo: DISPLAY, pesoTitulo: 800, corpo: TEXTO, semFoto: SEM_FOTO };
 
 // ---------------- peças ----------------
 
@@ -1385,6 +1392,17 @@ export function slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemP
       return <Obrigado moldura={moldura} />;
     case "fala":
       return <Fala nome={slide.nome} cargo={slide.cargo} apoio={slide.frase} foto={slide.imagemId ? imagens[slide.imagemId] : undefined} moldura={moldura} />;
+    case "personalizado": {
+      const f = slide.fundo;
+      const tom: Tom = f.tipo === "claro" ? "claro" : f.tipo === "cor" ? (fundoEscuro(f.cor) ? "escuro" : "claro") : "escuro";
+      const imagem = f.tipo === "imagem";
+      return (
+        <Quadro tom={tom} moldura={moldura} fundo={f.tipo === "cor" ? f.cor : undefined} pontos={!imagem} faixas={imagem ? "nenhuma" : "cantos"}>
+          {imagem ? <FundoDeImagem src={f.imagemId ? imagens[f.imagemId] : undefined} escurecer={f.escurecer} /> : null}
+          <ElementosDoSlide elementos={slide.elementos} fotos={fotos} imagens={imagens} passo={passo} paleta={tom === "claro" ? PALETA_CLARA : PALETA_ESCURA} />
+        </Quadro>
+      );
+    }
     default:
       return null;
   }

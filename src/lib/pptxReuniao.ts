@@ -517,6 +517,130 @@ async function recortar(dataUrl: string, r: { x: number; y: number; w: number; h
   return canvas.toDataURL("image/png");
 }
 
+type Pptx = InstanceType<typeof import("pptxgenjs").default>;
+type SlidePptx = ReturnType<Pptx["addSlide"]>;
+type Desenhar = (no: HTMLElement, opcoes: { width: number; height: number; pixelRatio: number; quality?: number; cacheBust?: boolean }) => Promise<string>;
+type AnimacaoDaForma = { nome: string; efeito: EfeitoDeEntrada; atraso: number; clique?: number };
+
+function adicionarTexto(s: SlidePptx, c: CaixaDeTexto, nome: string) {
+  s.addText(c.trechos as never, {
+    x: px(c.x),
+    y: px(c.y),
+    w: px(c.w),
+    h: px(c.h),
+    margin: 0,
+    align: c.align,
+    valign: "top",
+    ...(c.espacamento ? { lineSpacingMultiple: c.espacamento } : {}),
+    wrap: c.quebra,
+    fit: "none",
+    objectName: nome,
+  });
+}
+
+/**
+ * Slide personalizado: cada elemento que o comitê pôs vira as formas dele,
+ * na ordem em que estão no slide (o de trás primeiro): formas desenhadas viram
+ * formas do PowerPoint, fotos e imagens ficam soltas, textos viram caixas e o
+ * resto do bloco (cartão, linhas do ranking) vai numa imagem logo atrás.
+ */
+async function slidePersonalizado(p: { pptx: Pptx; s: SlidePptx; no: HTMLElement; i: number; anims: AnimacaoDaForma[]; animacoes: boolean; toPng: Desenhar; toJpeg: Desenhar }) {
+  const { pptx, s, no, i, anims } = p;
+  let n = 0;
+  const nome = () => `ap-${i}-${++n}`;
+  const elementos = [...no.querySelectorAll<HTMLElement>("[data-pptx-elemento]")];
+  const marcar = (nomeDaForma: string, el: HTMLElement) => {
+    const efeito = el.getAttribute("data-pptx-efeito") as EfeitoDeEntrada | null;
+    if (!efeito) return;
+    const atraso = Number(el.getAttribute("data-pptx-atraso")) || 0;
+    const clique = Number(el.getAttribute("data-pptx-clique")) || 0;
+    if (clique) anims.push({ nome: nomeDaForma, efeito, atraso, clique });
+    else if (p.animacoes) anims.push({ nome: nomeDaForma, efeito, atraso });
+  };
+  const { caixas, pintores } = extrairTextos(no);
+  const restaurarAros = aroSemSombra(no);
+  try {
+    // Fundo: a moldura sem os elementos e sem os textos dela (rodapé), que vão como caixa.
+    const restaurar = esconderDurante(pintores, elementos);
+    try {
+      await p.toJpeg(no, { width: L, height: A, pixelRatio: 0.2 });
+      s.background = { data: await p.toJpeg(no, { width: L, height: A, pixelRatio: 1, quality: 0.9, cacheBust: true }) };
+    } finally {
+      restaurar();
+    }
+    for (const c of caixas.filter((c) => !elementos.some((el) => el.contains(c.origem)))) adicionarTexto(s, c, nome());
+
+    const todasImagens = imagensDoSlide(no);
+    for (const el of elementos) {
+      const textos = caixas.filter((c) => el.contains(c.origem));
+      const formas = [...el.querySelectorAll<HTMLElement>("[data-pptx-forma]")];
+      const imgs = todasImagens.filter((img) => el.contains(img));
+      // Base: o que o bloco pinta além de textos, imagens e formas (cartão, linhas, iniciais).
+      const temBase = [...el.querySelectorAll<HTMLElement>("*")].some((x) => !(x instanceof HTMLImageElement) && !formas.includes(x) && !formas.some((f) => f.contains(x)) && !transparente(x));
+      if (temBase) {
+        const r = retanguloNoSlide(el, no);
+        const folga = 32;
+        const ret = { x: Math.max(0, r.x - folga), y: Math.max(0, r.y - folga), w: 0, h: 0 };
+        ret.w = Math.min(L, r.x + r.w + folga) - ret.x;
+        ret.h = Math.min(A, r.y + r.h + folga) - ret.y;
+        if (ret.w > 2 && ret.h > 2) {
+          const restaurarCamada = esconderDurante(pintores, [...imgs, ...formas]);
+          const antesRaiz = no.style.visibility;
+          const antesEl = el.style.visibility;
+          no.style.visibility = "hidden";
+          el.style.visibility = "visible";
+          let inteiro: string;
+          try {
+            await p.toPng(no, { width: L, height: A, pixelRatio: 0.2 });
+            inteiro = await p.toPng(no, { width: L, height: A, pixelRatio: 1.5, cacheBust: true });
+          } finally {
+            no.style.visibility = antesRaiz;
+            el.style.visibility = antesEl;
+            restaurarCamada();
+          }
+          const nomeDaForma = nome();
+          s.addImage({ data: await recortar(inteiro, ret, 1.5), x: px(ret.x), y: px(ret.y), w: px(ret.w), h: px(ret.h), objectName: nomeDaForma });
+          marcar(nomeDaForma, el);
+        }
+      }
+      for (const f of formas) {
+        const r = retanguloNoSlide(f, no);
+        const cs = getComputedStyle(f);
+        const cor = corDoCss(cs.backgroundColor, caminho(f, no).opacidade);
+        if (!cor || r.w < 1 || r.h < 1) continue;
+        const elipse = f.getAttribute("data-pptx-forma") === "elipse";
+        const raio = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, Math.min(r.w, r.h) / 2);
+        const nomeDaForma = nome();
+        s.addShape(elipse ? pptx.ShapeType.ellipse : raio > 0.5 ? pptx.ShapeType.roundRect : pptx.ShapeType.rect, {
+          x: px(r.x),
+          y: px(r.y),
+          w: px(r.w),
+          h: px(r.h),
+          fill: cor,
+          line: { type: "none" },
+          ...(raio > 0.5 && !elipse ? { rectRadius: px(raio) } : {}),
+          objectName: nomeDaForma,
+        });
+        marcar(nomeDaForma, el);
+      }
+      for (const img of imgs) {
+        const d = await imagemComoAparece(img, no);
+        if (!d) continue;
+        const nomeDaForma = nome();
+        s.addImage({ data: d.data, x: px(d.x), y: px(d.y), w: px(d.w), h: px(d.h), rounding: d.circulo, objectName: nomeDaForma });
+        marcar(nomeDaForma, el);
+      }
+      for (const c of textos) {
+        const nomeDaForma = nome();
+        adicionarTexto(s, c, nomeDaForma);
+        marcar(nomeDaForma, el);
+      }
+    }
+  } finally {
+    restaurarAros();
+  }
+}
+
 export async function gerarPptxDosSlides(params: {
   slides: SlideDef[];
   /** Mesmos nós renderizados para o PDF, na ordem dos slides (um por slide). */
@@ -540,14 +664,16 @@ export async function gerarPptxDosSlides(params: {
   pptx.title = params.titulo;
 
   /** Por slide: como cada forma (pelo nome) entra. */
-  const animacoesPorSlide: { nome: string; efeito: EfeitoDeEntrada; atraso: number; clique?: number }[][] = [];
+  const animacoesPorSlide: AnimacaoDaForma[][] = [];
 
   for (const [i] of params.slides.entries()) {
     const s = pptx.addSlide();
     const anims: (typeof animacoesPorSlide)[number] = [];
     animacoesPorSlide.push(anims);
     const no = params.nos[i];
-    if (no) {
+    if (no && params.slides[i].tipo === "personalizado") {
+      await slidePersonalizado({ pptx, s, no, i, anims, animacoes: params.animacoes, toPng, toJpeg });
+    } else if (no) {
       let n = 0;
       const nome = () => `ae-${i}-${++n}`;
       const cliques = params.revelaNoClique(i) ? [...no.querySelectorAll<HTMLElement>("[data-pptx-clique]")].filter((g) => !g.parentElement?.closest("[data-pptx-clique]")) : [];

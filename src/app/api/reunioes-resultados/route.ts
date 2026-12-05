@@ -1,6 +1,6 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { ApiAuthError, apiErrorResponse, authenticatedPermissionRequest } from "@/lib/server/firebaseRequest";
-import { validarReuniao, type ReuniaoResultadosDoc } from "@/lib/reuniaoResultados";
+import { imagensDoLivre, validarReuniao, type ReuniaoResultadosDoc, type SlideLivre } from "@/lib/reuniaoResultados";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -91,9 +91,7 @@ export async function DELETE(request: Request) {
     if (typeof corpo.id !== "string" || !corpo.id) throw new ApiAuthError("Reunião inválida.", 400);
     const ref = db.collection(COLECAO).doc(corpo.id);
     const snap = await ref.get();
-    const imagens = ((snap.data()?.livres ?? []) as { imagemId?: string | null }[])
-      .map((l) => l.imagemId)
-      .filter((x): x is string => !!x);
+    const imagens = [...new Set(((snap.data()?.livres ?? []) as SlideLivre[]).flatMap((l) => imagensDoLivre({ imagemId: l.imagemId ?? null, elementos: l.elementos, fundo: l.fundo })))];
     const batch = db.batch();
     batch.delete(ref);
     for (const id of imagens) batch.delete(db.collection("reunioes_imagens").doc(id));

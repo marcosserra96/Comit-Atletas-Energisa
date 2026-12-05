@@ -78,8 +78,13 @@ import {
   type ChaveTexto,
   type PessoaNoSlide,
   type ReuniaoResultadosDoc,
+  imagensDoLivre,
+  type SlideLivre,
 } from "@/lib/reuniaoResultados";
 import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReuniao";
+import { CamadaDeEdicao, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
+import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
+import { atletasDosElementos, usaNumerosDoAno, validarOrdem, type ElementoSlide } from "@/lib/slidePersonalizado";
 import { GaleriaDeApresentacoes } from "@/components/reuniao/GaleriaDeApresentacoes";
 import { CopiaDeSeguranca, EnquadrarFoto, ForaDaApresentacao, NumerosDaReuniao, PessoasDaSecao } from "@/components/reuniao/AjustesDaReuniao";
 import type { AtletaDoc, EventoDoc, HistoricoMensalDoc, HistoricoPontoDoc, RegraPontuacaoDoc } from "@/lib/types";
@@ -309,6 +314,9 @@ export default function ReuniaoResultadosPage() {
   // O aviso "entraram lançamentos depois do fechamento" pode ser dispensado nesta visita.
   const [avisoMudancasVisto, setAvisoMudancasVisto] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
+  // Slide personalizado: elemento escolhido e texto sendo escrito no slide (valem para a seção onde foram feitos).
+  const [elementoEscolhido, setElementoEscolhido] = useState<{ secao: string | null; id: string | null }>({ secao: null, id: null });
+  const [textoNoSlide, setTextoNoSlide] = useState<{ secao: string | null; id: string | null }>({ secao: null, id: null });
   const [assistente, setAssistente] = useState({ aberto: false, versao: 0 });
   // Antes de apresentar com pontos de atenção: pergunta uma vez por reunião aberta.
   const [revisao, setRevisao] = useState<number | null>(null);
@@ -489,7 +497,10 @@ export default function ReuniaoResultadosPage() {
     };
     const { corrida, bicicleta, anterior, temAnterior, ant, itensDestaque, desafiosDoPeriodo } = calcularBloco(periodo);
     // "Ano até agora": só calcula se alguma seção ligada pedir.
-    const pedeAno = rascunho.secoes.some((x) => x.ativo && x.periodo === "ano");
+    const ligados = new Set(rascunho.secoes.filter((x) => x.ativo).map((x) => x.id));
+    const pedeAno =
+      rascunho.secoes.some((x) => x.ativo && x.periodo === "ano") ||
+      rascunho.livres.some((l) => l.layout === "personalizado" && ligados.has(l.id) && usaNumerosDoAno(l.elementos ?? []));
     const blocoAno = (() => {
       if (!pedeAno) return null;
       const pAno = periodoDoAnoAte(dados.calendario!.trimestres, periodo.fim);
@@ -536,6 +547,7 @@ export default function ReuniaoResultadosPage() {
       aniversariantes,
       ano: blocoAno,
       premios,
+      pessoas: new Map(atletas.map((a) => [a.id, { nome: a.nome, equipe: a.equipe === "corrida" || a.equipe === "bicicleta" ? a.equipe : null, fotoVersao: a.fotoVersao }])),
     });
     const comFoto = [
       ...novos,
@@ -544,6 +556,7 @@ export default function ReuniaoResultadosPage() {
       ...(blocoAno ? [...[blocoAno.corrida, blocoAno.bicicleta].flatMap((e) => e.podio.flatMap((d) => d.atletas)), ...blocoAno.destaques.itens.map((d) => d.atleta)] : []),
       ...aniversariantes,
       ...slides.flatMap((sl) => (sl.tipo === "premio" ? sl.colocados.map((c) => c.atleta) : [])),
+      ...slides.flatMap((sl) => (sl.tipo === "personalizado" ? atletasDosElementos(sl.elementos) : [])),
     ];
     return { slides, novos, corrida, bicicleta, comFoto, itensDestaque, desafiosDoPeriodo, premios };
   }, [dados, rascunho, evento, hojeReal, desafios, diasTreino]);
@@ -562,7 +575,7 @@ export default function ReuniaoResultadosPage() {
     return [...(calculo?.comFoto ?? []), ...(dados.atletas ?? []).filter((a) => ganhadores.has(a.id))];
   }, [calculo, dados.atletas, sorteio.estado.ganhadores]);
   const fotos = useFotosAtletas(comFoto);
-  const imagensDosSlides = useImagensReuniao((rascunho?.livres ?? []).map((l) => l.imagemId).filter((x): x is string => !!x));
+  const imagensDosSlides = useImagensReuniao((rascunho?.livres ?? []).flatMap(imagensDoLivre));
   // Logos dos eventos (slide de agenda) entram no mesmo mapa de imagens.
   const logosEventos = useLogosEventos(dados.eventos);
   const imagens = useMemo(() => {
@@ -612,7 +625,7 @@ export default function ReuniaoResultadosPage() {
           tema={tema}
           moldura={molduras[i]}
           enquadramentos={rascunho?.enquadramentos}
-          passo={aoVivo && (tema.revelarPodio || calculo.slides[i].tipo === "destaques") ? aoVivo.passo : undefined}
+          passo={aoVivo && (tema.revelarPodio || calculo.slides[i].tipo === "destaques" || calculo.slides[i].tipo === "personalizado") ? aoVivo.passo : undefined}
           animar={!!aoVivo?.aoVivo && !aoVivo.saindo && tema.animacoes}
           aoVivo={!!aoVivo?.aoVivo}
           textos={textos}
@@ -1095,6 +1108,35 @@ export default function ReuniaoResultadosPage() {
         })
       : null;
 
+  // Slide personalizado aberto no editor: o que está selecionado e como mudar os elementos.
+  const livreDaSecao = secaoSelecionada ? rascunho?.livres.find((l) => l.id === secaoSelecionada) : undefined;
+  const livrePersonalizado = livreDaSecao?.layout === "personalizado" && calculo?.slides[indiceAtual]?.tipo === "personalizado" ? livreDaSecao : undefined;
+  const elementoSel = livrePersonalizado && elementoEscolhido.secao === secaoSelecionada ? elementoEscolhido.id : null;
+  const textoEmEdicao = livrePersonalizado && textoNoSlide.secao === secaoSelecionada ? textoNoSlide.id : null;
+  const escolherElemento = (id: string | null) => {
+    setElementoEscolhido({ secao: secaoSelecionada, id });
+    // Mexer no slide abre o painel dele (com o elemento ou, sem seleção, fundo e camadas).
+    setEditando(true);
+  };
+  const escreverNoSlide = (id: string | null) => setTextoNoSlide({ secao: secaoSelecionada, id });
+  function mudarLivre(l: SlideLivre) {
+    if (!rascunho) return;
+    atualizar({ livres: rascunho.livres.map((x) => (x.id === l.id ? l : x)) });
+  }
+  function mudarElementos(novos: ElementoSlide[]) {
+    if (!livrePersonalizado) return;
+    const ordem = validarOrdem(livrePersonalizado.ordemEntrada, novos);
+    mudarLivre({ ...livrePersonalizado, elementos: novos, ordemEntrada: ordem.length ? ordem : undefined });
+  }
+  useAtalhosDoPersonalizado({
+    ativo: !!livrePersonalizado && apresentando === null,
+    elementos: livrePersonalizado?.elementos ?? [],
+    selecionado: elementoSel,
+    onSelecionar: escolherElemento,
+    onEditarTexto: escreverNoSlide,
+    onMudar: mudarElementos,
+  });
+
   if (!pode) return <NotAuthorized />;
 
   const trimestres = dados.calendario ? ordenarTrimestres(dados.calendario.trimestres) : [];
@@ -1497,10 +1539,36 @@ export default function ReuniaoResultadosPage() {
               }}
               className="group relative flex cursor-pointer flex-col rounded-[var(--radius-lg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:min-h-0 lg:flex-1"
             >
-              <SlideAjustado className="aspect-video lg:aspect-auto lg:min-h-0 lg:flex-1">{renderSlide(indiceAtual, false, undefined, editarTextoNoSlide)}</SlideAjustado>
+              <SlideAjustado className="aspect-video lg:aspect-auto lg:min-h-0 lg:flex-1">
+                {livrePersonalizado ? (
+                  <ContextoEdicaoLivre.Provider
+                    value={{
+                      editor: true,
+                      editandoTexto: textoEmEdicao,
+                      aoEditarTexto: (id, texto) => {
+                        escreverNoSlide(null);
+                        const el = livrePersonalizado.elementos?.find((x) => x.id === id);
+                        if (texto !== null && el?.tipo === "texto" && texto !== el.texto) mudarElementos((livrePersonalizado.elementos ?? []).map((x) => (x.id === id ? { ...el, texto } : x)));
+                      },
+                    }}
+                  >
+                    {renderSlide(indiceAtual)}
+                    <CamadaDeEdicao
+                      elementos={livrePersonalizado.elementos ?? []}
+                      selecionado={elementoSel}
+                      onSelecionar={escolherElemento}
+                      editandoTexto={textoEmEdicao}
+                      onEditarTexto={escreverNoSlide}
+                      onMudar={mudarElementos}
+                    />
+                  </ContextoEdicaoLivre.Provider>
+                ) : (
+                  renderSlide(indiceAtual, false, undefined, editarTextoNoSlide)
+                )}
+              </SlideAjustado>
               <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-navy/85 px-3 py-1.5 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 <Pencil className="size-3.5" aria-hidden="true" />
-                Clique num texto para trocar, ou no slide para editar
+                {livrePersonalizado ? "Arraste para mover · dois cliques num texto para escrever" : "Clique num texto para trocar, ou no slide para editar"}
               </span>
             </div>
           ) : (
@@ -1537,7 +1605,15 @@ export default function ReuniaoResultadosPage() {
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto p-3">
               {!secaoAtual.ativo ? <p className="mb-3 rounded-[var(--radius-sm)] bg-bg-inset px-2.5 py-2 text-xs text-text-light">Oculto na apresentação. Use Início → Mostrar para incluir.</p> : null}
-              <EditorDoSlide key={secaoAtual.id} secao={secaoAtual} roteiro={rascunho} imagens={imagens} resultados={calculo?.premios} onChange={(r) => atualizar(r)} />
+              <EditorDoSlide
+                key={secaoAtual.id}
+                secao={secaoAtual}
+                roteiro={rascunho}
+                imagens={imagens}
+                resultados={calculo?.premios}
+                onChange={(r) => atualizar(r)}
+                personalizado={{ atletas: dados.atletas ?? null, selecionado: elementoSel, onSelecionar: escolherElemento }}
+              />
               {calculo && ["novos", "aniversariantes", "destaques", "premiacao", "premio"].includes(secaoAtual.tipo) ? (
                 <div className="mt-4">
                   <PessoasDaSecao

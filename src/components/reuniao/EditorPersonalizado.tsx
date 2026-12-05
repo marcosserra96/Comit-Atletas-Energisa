@@ -1,0 +1,1005 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  AlignCenter,
+  AlignHorizontalJustifyCenter,
+  AlignLeft,
+  AlignRight,
+  AlignVerticalJustifyCenter,
+  ArrowDown,
+  ArrowUp,
+  Bold,
+  BringToFront,
+  Circle,
+  Copy,
+  Hash,
+  Heading,
+  ImagePlus,
+  Italic,
+  Layers,
+  ListOrdered,
+  Minus,
+  MousePointerClick,
+  Plus,
+  Search,
+  SendToBack,
+  Sparkles,
+  Square,
+  Trash2,
+  Type,
+  UserRound,
+  Users,
+  X,
+} from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/Select";
+import { Switch } from "@/components/ui/Switch";
+import { TextField } from "@/components/ui/TextField";
+import { useToast } from "@/components/ui/Toast";
+import { Campo, SeletorCor, grupo, opcao } from "@/components/reuniao/FormatacaoLivre";
+import { cn } from "@/lib/cn";
+import { prepararImagemSlide } from "@/lib/fotos";
+import { IMAGEM_SLIDE_LADO, IMAGEM_SLIDE_TAMANHO_MAXIMO } from "@/lib/fotoRegras";
+import { modalidadeLabel } from "@/lib/labels";
+import { buscaCombina } from "@/lib/semelhancaNome";
+import { enviarImagemSlide, guardarImagemNoCache } from "@/lib/reuniaoCliente";
+import {
+  ALTURA_SLIDE,
+  EFEITOS,
+  FUNDO_PADRAO,
+  LARGURA_SLIDE,
+  MAX_ELEMENTOS,
+  MAX_FOTOS_GRUPO,
+  QUANDO,
+  calcularEntradas,
+  duplicarElemento,
+  encaixar,
+  limitarCaixa,
+  nomeDoElemento,
+  novoElemento,
+  ordemDasEntradas,
+  redimensionar,
+  rotuloDoNumero,
+  temEntrada,
+  validarOrdem,
+  type Alca,
+  type ElementoSlide,
+  type FundoPersonalizado,
+  type Retangulo,
+  type Guia,
+  type TipoElemento,
+} from "@/lib/slidePersonalizado";
+import type { SlideLivre } from "@/lib/reuniaoResultados";
+import type { AtletaDoc } from "@/lib/types";
+
+/* ------------------------------------------------------------------ */
+/* Camada sobre o slide: selecionar, arrastar, mudar o tamanho          */
+/* ------------------------------------------------------------------ */
+
+type Modo = "mover" | Alca;
+
+const ALCAS: { modo: Alca; x: number; y: number; cursor: string }[] = [
+  { modo: "nw", x: 0, y: 0, cursor: "nwse-resize" },
+  { modo: "n", x: 0.5, y: 0, cursor: "ns-resize" },
+  { modo: "ne", x: 1, y: 0, cursor: "nesw-resize" },
+  { modo: "e", x: 1, y: 0.5, cursor: "ew-resize" },
+  { modo: "se", x: 1, y: 1, cursor: "nwse-resize" },
+  { modo: "s", x: 0.5, y: 1, cursor: "ns-resize" },
+  { modo: "sw", x: 0, y: 1, cursor: "nesw-resize" },
+  { modo: "w", x: 0, y: 0.5, cursor: "ew-resize" },
+];
+
+export function CamadaDeEdicao({
+  elementos,
+  selecionado,
+  onSelecionar,
+  editandoTexto,
+  onEditarTexto,
+  onMudar,
+}: {
+  elementos: readonly ElementoSlide[];
+  selecionado: string | null;
+  onSelecionar: (id: string | null) => void;
+  editandoTexto: string | null;
+  onEditarTexto: (id: string) => void;
+  onMudar: (elementos: ElementoSlide[]) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [k, setK] = useState(1);
+  const [vivo, setVivo] = useState<(Retangulo & { id: string; modo: Modo }) | null>(null);
+  const [guias, setGuias] = useState<Guia[]>([]);
+  const [sobre, setSobre] = useState<string | null>(null);
+  const arraste = useRef<{ id: string; modo: Modo; x0: number; y0: number; orig: Retangulo; atual: Retangulo | null; dom: HTMLElement | null; mexeu: boolean } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const medir = () => setK((el.getBoundingClientRect().width || LARGURA_SLIDE) / LARGURA_SLIDE);
+    medir();
+    const obs = new ResizeObserver(medir);
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
+  const noSlide = (id: string) => ref.current?.parentElement?.querySelector<HTMLElement>(`[data-pptx-elemento="${CSS.escape(id)}"]`) ?? null;
+  const pintar = (dom: HTMLElement | null, r: Retangulo) => {
+    if (!dom) return;
+    dom.style.left = `${r.x}px`;
+    dom.style.top = `${r.y}px`;
+    dom.style.width = `${r.l}px`;
+    dom.style.height = `${r.a}px`;
+  };
+
+  function comecar(e: React.PointerEvent, el: ElementoSlide, modo: Modo) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    onSelecionar(el.id);
+    if (editandoTexto === el.id) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    arraste.current = { id: el.id, modo, x0: e.clientX, y0: e.clientY, orig: { x: el.x, y: el.y, l: el.l, a: el.a }, atual: null, dom: noSlide(el.id), mexeu: false };
+  }
+
+  function mover(e: React.PointerEvent) {
+    const a = arraste.current;
+    if (!a) return;
+    const escala = (ref.current?.getBoundingClientRect().width || LARGURA_SLIDE) / LARGURA_SLIDE;
+    const dx = (e.clientX - a.x0) / escala;
+    const dy = (e.clientY - a.y0) / escala;
+    if (!a.mexeu && Math.hypot(e.clientX - a.x0, e.clientY - a.y0) < 3) return;
+    a.mexeu = true;
+    const el = elementos.find((x) => x.id === a.id);
+    let r: Retangulo;
+    if (a.modo === "mover") {
+      r = { ...a.orig, x: Math.round(a.orig.x + dx), y: Math.round(a.orig.y + dy) };
+      // Alt solta do encaixe.
+      if (!e.altKey) {
+        const s = encaixar(r, elementos.filter((x) => x.id !== a.id), 10 / Math.max(0.3, escala) * 0.6);
+        r = { ...r, x: s.x, y: s.y };
+        setGuias(s.guias);
+      } else setGuias([]);
+    } else {
+      // Imagem e fotos mantêm a forma pelos cantos; Shift inverte.
+      const manter = (el?.tipo === "imagem") !== e.shiftKey;
+      r = redimensionar(a.orig, a.modo, dx, dy, manter, el?.tipo === "forma" ? 4 : 24);
+      setGuias([]);
+    }
+    a.atual = r;
+    pintar(a.dom, r);
+    setVivo({ ...r, id: a.id, modo: a.modo });
+  }
+
+  function soltar(cancelou = false) {
+    const a = arraste.current;
+    arraste.current = null;
+    setGuias([]);
+    setVivo(null);
+    if (!a || !a.mexeu || !a.atual) return;
+    if (cancelou) {
+      pintar(a.dom, a.orig);
+      return;
+    }
+    const final = a.atual;
+    onMudar(elementos.map((x) => (x.id === a.id ? limitarCaixa({ ...x, ...final }) : x)));
+  }
+
+  const caixa = (el: ElementoSlide): Retangulo => (vivo && vivo.id === el.id ? vivo : el);
+  const sel = elementos.find((e) => e.id === selecionado) ?? null;
+  const linha = 2 / k;
+  const rSel = sel ? caixa(sel) : null;
+  const ladoAlca = 14 / k;
+
+  return (
+    <div
+      ref={ref}
+      aria-hidden="true"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.stopPropagation();
+        onSelecionar(null);
+      }}
+      onClick={(e) => e.stopPropagation()}
+      style={{ position: "absolute", inset: 0, pointerEvents: editandoTexto ? "none" : "auto" }}
+    >
+      {elementos.map((el) => {
+        const r = caixa(el);
+        const ativo = el.id === selecionado;
+        return (
+          <div
+            key={el.id}
+            onPointerDown={(e) => comecar(e, el, "mover")}
+            onPointerMove={mover}
+            onPointerUp={() => soltar()}
+            onPointerCancel={() => soltar(true)}
+            onPointerEnter={() => setSobre(el.id)}
+            onPointerLeave={() => setSobre((s) => (s === el.id ? null : s))}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              if (el.tipo === "texto") onEditarTexto(el.id);
+            }}
+            style={{
+              position: "absolute",
+              left: r.x,
+              top: r.y,
+              width: r.l,
+              height: r.a,
+              cursor: "move",
+              pointerEvents: editandoTexto === el.id ? "none" : "auto",
+              outline: !ativo && sobre === el.id ? `${linha}px dashed rgba(0,117,145,.85)` : undefined,
+              outlineOffset: linha,
+              touchAction: "none",
+            }}
+          />
+        );
+      })}
+
+      {sel && rSel ? (
+        <div style={{ position: "absolute", left: rSel.x, top: rSel.y, width: rSel.l, height: rSel.a, pointerEvents: "none", outline: `${linha}px solid var(--color-primary)`, outlineOffset: linha, boxShadow: `0 0 0 ${linha * 2}px rgba(255,255,255,.55)` }}>
+          {editandoTexto === sel.id
+            ? null
+            : ALCAS.map((h) => (
+                <div
+                  key={h.modo}
+                  onPointerDown={(e) => comecar(e, sel, h.modo)}
+                  onPointerMove={mover}
+                  onPointerUp={() => soltar()}
+                  onPointerCancel={() => soltar(true)}
+                  style={{
+                    position: "absolute",
+                    left: h.x * rSel.l - ladoAlca / 2,
+                    top: h.y * rSel.a - ladoAlca / 2,
+                    width: ladoAlca,
+                    height: ladoAlca,
+                    borderRadius: 3 / k,
+                    background: "#fff",
+                    border: `${linha}px solid var(--color-primary)`,
+                    cursor: h.cursor,
+                    pointerEvents: "auto",
+                    touchAction: "none",
+                  }}
+                />
+              ))}
+          {vivo && vivo.id === sel.id && vivo.modo !== "mover" ? (
+            <div style={{ position: "absolute", left: "50%", top: rSel.a + 16 / k, transform: "translateX(-50%)", padding: `${4 / k}px ${8 / k}px`, borderRadius: 6 / k, background: "rgba(7,27,54,.88)", color: "#fff", fontSize: 13 / k, fontWeight: 600, whiteSpace: "nowrap", fontFamily: "system-ui, sans-serif" }}>
+              {rSel.l} × {rSel.a}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {guias.map((g, i) => (
+        <div
+          key={i}
+          style={{
+            position: "absolute",
+            pointerEvents: "none",
+            background: "#e0457b",
+            ...(g.eixo === "x" ? { left: g.em - linha / 2, top: 0, width: linha, height: ALTURA_SLIDE } : { top: g.em - linha / 2, left: 0, height: linha, width: LARGURA_SLIDE }),
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Teclado: apagar, mover com as setas, duplicar, copiar e colar        */
+/* ------------------------------------------------------------------ */
+
+let areaDeTransferencia: ElementoSlide | null = null;
+
+export function useAtalhosDoPersonalizado(params: {
+  ativo: boolean;
+  elementos: readonly ElementoSlide[];
+  selecionado: string | null;
+  onSelecionar: (id: string | null) => void;
+  onEditarTexto: (id: string) => void;
+  onMudar: (elementos: ElementoSlide[]) => void;
+}) {
+  const atual = useRef(params);
+  useEffect(() => {
+    atual.current = params;
+  });
+  useEffect(() => {
+    if (!params.ativo) return;
+    const tecla = (e: KeyboardEvent) => {
+      const p = atual.current;
+      const alvo = e.target as HTMLElement | null;
+      if (alvo && (alvo.closest("input, textarea, select, [role=dialog], [role=listbox]") || alvo.isContentEditable)) return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      const el = p.elementos.find((x) => x.id === p.selecionado);
+      // Colar vale mesmo sem nada selecionado.
+      if (ctrl && (e.key === "v" || e.key === "V") && areaDeTransferencia) {
+        if (p.elementos.length >= MAX_ELEMENTOS) return;
+        e.preventDefault();
+        const novo = duplicarElemento(areaDeTransferencia);
+        areaDeTransferencia = novo;
+        p.onMudar([...p.elementos, novo]);
+        p.onSelecionar(novo.id);
+        return;
+      }
+      if (!el) return;
+      const trocar = (novo: ElementoSlide) => p.onMudar(p.elementos.map((x) => (x.id === el.id ? novo : x)));
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        p.onMudar(p.elementos.filter((x) => x.id !== el.id));
+        p.onSelecionar(null);
+      } else if (e.key.startsWith("Arrow") && !ctrl) {
+        e.preventDefault();
+        const passo = e.shiftKey ? 10 : 1;
+        const dx = e.key === "ArrowLeft" ? -passo : e.key === "ArrowRight" ? passo : 0;
+        const dy = e.key === "ArrowUp" ? -passo : e.key === "ArrowDown" ? passo : 0;
+        trocar(limitarCaixa({ ...el, x: el.x + dx, y: el.y + dy }));
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        p.onSelecionar(null);
+      } else if ((e.key === "Enter" || e.key === "F2") && el.tipo === "texto") {
+        e.preventDefault();
+        p.onEditarTexto(el.id);
+      } else if (ctrl && (e.key === "d" || e.key === "D")) {
+        if (p.elementos.length >= MAX_ELEMENTOS) return;
+        e.preventDefault();
+        const novo = duplicarElemento(el);
+        p.onMudar([...p.elementos, novo]);
+        p.onSelecionar(novo.id);
+      } else if (ctrl && (e.key === "c" || e.key === "C")) {
+        if (window.getSelection()?.toString()) return;
+        e.preventDefault();
+        areaDeTransferencia = el;
+      } else if (ctrl && (e.key === "x" || e.key === "X")) {
+        e.preventDefault();
+        areaDeTransferencia = el;
+        p.onMudar(p.elementos.filter((x) => x.id !== el.id));
+        p.onSelecionar(null);
+      }
+    };
+    // Antes dos atalhos da tela (setas trocam de slide, Ctrl+D duplica o slide).
+    window.addEventListener("keydown", tecla, true);
+    return () => window.removeEventListener("keydown", tecla, true);
+  }, [params.ativo]);
+}
+
+/* ------------------------------------------------------------------ */
+/* Painel: inserir, propriedades, fundo, camadas e ordem das animações  */
+/* ------------------------------------------------------------------ */
+
+const INSERIR: { tipo: TipoElemento; titulo?: boolean; nome: string; Icone: typeof Type; grupo: "basico" | "portal" }[] = [
+  { tipo: "texto", titulo: true, nome: "Título", Icone: Heading, grupo: "basico" },
+  { tipo: "texto", nome: "Texto", Icone: Type, grupo: "basico" },
+  { tipo: "imagem", nome: "Imagem", Icone: ImagePlus, grupo: "basico" },
+  { tipo: "forma", nome: "Forma", Icone: Square, grupo: "basico" },
+  { tipo: "atleta", nome: "Atleta", Icone: UserRound, grupo: "portal" },
+  { tipo: "numero", nome: "Número", Icone: Hash, grupo: "portal" },
+  { tipo: "ranking", nome: "Ranking", Icone: ListOrdered, grupo: "portal" },
+  { tipo: "fotos", nome: "Fotos", Icone: Users, grupo: "portal" },
+];
+
+const ICONE: Record<TipoElemento, typeof Type> = { texto: Type, imagem: ImagePlus, forma: Square, atleta: UserRound, numero: Hash, ranking: ListOrdered, fotos: Users };
+
+function Secao({ titulo, children, acao }: { titulo: string; children: ReactNode; acao?: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-bold uppercase tracking-wide text-text-muted">{titulo}</h3>
+        {acao}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Opcoes<T extends string>({ rotulo, valor, opcoes, onChange }: { rotulo: string; valor: T; opcoes: { v: T; nome: string; Icone?: typeof Type }[]; onChange: (v: T) => void }) {
+  return (
+    <div className={grupo} role="radiogroup" aria-label={rotulo}>
+      {opcoes.map(({ v, nome, Icone }) => (
+        <button key={v} type="button" role="radio" aria-checked={valor === v} title={nome} onClick={() => onChange(v)} className={opcao(valor === v)}>
+          {Icone ? <Icone className="size-4" aria-hidden="true" /> : null}
+          <span className={Icone ? "sr-only" : undefined}>{nome}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Alternar({ ativo, rotulo, onChange, Icone }: { ativo: boolean; rotulo: string; onChange: (v: boolean) => void; Icone: typeof Type }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={ativo}
+      title={rotulo}
+      onClick={() => onChange(!ativo)}
+      className={cn(
+        "flex size-9 items-center justify-center rounded-[var(--radius-sm)] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+        ativo ? "border-primary bg-primary-subtle text-primary" : "border-border text-text-light hover:border-border-strong hover:text-text",
+      )}
+    >
+      <Icone className="size-4" aria-hidden="true" />
+      <span className="sr-only">{rotulo}</span>
+    </button>
+  );
+}
+
+function Intervalo({ rotulo, valor, min, max, passo = 1, sufixo = "", onChange }: { rotulo: string; valor: number; min: number; max: number; passo?: number; sufixo?: string; onChange: (v: number) => void }) {
+  return (
+    <Campo rotulo={rotulo}>
+      <div className="flex items-center gap-3">
+        <input type="range" min={min} max={max} step={passo} value={valor} onChange={(e) => onChange(Number(e.target.value))} aria-label={rotulo} className="min-w-0 flex-1 accent-[var(--color-primary)]" />
+        <span className="w-14 shrink-0 text-right text-xs font-semibold tabular-nums text-text">
+          {valor}
+          {sufixo}
+        </span>
+      </div>
+    </Campo>
+  );
+}
+
+const PERIODOS = [
+  { v: "reuniao" as const, nome: "Desta reunião" },
+  { v: "ano" as const, nome: "Do ano" },
+];
+const EQUIPES = [
+  { v: "corrida" as const, nome: "Corrida" },
+  { v: "bicicleta" as const, nome: "Bike" },
+  { v: "todas" as const, nome: "As duas" },
+];
+
+/** Busca de atletas para escolher (ativos primeiro). */
+function BuscaDeAtleta({ atletas, excluir, onEscolher, rotulo }: { atletas: AtletaDoc[] | null; excluir: ReadonlySet<string>; onEscolher: (a: AtletaDoc) => void; rotulo: string }) {
+  const [busca, setBusca] = useState("");
+  const achados = useMemo(() => {
+    if (busca.trim().length < 2) return [];
+    return (atletas ?? [])
+      .filter((a) => !excluir.has(a.id) && buscaCombina(busca, a.nome))
+      .sort((a, b) => Number(b.ativo) - Number(a.ativo) || a.nome.localeCompare(b.nome, "pt-BR"))
+      .slice(0, 6);
+  }, [atletas, busca, excluir]);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
+        <input
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          placeholder={rotulo}
+          aria-label={rotulo}
+          className="min-h-10 w-full rounded-[var(--radius)] border border-border bg-bg-card pl-9 pr-3 text-sm text-text placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+        />
+      </div>
+      {achados.length > 0 ? (
+        <ul className="divide-y divide-border-subtle overflow-hidden rounded-[var(--radius)] border border-border">
+          {achados.map((a) => (
+            <li key={a.id}>
+              <button
+                type="button"
+                onClick={() => {
+                  onEscolher(a);
+                  setBusca("");
+                }}
+                className="flex min-h-10 w-full items-center gap-2 px-3 text-left text-sm hover:bg-bg-inset/70 focus-visible:bg-bg-inset focus-visible:outline-none"
+              >
+                <Plus className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate font-medium text-text">{a.nome}</span>
+                <span className="shrink-0 text-xs text-text-light">{a.ativo ? (a.equipe === "bicicleta" || a.equipe === "corrida" ? modalidadeLabel[a.equipe] : "") : "Inativo"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : busca.trim().length >= 2 ? (
+        <p className="text-xs text-text-light">Ninguém com esse nome.</p>
+      ) : null}
+    </div>
+  );
+}
+
+export function PainelPersonalizado({
+  livre,
+  atletas,
+  selecionado,
+  onSelecionar,
+  onChange,
+}: {
+  livre: SlideLivre;
+  atletas: AtletaDoc[] | null;
+  selecionado: string | null;
+  onSelecionar: (id: string | null) => void;
+  onChange: (l: SlideLivre) => void;
+}) {
+  const { show } = useToast();
+  const elementos = useMemo(() => livre.elementos ?? [], [livre.elementos]);
+  const fundo: FundoPersonalizado = livre.fundo ?? FUNDO_PADRAO;
+  const sel = elementos.find((e) => e.id === selecionado) ?? null;
+  const entradaImagem = useRef<HTMLInputElement>(null);
+  const destinoImagem = useRef<"novo" | "trocar" | "fundo">("novo");
+  const [enviando, setEnviando] = useState(false);
+  const porId = useMemo(() => new Map((atletas ?? []).map((a) => [a.id, a])), [atletas]);
+  const nomeDoAtleta = (id: string) => porId.get(id)?.nome;
+
+  function mudarElementos(novos: ElementoSlide[]) {
+    const ordem = validarOrdem(livre.ordemEntrada, novos);
+    onChange({ ...livre, elementos: novos, ordemEntrada: ordem.length ? ordem : undefined });
+  }
+  function mudar(id: string, campos: Partial<ElementoSlide>) {
+    mudarElementos(elementos.map((x) => (x.id === id ? ({ ...x, ...campos } as ElementoSlide) : x)));
+  }
+  function inserir(el: ElementoSlide) {
+    if (elementos.length >= MAX_ELEMENTOS) {
+      show("info", `Cabem até ${MAX_ELEMENTOS} elementos por slide.`);
+      return;
+    }
+    // Um em cima do outro no meio do slide: o novo desce um pouco.
+    let novo = el;
+    while (elementos.some((x) => x.x === novo.x && x.y === novo.y)) novo = { ...novo, x: novo.x + 40, y: novo.y + 40 };
+    mudarElementos([...elementos, limitarCaixa(novo)]);
+    onSelecionar(novo.id);
+  }
+  function adicionar(tipo: TipoElemento, titulo?: boolean) {
+    if (tipo === "imagem") {
+      destinoImagem.current = "novo";
+      entradaImagem.current?.click();
+      return;
+    }
+    inserir(novoElemento(tipo, { titulo }));
+  }
+  async function aoEscolherImagem(arquivo?: File) {
+    if (!arquivo) return;
+    setEnviando(true);
+    try {
+      const { dataUrl, proporcao } = await prepararImagemSlide(arquivo, { lado: IMAGEM_SLIDE_LADO, maximo: IMAGEM_SLIDE_TAMANHO_MAXIMO });
+      const id = await enviarImagemSlide(dataUrl);
+      guardarImagemNoCache(id, dataUrl);
+      if (destinoImagem.current === "fundo") onChange({ ...livre, fundo: { ...fundo, tipo: "imagem", imagemId: id } });
+      else if (destinoImagem.current === "trocar" && sel?.tipo === "imagem") {
+        // A imagem nova mantém a largura e ganha a proporção dela.
+        mudar(sel.id, { imagemId: id, a: Math.round(sel.l / proporcao) } as Partial<ElementoSlide>);
+      } else inserir(novoElemento("imagem", { imagemId: id, proporcao }));
+    } catch (e) {
+      show("error", e instanceof Error ? e.message : "Não foi possível enviar a imagem.");
+    } finally {
+      setEnviando(false);
+      if (entradaImagem.current) entradaImagem.current.value = "";
+    }
+  }
+  const pedirImagem = (destino: "novo" | "trocar" | "fundo") => {
+    destinoImagem.current = destino;
+    entradaImagem.current?.click();
+  };
+
+  function organizar(acao: "frente" | "tras" | "centroH" | "centroV") {
+    if (!sel) return;
+    if (acao === "frente") mudarElementos([...elementos.filter((x) => x.id !== sel.id), sel]);
+    else if (acao === "tras") mudarElementos([sel, ...elementos.filter((x) => x.id !== sel.id)]);
+    else if (acao === "centroH") mudar(sel.id, { x: Math.round((LARGURA_SLIDE - sel.l) / 2) });
+    else mudar(sel.id, { y: Math.round((ALTURA_SLIDE - sel.a) / 2) });
+  }
+
+  const entradas = calcularEntradas(elementos, livre.ordemEntrada);
+  const animados = ordemDasEntradas(elementos, livre.ordemEntrada);
+  function moverEntrada(id: string, direcao: -1 | 1) {
+    const ids = animados.map((e) => e.id);
+    const i = ids.indexOf(id);
+    const j = i + direcao;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    onChange({ ...livre, ordemEntrada: ids });
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <input ref={entradaImagem} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => void aoEscolherImagem(e.target.files?.[0])} />
+
+      <Secao titulo="Inserir">
+        <div className="grid grid-cols-4 gap-1.5">
+          {INSERIR.map(({ tipo, titulo, nome, Icone, grupo: g }) => (
+            <button
+              key={nome}
+              type="button"
+              onClick={() => adicionar(tipo, titulo)}
+              disabled={tipo === "imagem" && enviando}
+              title={g === "portal" ? `${nome}: números do portal, atualizados na hora` : nome}
+              className={cn(
+                "flex min-h-16 flex-col items-center justify-center gap-1 rounded-[var(--radius-sm)] border px-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60",
+                g === "portal" ? "border-primary/25 bg-primary-subtle/40 text-text hover:border-primary/50" : "border-border text-text hover:border-border-strong hover:bg-bg-inset/60",
+              )}
+            >
+              <Icone className={cn("size-5", g === "portal" ? "text-primary" : "text-text-light")} aria-hidden="true" />
+              {tipo === "imagem" && enviando ? "Enviando…" : nome}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-text-light [text-wrap:pretty]">Os blocos em azul trazem números do portal e se atualizam sozinhos. Arraste no slide para mover; puxe as alças para mudar o tamanho. Dois cliques num texto para escrever nele.</p>
+      </Secao>
+
+      {sel ? (
+        <Propriedades
+          key={sel.id}
+          el={sel}
+          atletas={atletas}
+          nomeDoAtleta={nomeDoAtleta}
+          enviando={enviando}
+          numeroDoClique={entradas.porId.get(sel.id)?.passo ?? 0}
+          onMudar={(campos) => mudar(sel.id, campos)}
+          onTrocarImagem={() => pedirImagem("trocar")}
+          onOrganizar={organizar}
+          onDuplicar={() => {
+            if (elementos.length >= MAX_ELEMENTOS) return;
+            const novo = duplicarElemento(sel);
+            mudarElementos([...elementos, novo]);
+            onSelecionar(novo.id);
+          }}
+          onExcluir={() => {
+            mudarElementos(elementos.filter((x) => x.id !== sel.id));
+            onSelecionar(null);
+          }}
+          onFechar={() => onSelecionar(null)}
+        />
+      ) : (
+        <>
+          <Secao titulo="Fundo">
+            <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Fundo">
+              {(
+                [
+                  { v: "claro", nome: "Tema claro", amostra: "linear-gradient(135deg, #f2f5f9 60%, #9cc31f 60%, #9cc31f 66%, #f2f5f9 66%)" },
+                  { v: "escuro", nome: "Tema escuro", amostra: "linear-gradient(135deg, #071b36 60%, #9cc31f 60%, #9cc31f 66%, #071b36 66%)" },
+                  { v: "cor", nome: "Cor sólida", amostra: fundo.cor },
+                  { v: "imagem", nome: "Imagem", amostra: "repeating-linear-gradient(45deg, #dfe6ee 0 8px, #eef2f6 8px 16px)" },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.v}
+                  type="button"
+                  role="radio"
+                  aria-checked={fundo.tipo === f.v}
+                  onClick={() => (f.v === "imagem" && !fundo.imagemId ? pedirImagem("fundo") : onChange({ ...livre, fundo: { ...fundo, tipo: f.v } }))}
+                  className={cn(
+                    "flex min-h-11 items-center gap-2 rounded-[var(--radius-sm)] border px-2.5 text-left text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                    fundo.tipo === f.v ? "border-primary bg-primary-subtle text-text" : "border-border text-text-light hover:border-border-strong hover:text-text",
+                  )}
+                >
+                  <span className="size-5 shrink-0 rounded-[4px] border border-border" style={{ background: f.amostra }} aria-hidden="true" />
+                  {f.nome}
+                </button>
+              ))}
+            </div>
+            {fundo.tipo === "cor" ? <SeletorCor rotulo="Cor do fundo" valor={fundo.cor} onChange={(c) => c && onChange({ ...livre, fundo: { ...fundo, cor: c } })} permitePadrao={false} /> : null}
+            {fundo.tipo === "imagem" ? (
+              <div className="flex flex-col gap-2">
+                <Button type="button" size="sm" variant="secondary" loading={enviando} onClick={() => pedirImagem("fundo")} className="self-start">
+                  <ImagePlus className="size-4" aria-hidden="true" />
+                  Trocar a imagem de fundo
+                </Button>
+                <label className="flex items-center justify-between gap-3 text-sm text-text">
+                  Escurecer a imagem
+                  <Switch ativo={fundo.escurecer} onChange={(v) => onChange({ ...livre, fundo: { ...fundo, escurecer: v } })} rotulo="Escurecer a imagem" />
+                </label>
+                <p className="-mt-1 text-xs text-text-light">Deixa os textos claros legíveis sobre qualquer foto.</p>
+              </div>
+            ) : null}
+          </Secao>
+
+          <Secao titulo={`No slide · ${elementos.length}`}>
+            {elementos.length === 0 ? (
+              <p className="rounded-[var(--radius)] bg-bg-inset/60 px-3 py-2.5 text-sm text-text-light">Slide vazio. Comece inserindo um título ou um bloco do portal.</p>
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {[...elementos].reverse().map((el) => {
+                  const Icone = ICONE[el.tipo];
+                  const e = entradas.porId.get(el.id);
+                  return (
+                    <li key={el.id}>
+                      <button
+                        type="button"
+                        onClick={() => onSelecionar(el.id)}
+                        className="flex min-h-10 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2 text-left text-sm text-text hover:bg-bg-inset/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <Icone className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">{nomeDoElemento(el, nomeDoAtleta)}</span>
+                        {e ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-subtle px-2 py-0.5 text-[11px] font-semibold text-primary">
+                            {e.passo > 0 ? <MousePointerClick className="size-3" aria-hidden="true" /> : <Sparkles className="size-3" aria-hidden="true" />}
+                            {e.passo > 0 ? `Clique ${e.passo}` : "Ao abrir"}
+                          </span>
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {elementos.length > 1 ? <p className="flex items-center gap-1.5 text-xs text-text-light"><Layers className="size-3.5" aria-hidden="true" />O de cima da lista fica na frente.</p> : null}
+          </Secao>
+
+          {animados.length > 1 ? (
+            <Secao titulo="Ordem das animações">
+              <ol className="flex flex-col gap-1">
+                {animados.map((el, i) => {
+                  const e = entradas.porId.get(el.id);
+                  return (
+                    <li key={el.id} className="flex min-h-10 items-center gap-2 rounded-[var(--radius-sm)] border border-border-subtle px-2">
+                      <span className="w-16 shrink-0 text-[11px] font-semibold text-primary">{e && e.passo > 0 ? `Clique ${e.passo}` : "Ao abrir"}</span>
+                      <button type="button" onClick={() => onSelecionar(el.id)} className="min-w-0 flex-1 truncate text-left text-sm text-text hover:underline">
+                        {nomeDoElemento(el, nomeDoAtleta)}
+                      </button>
+                      <button type="button" disabled={i === 0} onClick={() => moverEntrada(el.id, -1)} aria-label="Entra antes" className="flex size-8 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text disabled:opacity-30">
+                        <ArrowUp className="size-4" aria-hidden="true" />
+                      </button>
+                      <button type="button" disabled={i === animados.length - 1} onClick={() => moverEntrada(el.id, 1)} aria-label="Entra depois" className="flex size-8 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text disabled:opacity-30">
+                        <ArrowDown className="size-4" aria-hidden="true" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </Secao>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Propriedades({
+  el,
+  atletas,
+  nomeDoAtleta,
+  enviando,
+  numeroDoClique,
+  onMudar,
+  onTrocarImagem,
+  onOrganizar,
+  onDuplicar,
+  onExcluir,
+  onFechar,
+}: {
+  el: ElementoSlide;
+  atletas: AtletaDoc[] | null;
+  nomeDoAtleta: (id: string) => string | undefined;
+  enviando: boolean;
+  numeroDoClique: number;
+  onMudar: (campos: Partial<ElementoSlide>) => void;
+  onTrocarImagem: () => void;
+  onOrganizar: (acao: "frente" | "tras" | "centroH" | "centroV") => void;
+  onDuplicar: () => void;
+  onExcluir: () => void;
+  onFechar: () => void;
+}) {
+  const Icone = ICONE[el.tipo];
+  const botao = "flex size-9 items-center justify-center rounded-[var(--radius-sm)] text-text-light hover:bg-bg-inset hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+  const m = onMudar as (c: Record<string, unknown>) => void;
+  const entrada = el.entrada ?? { efeito: "nenhum" as const, quando: "abrir" as const };
+  const mudarEntrada = (campos: Partial<typeof entrada>) => {
+    const nova = { ...entrada, ...campos };
+    m({ entrada: nova.efeito === "nenhum" && nova.quando === "abrir" ? undefined : nova });
+  };
+
+  return (
+    <section className="flex flex-col gap-4 rounded-[var(--radius)] border border-primary/30 bg-primary-subtle/20 p-3" aria-label="Elemento selecionado">
+      <div className="flex items-center gap-2">
+        <Icone className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        <h3 className="min-w-0 flex-1 truncate text-sm font-bold text-text">{nomeDoElemento(el, nomeDoAtleta)}</h3>
+        <button type="button" onClick={onDuplicar} title="Duplicar (Ctrl+D)" className={botao}>
+          <Copy className="size-4" aria-hidden="true" />
+          <span className="sr-only">Duplicar</span>
+        </button>
+        <button type="button" onClick={onExcluir} title="Excluir (Delete)" className={cn(botao, "hover:bg-danger/10 hover:text-danger")}>
+          <Trash2 className="size-4" aria-hidden="true" />
+          <span className="sr-only">Excluir</span>
+        </button>
+        <button type="button" onClick={onFechar} title="Pronto (Esc)" className={botao}>
+          <X className="size-4" aria-hidden="true" />
+          <span className="sr-only">Fechar</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Organizar">
+        {(
+          [
+            { a: "frente", nome: "Para a frente", dica: "Trazer para a frente", I: BringToFront },
+            { a: "tras", nome: "Para trás", dica: "Enviar para trás", I: SendToBack },
+            { a: "centroH", nome: "Centro ↔", dica: "Centralizar na horizontal", I: AlignHorizontalJustifyCenter },
+            { a: "centroV", nome: "Centro ↕", dica: "Centralizar na vertical", I: AlignVerticalJustifyCenter },
+          ] as const
+        ).map(({ a, nome, dica, I }) => (
+          <button key={a} type="button" onClick={() => onOrganizar(a)} title={dica} aria-label={dica} className="flex min-h-9 items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-bg-card px-2.5 text-xs font-semibold text-text-light hover:border-border-strong hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <I className="size-4 shrink-0" aria-hidden="true" />
+            {nome}
+          </button>
+        ))}
+      </div>
+
+      {el.tipo === "texto" ? (
+        <>
+          <Campo rotulo="Texto">
+            <textarea
+              rows={3}
+              maxLength={600}
+              value={el.texto}
+              onChange={(e) => m({ texto: e.target.value })}
+              className="w-full resize-y rounded-[var(--radius)] border border-border bg-bg px-3 py-2 text-sm text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+            />
+          </Campo>
+          <Opcoes rotulo="Fonte" valor={el.fonte} opcoes={[{ v: "titulo", nome: "Fonte de título" }, { v: "texto", nome: "Fonte de texto" }]} onChange={(v) => m({ fonte: v })} />
+          <Intervalo rotulo="Tamanho" valor={el.tamanho} min={12} max={320} sufixo=" px" onChange={(v) => m({ tamanho: v })} />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Alternar ativo={el.negrito} rotulo="Negrito" Icone={Bold} onChange={(v) => m({ negrito: v })} />
+            <Alternar ativo={el.italico} rotulo="Itálico" Icone={Italic} onChange={(v) => m({ italico: v })} />
+            <Alternar ativo={el.caixaAlta} rotulo="Tudo maiúsculo" Icone={Type} onChange={(v) => m({ caixaAlta: v })} />
+            <span className="mx-1 h-6 w-px bg-border" aria-hidden="true" />
+            <Opcoes
+              rotulo="Alinhar"
+              valor={el.alinhar}
+              opcoes={[
+                { v: "esquerda", nome: "À esquerda", Icone: AlignLeft },
+                { v: "centro", nome: "Centralizado", Icone: AlignCenter },
+                { v: "direita", nome: "À direita", Icone: AlignRight },
+              ]}
+              onChange={(v) => m({ alinhar: v })}
+            />
+          </div>
+          <Campo rotulo="Posição do texto na caixa">
+            <Opcoes rotulo="Posição do texto na caixa" valor={el.vertical} opcoes={[{ v: "topo", nome: "Em cima" }, { v: "meio", nome: "No meio" }, { v: "base", nome: "Embaixo" }]} onChange={(v) => m({ vertical: v })} />
+          </Campo>
+          <SeletorCor rotulo="Cor do texto" valor={el.cor} onChange={(c) => m({ cor: c })} />
+          <SeletorCor rotulo="Preenchimento (sem cor = transparente)" valor={el.fundo} onChange={(c) => m({ fundo: c })} />
+        </>
+      ) : null}
+
+      {el.tipo === "imagem" ? (
+        <>
+          <Button type="button" size="sm" variant="secondary" loading={enviando} onClick={onTrocarImagem} className="self-start">
+            <ImagePlus className="size-4" aria-hidden="true" />
+            {el.imagemId ? "Trocar a imagem" : "Escolher a imagem"}
+          </Button>
+          <Campo rotulo="Encaixe">
+            <Opcoes rotulo="Encaixe" valor={el.ajuste} opcoes={[{ v: "cobrir", nome: "Preencher a caixa" }, { v: "conter", nome: "Imagem inteira" }]} onChange={(v) => m({ ajuste: v })} />
+          </Campo>
+          {el.ajuste === "cobrir" ? (
+            <Campo rotulo="Cantos">
+              <Opcoes
+                rotulo="Cantos"
+                valor={el.raio >= 9999 ? "circulo" : el.raio > 0 ? "arredondado" : "reto"}
+                opcoes={[
+                  { v: "reto", nome: "Retos" },
+                  { v: "arredondado", nome: "Arredondados" },
+                  { v: "circulo", nome: "Redondo" },
+                ]}
+                onChange={(v) => m({ raio: v === "reto" ? 0 : v === "circulo" ? 9999 : 24 })}
+              />
+            </Campo>
+          ) : null}
+          <p className="-mt-2 text-xs text-text-light">Pelos cantos, a imagem mantém a forma. Segure Shift para esticar.</p>
+        </>
+      ) : null}
+
+      {el.tipo === "forma" ? (
+        <>
+          <Opcoes
+            rotulo="Forma"
+            valor={el.forma}
+            opcoes={[
+              { v: "retangulo", nome: "Retângulo", Icone: Square },
+              { v: "circulo", nome: "Círculo", Icone: Circle },
+              { v: "linha", nome: "Linha", Icone: Minus },
+            ]}
+            onChange={(v) => m({ forma: v, ...(v === "linha" && el.a > 40 ? { a: 12 } : {}) })}
+          />
+          <SeletorCor rotulo="Cor" valor={el.cor} onChange={(c) => c && m({ cor: c })} permitePadrao={false} />
+          <Intervalo rotulo="Opacidade" valor={Math.round(el.opacidade * 100)} min={10} max={100} passo={5} sufixo="%" onChange={(v) => m({ opacidade: v / 100 })} />
+          {el.forma === "retangulo" ? <Intervalo rotulo="Arredondar cantos" valor={Math.min(el.raio, 200)} min={0} max={200} sufixo=" px" onChange={(v) => m({ raio: v })} /> : null}
+        </>
+      ) : null}
+
+      {el.tipo === "atleta" ? (
+        <>
+          <Campo rotulo="Atleta">
+            {el.atletaId ? (
+              <div className="flex min-h-10 items-center gap-2 rounded-[var(--radius)] border border-border bg-bg-card px-3">
+                <UserRound className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-text">{nomeDoAtleta(el.atletaId) ?? "Atleta"}</span>
+                <button type="button" onClick={() => m({ atletaId: null })} className="text-xs font-semibold text-text-light hover:text-text">
+                  Trocar
+                </button>
+              </div>
+            ) : (
+              <BuscaDeAtleta atletas={atletas} excluir={new Set()} rotulo="Buscar atleta pelo nome" onEscolher={(a) => m({ atletaId: a.id })} />
+            )}
+          </Campo>
+          <Campo rotulo="Mostrar">
+            <Select value={el.dado} onChange={(e) => m({ dado: e.target.value })} aria-label="Dado do atleta">
+              <option value="pontos">Pontos</option>
+              <option value="treinos">Treinos</option>
+              <option value="km">Km</option>
+              <option value="posicao">Posição no ranking</option>
+              <option value="nenhum">Só nome e foto</option>
+            </Select>
+          </Campo>
+          {el.dado !== "nenhum" ? <Opcoes rotulo="Período" valor={el.periodo} opcoes={PERIODOS} onChange={(v) => m({ periodo: v })} /> : null}
+          <Campo rotulo="Visual">
+            <Opcoes rotulo="Visual" valor={el.visual} opcoes={[{ v: "cartao", nome: "Cartão" }, { v: "circulo", nome: "Foto redonda" }]} onChange={(v) => m({ visual: v })} />
+          </Campo>
+          <TextField label="Linha extra (opcional)" value={el.legenda} maxLength={60} placeholder="Ex.: Atleta do mês" onChange={(e) => m({ legenda: e.target.value })} />
+        </>
+      ) : null}
+
+      {el.tipo === "numero" ? (
+        <>
+          <Campo rotulo="Número">
+            <Select value={el.dado} onChange={(e) => m({ dado: e.target.value })} aria-label="Número">
+              <option value="km">Km rodados</option>
+              <option value="treinos">Treinos</option>
+              <option value="pontos">Pontos</option>
+              <option value="atletas">Atletas treinando</option>
+            </Select>
+          </Campo>
+          <Opcoes rotulo="Equipe" valor={el.equipe} opcoes={EQUIPES} onChange={(v) => m({ equipe: v })} />
+          <Opcoes rotulo="Período" valor={el.periodo} opcoes={PERIODOS} onChange={(v) => m({ periodo: v })} />
+          <TextField label="Texto embaixo" value={el.rotulo} maxLength={80} placeholder={rotuloDoNumero(el.dado, el.equipe)} onChange={(e) => m({ rotulo: e.target.value })} />
+          <SeletorCor rotulo="Cor do número" valor={el.cor} onChange={(c) => m({ cor: c })} />
+        </>
+      ) : null}
+
+      {el.tipo === "ranking" ? (
+        <>
+          <Opcoes rotulo="Equipe" valor={el.equipe} opcoes={EQUIPES} onChange={(v) => m({ equipe: v })} />
+          <Campo rotulo="Ordenar por">
+            <Opcoes rotulo="Ordenar por" valor={el.criterio} opcoes={[{ v: "pontos", nome: "Pontos" }, { v: "treinos", nome: "Treinos" }, { v: "km", nome: "Km" }]} onChange={(v) => m({ criterio: v })} />
+          </Campo>
+          <Opcoes rotulo="Período" valor={el.periodo} opcoes={PERIODOS} onChange={(v) => m({ periodo: v })} />
+          <Intervalo rotulo="Quantos aparecem" valor={el.quantos} min={1} max={10} onChange={(v) => m({ quantos: v })} />
+          <label className="flex items-center justify-between gap-3 text-sm text-text">
+            Fotos
+            <Switch ativo={el.fotos} onChange={(v) => m({ fotos: v })} rotulo="Mostrar fotos" />
+          </label>
+        </>
+      ) : null}
+
+      {el.tipo === "fotos" ? (
+        <>
+          <Campo rotulo={`Atletas · ${el.atletaIds.length} de ${MAX_FOTOS_GRUPO}`}>
+            {el.atletaIds.length > 0 ? (
+              <ul className="flex flex-wrap gap-1.5">
+                {el.atletaIds.map((id) => (
+                  <li key={id} className="inline-flex min-h-8 items-center gap-1 rounded-full border border-border bg-bg-card pl-3 pr-1 text-xs font-semibold text-text">
+                    {nomeDoAtleta(id) ?? "Atleta"}
+                    <button type="button" onClick={() => m({ atletaIds: el.atletaIds.filter((x) => x !== id) })} aria-label={`Tirar ${nomeDoAtleta(id) ?? "atleta"}`} className="flex size-6 items-center justify-center rounded-full text-text-muted hover:bg-danger/10 hover:text-danger">
+                      <X className="size-3.5" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {el.atletaIds.length < MAX_FOTOS_GRUPO ? <BuscaDeAtleta atletas={atletas} excluir={new Set(el.atletaIds)} rotulo="Buscar atleta para incluir" onEscolher={(a) => m({ atletaIds: [...el.atletaIds, a.id] })} /> : null}
+          </Campo>
+          <Opcoes rotulo="Formato das fotos" valor={el.forma} opcoes={[{ v: "circulo", nome: "Redondas" }, { v: "quadrado", nome: "Quadradas" }]} onChange={(v) => m({ forma: v })} />
+          <label className="flex items-center justify-between gap-3 text-sm text-text">
+            Nomes
+            <Switch ativo={el.nomes} onChange={(v) => m({ nomes: v })} rotulo="Mostrar nomes" />
+          </label>
+        </>
+      ) : null}
+
+      <div className="flex flex-col gap-2 border-t border-border-subtle pt-3">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-text-light">
+          <Sparkles className="size-3.5" aria-hidden="true" />
+          Animação{temEntrada(el) && numeroDoClique > 0 ? ` · clique ${numeroDoClique}` : ""}
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <Select value={entrada.efeito} onChange={(e) => mudarEntrada({ efeito: e.target.value as typeof entrada.efeito })} aria-label="Efeito de entrada">
+            {EFEITOS.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.nome}
+              </option>
+            ))}
+          </Select>
+          <Select value={entrada.quando} onChange={(e) => mudarEntrada({ quando: e.target.value as typeof entrada.quando })} aria-label="Quando entra">
+            {QUANDO.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.nome}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </div>
+    </section>
+  );
+}
