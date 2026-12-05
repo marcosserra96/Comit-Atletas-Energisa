@@ -288,3 +288,28 @@ test("elemento escondido (painel de seleção): guardado, mas fora do slide e da
   assert.deepEqual(r.elementos.map((e) => e.id), [a.id]);
   assert.equal(r.passos, 1);
 });
+
+test("tamanho das partes do slide pronto: valida a escala e chega ao slide", () => {
+  const camadas = validarCamadas({
+    so: { elementos: [], ajustes: { "0.1": 1.5, "0.2": 9, "0.3": 0.1, "0.4": 1, abc: 2 } },
+    nada: { elementos: [], ajustes: { "0.1": 1 } },
+  });
+  assert.deepEqual(Object.keys(camadas), ["so"]);
+  // Fora dos limites vai para o limite; 1 (original) e caminho inválido saem.
+  assert.deepEqual(camadas.so.ajustes, { "0.1": 1.5, "0.2": 3, "0.3": 0.5 });
+  const vazio = { modalidade: "corrida" as const, ranking: [], podio: [], totais: { atletas: 0, treinos: 0, pontos: 0, km: 0, kmPorTreino: 0 } };
+  const slides = montarRoteiro({
+    reuniao: { periodo: { nome: "T", inicio: "2026-07-01", fim: "2026-09-30" }, secoes: [{ id: "s", tipo: "capa", ativo: true }], livres: [] },
+    corrida: vazio,
+    bicicleta: { ...vazio, modalidade: "bicicleta" },
+    novos: [],
+    regras: [],
+    periodos: [],
+    agenda: [],
+    evento: null,
+    pontosReuniao: null,
+    hoje: "2026-10-01",
+    camadas: { s: camadas.so },
+  });
+  assert.deepEqual(slides[0].extras?.ajustes, { "0.1": 1.5, "0.2": 3, "0.3": 0.5 });
+});

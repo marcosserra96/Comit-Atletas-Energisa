@@ -90,8 +90,8 @@ import {
 } from "@/lib/reuniaoResultados";
 import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReuniao";
 import { MenuDeContexto, type ItemDoMenu, type MenuAberto } from "@/components/reuniao/MenuDeContexto";
-import { CamadaDeEdicao, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PainelDeSelecao, PropriedadesDoElemento, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
-import { AbaAnimacoes, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar } from "@/components/reuniao/FaixaDoElemento";
+import { CamadaDeEdicao, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PainelDeSelecao, ParteSelecionada, PropriedadesDoElemento, parteNoPonto, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
+import { AbaAnimacoes, AbaDaParte, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar, GrupoTamanhoDaParte } from "@/components/reuniao/FaixaDoElemento";
 import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
 import { atletasDosElementos, usaNumerosDoAno, validarOrdem, type ElementoSlide } from "@/lib/slidePersonalizado";
 import { analiseParaSlide, type AnaliseNoSlide } from "@/lib/analises/noSlide";
@@ -370,6 +370,8 @@ export default function ReuniaoResultadosPage() {
   // Slide personalizado: elemento escolhido e texto sendo escrito no slide (valem para a seção onde foram feitos).
   const [elementoEscolhido, setElementoEscolhido] = useState<{ secao: string | null; id: string | null }>({ secao: null, id: null });
   const [textoNoSlide, setTextoNoSlide] = useState<{ secao: string | null; id: string | null }>({ secao: null, id: null });
+  // Slide pronto: a parte escolhida com um clique (para mudar o tamanho), pela chave do slide.
+  const [parteEscolhida, setParteEscolhida] = useState<{ chave: string | null; caminho: string | null }>({ chave: null, caminho: null });
   // Escolhendo partes para esconder (chave do slide), num slide pronto.
   const [escondendo, setEscondendo] = useState<string | null>(null);
   // Notebook: menu do portal recolhido no editor e anotações numa linha (abrem no clique).
@@ -1074,6 +1076,7 @@ export default function ReuniaoResultadosPage() {
       if (alvo && (alvo.closest("input, textarea, select, [contenteditable=true], [role=dialog], [role=listbox], [role=menu]") || alvo.isContentEditable)) return;
       const a = atalhos.current;
       if (e.key === "Escape") {
+        setParteEscolhida({ chave: null, caminho: null });
         setEditando(false);
       } else if (e.key === "F5" && a.total > 0) {
         e.preventDefault();
@@ -1311,10 +1314,13 @@ export default function ReuniaoResultadosPage() {
   const elementosNoEditor = livrePersonalizado ? (livrePersonalizado.elementos ?? []) : camadaAtual.elementos;
   const editavel = !!livrePersonalizado || !!chaveCamada;
   const escondendoAqui = !!chaveCamada && escondendo === chaveCamada;
+  const parteSel = chaveCamada && !escondendoAqui && parteEscolhida.chave === chaveCamada ? parteEscolhida.caminho : null;
+  const escalaDaParte = parteSel ? (camadaAtual.ajustes?.[parteSel] ?? 1) : 1;
   const elementoSel = editavel && elementoEscolhido.secao === secaoSelecionada ? elementoEscolhido.id : null;
   const textoEmEdicao = editavel && textoNoSlide.secao === secaoSelecionada ? textoNoSlide.id : null;
   const escolherElemento = (id: string | null) => {
     setElementoEscolhido({ secao: secaoSelecionada, id });
+    if (id) setParteEscolhida({ chave: null, caminho: null });
     // Selecionar mostra a aba "Formatar" (menos em Animações, onde se escolhe o efeito do selecionado).
     if (id && aba !== "animacoes") setFormatarAberto(true);
   };
@@ -1326,9 +1332,22 @@ export default function ReuniaoResultadosPage() {
   function mudarCamada(c: CamadaDoSlide) {
     if (!rascunho || !chaveCamada) return;
     const ordem = validarOrdem(c.ordemEntrada, c.elementos);
-    const limpa: CamadaDoSlide = { elementos: c.elementos, ...(ordem.length ? { ordemEntrada: ordem } : {}), ...(c.ocultos?.length ? { ocultos: c.ocultos } : {}) };
+    const ajustes = Object.fromEntries(Object.entries(c.ajustes ?? {}).filter(([, v]) => v !== 1));
+    const temAjustes = Object.keys(ajustes).length > 0;
+    const limpa: CamadaDoSlide = { elementos: c.elementos, ...(ordem.length ? { ordemEntrada: ordem } : {}), ...(c.ocultos?.length ? { ocultos: c.ocultos } : {}), ...(temAjustes ? { ajustes } : {}) };
     const resto = Object.fromEntries(Object.entries(rascunho.camadas ?? {}).filter(([k]) => k !== chaveCamada));
-    atualizar({ camadas: limpa.elementos.length || limpa.ocultos?.length ? { ...resto, [chaveCamada]: limpa } : resto });
+    atualizar({ camadas: limpa.elementos.length || limpa.ocultos?.length || temAjustes ? { ...resto, [chaveCamada]: limpa } : resto });
+  }
+  /** Tamanho da parte escolhida de um slide pronto (1 = original). */
+  function mudarEscalaDaParte(escala: number) {
+    if (!parteSel) return;
+    mudarCamada({ ...camadaAtual, ajustes: { ...(camadaAtual.ajustes ?? {}), [parteSel]: escala } });
+  }
+  function esconderParteEscolhida() {
+    if (!parteSel) return;
+    const ocultos = camadaAtual.ocultos ?? [];
+    if (!ocultos.includes(parteSel) && ocultos.length < MAX_OCULTOS) mudarCamada({ ...camadaAtual, ocultos: [...ocultos, parteSel] });
+    setParteEscolhida({ chave: null, caminho: null });
   }
   function mudarElementos(novos: ElementoSlide[]) {
     if (livrePersonalizado) {
@@ -1351,7 +1370,7 @@ export default function ReuniaoResultadosPage() {
       else if (chaveCamada) mudarCamada({ ...camadaAtual, elementos: l.elementos ?? [], ordemEntrada: l.ordemEntrada });
     },
   });
-  const abaVisivel: AbaDoEditor = formatarAberto && ferramentas.sel ? "formatar" : aba;
+  const abaVisivel: AbaDoEditor = formatarAberto && (ferramentas.sel || parteSel) ? "formatar" : aba;
   // Rola o painel até a parte pedida ("Formatar fundo", "Painel de animação").
   useEffect(() => {
     if (!editando || !alvoDoPainel) return;
@@ -1663,7 +1682,7 @@ export default function ReuniaoResultadosPage() {
           { id: "animacoes", rotulo: "Animações" },
           { id: "apresentacao", rotulo: "Apresentação" },
           { id: "reuniao", rotulo: "Reunião", aviso: avisos },
-          ...(ferramentas.sel ? [{ id: "formatar" as const, rotulo: "Formatar", contexto: true }] : []),
+          ...(ferramentas.sel || parteSel ? [{ id: "formatar" as const, rotulo: "Formatar", contexto: true }] : []),
         ]}
         aba={abaVisivel}
         onAba={(a) => {
@@ -1676,7 +1695,11 @@ export default function ReuniaoResultadosPage() {
         {!rascunho ? (
           <div className="h-20 animate-pulse rounded-[var(--radius)] bg-bg-inset" />
         ) : abaVisivel === "formatar" ? (
-          <AbaFormatar acoes={ferramentas} onMaisOpcoes={() => abrirPainel("elemento")} />
+          ferramentas.sel ? (
+            <AbaFormatar acoes={ferramentas} onMaisOpcoes={() => abrirPainel("elemento")} />
+          ) : (
+            <AbaDaParte escala={escalaDaParte} onEscala={mudarEscalaDaParte} onEsconder={esconderParteEscolhida} />
+          )
         ) : abaVisivel === "inserir" ? (
           <AbaInserir acoes={editavel && !escondendoAqui ? ferramentas : null} disponivel={editavel && !escondendoAqui} onNovoSlide={() => setGaleria(true)} />
         ) : abaVisivel === "animacoes" ? (
@@ -1714,7 +1737,11 @@ export default function ReuniaoResultadosPage() {
               <BotaoDaFaixa icone={<Trash2 />} rotulo="Excluir" onClick={() => secaoAtual && excluirSecao(secaoAtual.id)} disabled={!secaoAtual || !acoes.podeRemover(secaoAtual.id)} title="Excluir. Os slides automáticos únicos só se ocultam." />
             </GrupoDaFaixa>
             <SeparadorDaFaixa />
-            <GrupoFonte el={ferramentas.sel} mudar={(c) => ferramentas.sel && ferramentas.mudar(ferramentas.sel.id, c as Partial<ElementoSlide>)} />
+            {parteSel ? (
+              <GrupoTamanhoDaParte escala={escalaDaParte} onEscala={mudarEscalaDaParte} />
+            ) : (
+              <GrupoFonte el={ferramentas.sel} mudar={(c) => ferramentas.sel && ferramentas.mudar(ferramentas.sel.id, c as Partial<ElementoSlide>)} />
+            )}
             <SeparadorDaFaixa />
             <GrupoOrganizar acoes={ferramentas.sel ? ferramentas : null} />
             <SeparadorDaFaixa />
@@ -1905,6 +1932,18 @@ export default function ReuniaoResultadosPage() {
               onClick={() => {
                 if (editavel && elementoSel) escolherElemento(null);
               }}
+              // Slide pronto: o clique escolhe a parte (título, bloco de números…) para mudar o tamanho.
+              // Na captura, para valer também ao clicar num texto (que começa a edição dele).
+              onPointerDownCapture={(e) => {
+                if (!chaveCamada || escondendoAqui || e.button !== 0) return;
+                if ((e.target as HTMLElement).closest("[data-elemento]")) return;
+                const caminho = parteNoPonto(e.currentTarget, e.clientX, e.clientY, parteSel);
+                setParteEscolhida({ chave: chaveCamada, caminho });
+                if (caminho) {
+                  if (elementoSel) escolherElemento(null);
+                  if (aba !== "animacoes") setFormatarAberto(true);
+                }
+              }}
               onContextMenu={menuDoSlide}
               className="group relative flex flex-col rounded-[var(--radius-lg)] lg:min-h-0 lg:flex-1"
             >
@@ -1923,6 +1962,7 @@ export default function ReuniaoResultadosPage() {
                   >
                     {/* Num slide pronto, os textos dele continuam editáveis clicando (menos enquanto escolhe partes). */}
                     {renderSlide(indiceAtual, false, undefined, chaveCamada && !escondendoAqui ? editarTextoNoSlide : undefined, escondendoAqui)}
+                    {parteSel ? <ParteSelecionada caminho={parteSel} escala={escalaDaParte} /> : null}
                     {escondendoAqui ? (
                       <EscolherPartes ocultos={camadaAtual.ocultos ?? []} onAlternar={alternarParte} />
                     ) : (

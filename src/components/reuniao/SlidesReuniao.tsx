@@ -1274,9 +1274,15 @@ const ESCUROS_CLASSICO = new Set<SlideDef["tipo"]>(["contagem", "sorteio", "retr
 function ComExtras({ extras, children, paleta, passo, mostrarOcultos, fotos, imagens }: { extras: ExtrasDoSlide; children: ReactNode; paleta: PaletaLivre; passo?: number; mostrarOcultos?: boolean; fotos: Record<string, string>; imagens: Record<string, string> }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const regra = mostrarOcultos ? "opacity:.22 !important;outline:4px dashed #e0457b;outline-offset:-4px;" : "visibility:hidden !important;";
-  const css = extras.ocultos.length
-    ? `${extras.ocultos.map((c) => `[data-camada="${id}"] > :first-child ${c.split(".").map((n) => `> :nth-child(${Number(n) + 1})`).join(" ")}`).join(",\n")} {${regra}}`
-    : "";
+  const seletor = (c: string) => `[data-camada="${id}"] > :first-child ${c.split(".").map((n) => `> :nth-child(${Number(n) + 1})`).join(" ")}`;
+  // Tamanho das partes: `scale` aumenta a parte inteira (texto, números, ícones) a partir do centro,
+  // sem mudar a posição dela (zoom empurrava as partes posicionadas para fora do slide).
+  const css = [
+    extras.ocultos.length ? `${extras.ocultos.map(seletor).join(",\n")} {${regra}}` : "",
+    ...Object.entries(extras.ajustes ?? {}).map(([c, escala]) => `${seletor(c)} {scale:${escala} !important;}`),
+  ]
+    .filter(Boolean)
+    .join("\n");
   return (
     <div data-camada={id} style={{ position: "relative", width: SLIDE_L, height: SLIDE_A, overflow: "hidden" }}>
       {children}
@@ -1368,7 +1374,7 @@ export function SlideReuniao({
   /** Editor: partes escondidas aparecem apagadas, para poder mostrá-las de novo. */
   mostrarOcultos?: boolean;
 }) {
-  const extras = slide.tipo !== "personalizado" && slide.extras && (slide.extras.elementos.length || slide.extras.ocultos.length) ? slide.extras : null;
+  const extras = slide.tipo !== "personalizado" && slide.extras && (slide.extras.elementos.length || slide.extras.ocultos.length || Object.keys(slide.extras.ajustes ?? {}).length) ? slide.extras : null;
   const comExtras = (conteudo: ReactNode, paleta: PaletaLivre) =>
     extras ? (
       <ComExtras extras={extras} paleta={paleta} passo={passoExtras} mostrarOcultos={mostrarOcultos} fotos={fotos} imagens={imagens}>
