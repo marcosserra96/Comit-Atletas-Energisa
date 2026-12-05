@@ -208,6 +208,54 @@ export function mesesParaMedia(periodo: { inicio: string; fim: string }, hoje: s
   return Math.max(1, mesesDoPeriodo({ de: periodo.inicio, ate }).length);
 }
 
+/** Um dado mostrado embaixo do nome no pódio comum ("48 treinos", "3,2 provas/mês"). */
+export type DetalheDoPodio = Pick<CriterioPremio, "medida" | "exibir">;
+export const MAX_DETALHES_PODIO = 3;
+
+export function validarDetalhes(v: unknown): DetalheDoPodio[] {
+  const vistos = new Set<string>();
+  return (Array.isArray(v) ? v : [])
+    .map((d) => (d && typeof d === "object" ? (d as Partial<DetalheDoPodio>) : {}))
+    .filter((d): d is DetalheDoPodio => MEDIDAS_DO_PREMIO.includes(d.medida as MedidaDoPremio))
+    .map((d) => ({ medida: d.medida, exibir: d.exibir === "mediaMensal" && MEDIDAS_COM_MEDIA.includes(d.medida) ? ("mediaMensal" as const) : ("total" as const) }))
+    .filter((d) => {
+      const k = `${d.medida}:${d.exibir}`;
+      if (vistos.has(k)) return false;
+      vistos.add(k);
+      return true;
+    })
+    .slice(0, MAX_DETALHES_PODIO);
+}
+
+/**
+ * Valores de cada atleta de uma equipe nos dados escolhidos, já em texto (o
+ * mesmo motor das Análises e da premiação com critérios). Chave: id do atleta.
+ */
+export function detalhesDosAtletas(
+  detalhes: readonly DetalheDoPodio[],
+  dados: DadosAnalise,
+  equipe: "corrida" | "bicicleta",
+  periodo: { inicio: string; fim: string },
+): Map<string, string[]> {
+  const meses = mesesParaMedia(periodo, dados.hoje);
+  const out = new Map<string, string[]>();
+  detalhes.forEach((d, i) => {
+    const cfg: ConfigAnalise = { medida: d.medida, linhas: "atleta", colunas: null, periodo: { de: periodo.inicio, ate: periodo.fim }, anterior: null, equipe, criterios: [], tipos: [], sexo: "todos", somenteAtivos: false, modo: "total", minimo: null, top: null };
+    const porAtleta = new Map<string, number>();
+    for (const l of executarAnalise(cfg, dados).linhas) {
+      const id = idDoAtleta(l.chave);
+      porAtleta.set(id, (porAtleta.get(id) ?? 0) + (l.valor ?? 0));
+    }
+    for (const a of dados.atletas) {
+      const bruto = porAtleta.get(a.id) ?? 0;
+      const v = d.exibir === "mediaMensal" && MEDIDAS_COM_MEDIA.includes(d.medida) ? Math.round((bruto / meses) * 10) / 10 : bruto;
+      if (!out.has(a.id)) out.set(a.id, detalhes.map(() => ""));
+      out.get(a.id)![i] = textoDoValor(d, v);
+    }
+  });
+  return out;
+}
+
 export function calcularPremio(
   premio: PremioPersonalizado,
   dados: DadosAnalise,

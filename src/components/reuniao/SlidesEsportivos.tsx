@@ -106,6 +106,22 @@ function useEntrada() {
   };
 }
 
+/** Pódio comum com o critério à vista: quem decide é a soma de pontos do período. */
+function CriterioDoPodio() {
+  return (
+    <div style={{ position: "absolute", right: 64, top: 76, width: 520, padding: "24px 30px", borderRadius: 20, background: "rgba(255,255,255,.07)", border: "2px solid rgba(255,255,255,.12)" }}>
+      <div style={{ fontSize: 24, fontWeight: 700, color: "rgba(255,255,255,.75)" }}>Como se chega ao pódio</div>
+      <div style={{ marginTop: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 16, fontSize: 26, fontWeight: 600 }}>
+          <span>Pontos no período</span>
+          <span style={{ fontFamily: DISPLAY, fontSize: 32, fontWeight: 800, color: E.lime }}>100%</span>
+        </div>
+        <div style={{ marginTop: 6, height: 8, borderRadius: 4, background: E.lime }} />
+      </div>
+    </div>
+  );
+}
+
 /** Paletas do slide personalizado neste estilo. */
 const SEM_FOTO = `linear-gradient(160deg, ${E.azulClaro}, ${E.azul})`;
 const PALETA_CLARA: PaletaLivre = { escuro: false, texto: E.navy, suave: E.cinza, acento: E.azul, destaque: E.lime, cartao: "#ffffff", sombra: "0 18px 40px rgba(7,27,54,.12)", titulo: DISPLAY, pesoTitulo: 800, corpo: TEXTO, semFoto: SEM_FOTO };
@@ -1260,7 +1276,13 @@ export function slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemP
         posicao: d.posicao,
         pessoas: d.atletas.map((a) => ({ id: a.id, nome: a.nome })),
         principal: `${formatPontos(d.atletas[0]?.pontos ?? 0)} pts`,
-        apoio: d.atletas.length === 1 ? [`${d.atletas[0].treinos} ${d.atletas[0].treinos === 1 ? "treino" : "treinos"} · ${kmInteiro(d.atletas[0].km)} km`] : [],
+        // Dados escolhidos pelo comitê (ou, sem escolha, treinos e km).
+        apoio:
+          d.atletas.length !== 1
+            ? []
+            : slide.detalhes
+              ? (slide.detalhes.linhas[d.atletas[0].id] ?? []).filter(Boolean)
+              : [`${d.atletas[0].treinos} ${d.atletas[0].treinos === 1 ? "treino" : "treinos"} · ${kmInteiro(d.atletas[0].km)} km`],
         empatados: Math.max(0, d.total - d.atletas.length),
       }));
       return (
@@ -1274,6 +1296,7 @@ export function slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemP
           lugares={lugares}
           fotos={fotos}
           revelados={passo}
+          lateral={slide.detalhes?.criterio ? <CriterioDoPodio /> : null}
         />
       );
     }

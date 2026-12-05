@@ -33,7 +33,7 @@ import { temPermissao } from "@/lib/permissoes";
 import { carregarTodosLancamentos, invalidarLancamentos } from "@/lib/lancamentosCache";
 import { useRegrasDeTreino } from "@/lib/useRegrasDeTreino";
 import { useDiasTreino } from "@/lib/useDiasTreino";
-import { calcularPremio, type ResultadoPremio } from "@/lib/premiacaoPersonalizada";
+import { calcularPremio, detalhesDosAtletas, type ResultadoPremio } from "@/lib/premiacaoPersonalizada";
 import { useFotosAtletas } from "@/lib/fotos";
 import { useQrDataUrl } from "@/lib/useQrDataUrl";
 import { itensCarregados, useRetrospectivasGuardadas } from "@/lib/retrospectivaFotos";
@@ -598,6 +598,7 @@ export default function ReuniaoResultadosPage() {
       pessoas: new Map(atletas.map((a) => [a.id, { nome: a.nome, equipe: a.equipe === "corrida" || a.equipe === "bicicleta" ? a.equipe : null, fotoVersao: a.fotoVersao }])),
       analise: analiseNoSlide,
       camadas: rascunho.camadas,
+      detalhesDoPodio: (detalhes, equipe, datas) => detalhesDosAtletas(detalhes, dadosAnalise, equipe, datas),
     });
     const comFoto = [
       ...novos,
