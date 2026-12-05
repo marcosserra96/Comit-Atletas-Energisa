@@ -20,6 +20,7 @@ import {
   ImagePlus,
   Italic,
   Layers,
+  ListChecks,
   ListOrdered,
   Minus,
   MousePointerClick,
@@ -53,6 +54,7 @@ import {
   LARGURA_SLIDE,
   MAX_ELEMENTOS,
   MAX_FOTOS_GRUPO,
+  MAX_ITENS_LISTA,
   QUANDO,
   calcularEntradas,
   duplicarElemento,
@@ -372,6 +374,7 @@ export function useAtalhosDoPersonalizado(params: {
 const INSERIR: { tipo: TipoElemento; titulo?: boolean; nome: string; Icone: typeof Type; grupo: "basico" | "portal" }[] = [
   { tipo: "texto", titulo: true, nome: "Título", Icone: Heading, grupo: "basico" },
   { tipo: "texto", nome: "Texto", Icone: Type, grupo: "basico" },
+  { tipo: "lista", nome: "Lista", Icone: ListChecks, grupo: "basico" },
   { tipo: "imagem", nome: "Imagem", Icone: ImagePlus, grupo: "basico" },
   { tipo: "forma", nome: "Forma", Icone: Square, grupo: "basico" },
   { tipo: "atleta", nome: "Atleta", Icone: UserRound, grupo: "portal" },
@@ -381,7 +384,7 @@ const INSERIR: { tipo: TipoElemento; titulo?: boolean; nome: string; Icone: type
   { tipo: "analise", nome: "Análise", Icone: ChartColumnBig, grupo: "portal" },
 ];
 
-const ICONE: Record<TipoElemento, typeof Type> = { texto: Type, imagem: ImagePlus, forma: Square, atleta: UserRound, numero: Hash, ranking: ListOrdered, fotos: Users, analise: ChartColumnBig };
+const ICONE: Record<TipoElemento, typeof Type> = { texto: Type, lista: ListChecks, imagem: ImagePlus, forma: Square, atleta: UserRound, numero: Hash, ranking: ListOrdered, fotos: Users, analise: ChartColumnBig };
 
 /** Análises que dá para pôr no slide: as salvas pelo comitê e as prontas. */
 function EscolherAnalise({ onEscolher, onCancelar }: { onEscolher: (a: { consulta: string; nome: string }) => void; onCancelar: () => void }) {
@@ -657,7 +660,7 @@ export function PainelPersonalizado({
 
       <Secao titulo="Inserir">
         {(["basico", "portal"] as const).map((grupoDaVez) => (
-        <div key={grupoDaVez} className={cn("grid gap-1.5", grupoDaVez === "basico" ? "grid-cols-4" : "grid-cols-5")}>
+        <div key={grupoDaVez} className={cn("grid gap-1.5", "grid-cols-5")}>
           {INSERIR.filter((x) => x.grupo === grupoDaVez).map(({ tipo, titulo, nome, Icone, grupo: g }) => (
             <button
               key={nome}
@@ -922,6 +925,53 @@ function Propriedades({
           </Campo>
           <SeletorCor rotulo="Cor do texto" valor={el.cor} onChange={(c) => m({ cor: c })} />
           <SeletorCor rotulo="Preenchimento (sem cor = transparente)" valor={el.fundo} onChange={(c) => m({ fundo: c })} />
+        </>
+      ) : null}
+
+      {el.tipo === "lista" ? (
+        <>
+          <Campo rotulo={`Itens · um por linha (até ${MAX_ITENS_LISTA})`}>
+            <textarea
+              rows={Math.min(8, Math.max(3, el.itens.length + 1))}
+              value={el.itens.join("\n")}
+              onChange={(e) => m({ itens: e.target.value.split("\n").slice(0, MAX_ITENS_LISTA).map((x) => x.slice(0, 200)) })}
+              onBlur={(e) => m({ itens: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, MAX_ITENS_LISTA) })}
+              className="w-full resize-y rounded-[var(--radius)] border border-border bg-bg px-3 py-2 text-sm text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+            />
+          </Campo>
+          <Campo rotulo="Aparecer">
+            <Opcoes
+              rotulo="Aparecer"
+              valor={el.itemAItem}
+              opcoes={[
+                { v: "clique", nome: "Um por clique" },
+                { v: "sequencia", nome: "Em sequência" },
+                { v: "nao", nome: "Tudo junto" },
+              ]}
+              onChange={(v) => m({ itemAItem: v })}
+            />
+          </Campo>
+          <Campo rotulo="Marcador">
+            <Opcoes
+              rotulo="Marcador"
+              valor={el.marcador}
+              opcoes={[
+                { v: "numero", nome: "1 2 3" },
+                { v: "bolinha", nome: "●" },
+                { v: "check", nome: "✓" },
+                { v: "seta", nome: "→" },
+                { v: "nenhum", nome: "Nada" },
+              ]}
+              onChange={(v) => m({ marcador: v })}
+            />
+          </Campo>
+          <Intervalo rotulo="Tamanho do texto" valor={el.tamanho} min={16} max={120} sufixo=" px" onChange={(v) => m({ tamanho: v })} />
+          <label className="flex items-center justify-between gap-3 text-sm text-text">
+            Linha entre os itens
+            <Switch ativo={el.separador} onChange={(v) => m({ separador: v })} rotulo="Linha entre os itens" />
+          </label>
+          <SeletorCor rotulo="Cor do texto" valor={el.cor} onChange={(c) => m({ cor: c })} />
+          {el.marcador !== "nenhum" ? <SeletorCor rotulo="Cor do marcador" valor={el.corMarcador} onChange={(c) => m({ corMarcador: c })} /> : null}
         </>
       ) : null}
 

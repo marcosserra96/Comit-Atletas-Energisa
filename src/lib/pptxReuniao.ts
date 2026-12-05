@@ -633,7 +633,9 @@ async function slidePersonalizado(p: { pptx: Pptx; s: SlidePptx; no: HTMLElement
       for (const c of textos) {
         const nomeDaForma = nome();
         adicionarTexto(s, c, nomeDaForma);
-        marcar(nomeDaForma, el);
+        // Lista item a item: o texto anima com o item dele.
+        const item = c.origem.closest<HTMLElement>("[data-pptx-efeito]");
+        marcar(nomeDaForma, item && el.contains(item) ? item : el);
       }
     }
   } finally {

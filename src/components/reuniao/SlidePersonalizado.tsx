@@ -51,7 +51,8 @@ export function ElementosDoSlide({ elementos, fotos, imagens, passo, paleta }: {
       {elementos.map((el) => {
         const e = el.entrou;
         const visivel = !e || passo === undefined || e.passo <= passo;
-        const anima = animar && visivel && e && e.efeito !== "nenhum";
+        // Lista item a item: quem anima são os itens, não a caixa.
+        const anima = animar && visivel && e && e.efeito !== "nenhum" && !e.itens;
         const estilo: CSSProperties = {
           position: "absolute",
           left: el.x,
@@ -65,11 +66,11 @@ export function ElementosDoSlide({ elementos, fotos, imagens, passo, paleta }: {
           <div
             key={el.id}
             data-pptx-elemento={el.id}
-            {...(e ? { "data-pptx-efeito": NO_PPTX[e.efeito], "data-pptx-atraso": e.atraso, ...(e.passo > 0 ? { "data-pptx-clique": e.passo } : {}) } : {})}
+            {...(e && !e.itens ? { "data-pptx-efeito": NO_PPTX[e.efeito], "data-pptx-atraso": e.atraso, ...(e.passo > 0 ? { "data-pptx-clique": e.passo } : {}) } : {})}
             className={anima ? `esp-anim ${CLASSE[e.efeito as Exclude<EfeitoEntrada, "nenhum">]}` : undefined}
             style={estilo}
           >
-            <Conteudo el={el} fotos={fotos} imagens={imagens} paleta={paleta} />
+            <Conteudo el={el} fotos={fotos} imagens={imagens} paleta={paleta} passo={passo} />
           </div>
         );
       })}
@@ -77,12 +78,14 @@ export function ElementosDoSlide({ elementos, fotos, imagens, passo, paleta }: {
   );
 }
 
-function Conteudo({ el, fotos, imagens, paleta }: { el: ElementoResolvido; fotos: Record<string, string>; imagens: Record<string, string>; paleta: PaletaLivre }) {
+function Conteudo({ el, fotos, imagens, paleta, passo }: { el: ElementoResolvido; fotos: Record<string, string>; imagens: Record<string, string>; paleta: PaletaLivre; passo?: number }) {
   const edicao = useContext(ContextoEdicaoLivre);
   const editor = !!edicao?.editor;
   switch (el.tipo) {
     case "texto":
       return <Texto el={el} paleta={paleta} />;
+    case "lista":
+      return <Lista el={el} paleta={paleta} passo={passo} />;
     case "imagem": {
       const src = el.imagemId ? imagens[el.imagemId] : undefined;
       const raio = Math.min(el.raio, Math.min(el.l, el.a) / 2);
@@ -169,6 +172,64 @@ function Texto({ el, paleta }: { el: Extract<ElementoResolvido, { tipo: "texto" 
       <div style={{ position: "absolute", inset: 0, padding: pad, display: "flex", flexDirection: "column", justifyContent: el.vertical === "meio" ? "center" : el.vertical === "base" ? "flex-end" : "flex-start" }}>
         {editando ? <TextoEditavel texto={el.texto} estilo={estilo} onFim={(t) => edicao!.aoEditarTexto(el.id, t)} /> : <p style={estilo}>{el.texto || (edicao?.editor ? " " : "")}</p>}
       </div>
+    </div>
+  );
+}
+
+const MARCA: Record<"bolinha" | "check" | "seta", string> = { bolinha: "●", check: "✓", seta: "→" };
+
+/** Lista com marcador (número grande como nas regras, bolinha, check ou seta), que pode entrar item a item. */
+function Lista({ el, paleta, passo }: { el: Extract<ElementoResolvido, { tipo: "lista" }>; paleta: PaletaLivre; passo?: number }) {
+  const { animar } = useContext(ContextoSlide);
+  const cor = el.cor ?? paleta.texto;
+  const corMarca = el.corMarcador ?? paleta.acento;
+  const numero = el.marcador === "numero";
+  const larguraMarca = numero ? el.tamanho * (el.itens.length >= 10 ? 1.5 : 1.05) : el.tamanho * 1.1;
+  const espaco = Math.round(el.tamanho * (el.separador ? 0.42 : 0.3));
+  const itens = el.entrou?.itens;
+  return (
+    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", fontFamily: paleta.corpo }}>
+      {el.itens.map((t, i) => {
+        const it = itens?.[i];
+        const visivel = !it || passo === undefined || it.passo <= passo;
+        const anima = animar && visivel && it && el.entrou && el.entrou.efeito !== "nenhum";
+        const efeito = el.entrou?.efeito ?? "nenhum";
+        return (
+          <div
+            key={i}
+            {...(it ? { "data-pptx-efeito": NO_PPTX[efeito], "data-pptx-atraso": it.atraso, ...(it.passo > 0 ? { "data-pptx-clique": it.passo } : {}) } : {})}
+            className={anima ? `esp-anim ${CLASSE[efeito as Exclude<EfeitoEntrada, "nenhum">]}` : undefined}
+            style={{
+              display: "flex",
+              alignItems: numero ? "center" : "flex-start",
+              gap: Math.round(el.tamanho * 0.55),
+              padding: `${espaco}px 0`,
+              borderTop: el.separador && i > 0 ? `2px solid ${paleta.escuro ? "rgba(255,255,255,.18)" : "rgba(7,27,54,.12)"}` : "none",
+              ...(visivel ? {} : { visibility: "hidden" }),
+              ...(anima ? { animationDelay: it.passo === 0 ? `calc(var(--atraso-entrada, 0ms) + ${it.atraso}ms)` : `${it.atraso}ms` } : {}),
+            }}
+          >
+            {el.marcador === "nenhum" ? null : (
+              <span
+                style={{
+                  width: larguraMarca,
+                  flexShrink: 0,
+                  textAlign: numero ? "left" : "center",
+                  fontFamily: numero ? paleta.titulo : paleta.corpo,
+                  fontSize: numero ? el.tamanho * 1.7 : el.tamanho * (el.marcador === "bolinha" ? 0.6 : 0.95),
+                  fontWeight: 900,
+                  lineHeight: numero ? 1 : 1.3 / (el.marcador === "bolinha" ? 0.6 : 0.95),
+                  color: corMarca,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {el.marcador === "numero" ? i + 1 : MARCA[el.marcador]}
+              </span>
+            )}
+            <span style={{ flex: 1, minWidth: 0, fontSize: el.tamanho, fontWeight: 600, lineHeight: 1.3, color: cor, whiteSpace: "pre-wrap", overflowWrap: "break-word" }}>{t}</span>
+          </div>
+        );
+      })}
     </div>
   );
 }
