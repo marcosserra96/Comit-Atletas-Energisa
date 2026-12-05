@@ -1,6 +1,6 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { ApiAuthError, apiErrorResponse, authenticatedPermissionRequest } from "@/lib/server/firebaseRequest";
-import { imagensDoLivre, validarReuniao, type ReuniaoResultadosDoc, type SlideLivre } from "@/lib/reuniaoResultados";
+import { imagensDasCamadas, imagensDoLivre, validarReuniao, type CamadaDoSlide, type ReuniaoResultadosDoc, type SlideLivre } from "@/lib/reuniaoResultados";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +28,9 @@ function paraApi(id: string, d: FirebaseFirestore.DocumentData): ReuniaoResultad
     textos: d.textos ?? {},
     tempos: d.tempos ?? {},
     contagem: d.contagem ?? { minutos: 5 },
+    // Sem estes dois, o enquadramento das fotos e as camadas sumiam ao reabrir.
+    enquadramentos: d.enquadramentos ?? {},
+    camadas: d.camadas ?? {},
     atualizadoEm: em?.toDate ? em.toDate().toISOString() : null,
     atualizadoPorNome: d.atualizadoPorNome ?? null,
   };
@@ -91,7 +94,12 @@ export async function DELETE(request: Request) {
     if (typeof corpo.id !== "string" || !corpo.id) throw new ApiAuthError("Reunião inválida.", 400);
     const ref = db.collection(COLECAO).doc(corpo.id);
     const snap = await ref.get();
-    const imagens = [...new Set(((snap.data()?.livres ?? []) as SlideLivre[]).flatMap((l) => imagensDoLivre({ imagemId: l.imagemId ?? null, elementos: l.elementos, fundo: l.fundo })))];
+    const imagens = [
+      ...new Set([
+        ...((snap.data()?.livres ?? []) as SlideLivre[]).flatMap((l) => imagensDoLivre({ imagemId: l.imagemId ?? null, elementos: l.elementos, fundo: l.fundo })),
+        ...imagensDasCamadas(snap.data()?.camadas as Record<string, CamadaDoSlide> | undefined),
+      ]),
+    ];
     const batch = db.batch();
     batch.delete(ref);
     for (const id of imagens) batch.delete(db.collection("reunioes_imagens").doc(id));

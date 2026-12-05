@@ -79,10 +79,14 @@ import {
   type PessoaNoSlide,
   type ReuniaoResultadosDoc,
   imagensDoLivre,
+  imagensDasCamadas,
+  passosProprios,
+  MAX_OCULTOS,
+  type CamadaDoSlide,
   type SlideLivre,
 } from "@/lib/reuniaoResultados";
 import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReuniao";
-import { CamadaDeEdicao, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
+import { CamadaDeEdicao, EscolherPartes, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
 import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
 import { atletasDosElementos, usaNumerosDoAno, validarOrdem, type ElementoSlide } from "@/lib/slidePersonalizado";
 import { analiseParaSlide, type AnaliseNoSlide } from "@/lib/analises/noSlide";
@@ -318,6 +322,8 @@ export default function ReuniaoResultadosPage() {
   // Slide personalizado: elemento escolhido e texto sendo escrito no slide (valem para a seção onde foram feitos).
   const [elementoEscolhido, setElementoEscolhido] = useState<{ secao: string | null; id: string | null }>({ secao: null, id: null });
   const [textoNoSlide, setTextoNoSlide] = useState<{ secao: string | null; id: string | null }>({ secao: null, id: null });
+  // Escolhendo partes para esconder (chave do slide), num slide pronto.
+  const [escondendo, setEscondendo] = useState<string | null>(null);
   const [assistente, setAssistente] = useState({ aberto: false, versao: 0 });
   // Antes de apresentar com pontos de atenção: pergunta uma vez por reunião aberta.
   const [revisao, setRevisao] = useState<number | null>(null);
@@ -575,6 +581,7 @@ export default function ReuniaoResultadosPage() {
       premios,
       pessoas: new Map(atletas.map((a) => [a.id, { nome: a.nome, equipe: a.equipe === "corrida" || a.equipe === "bicicleta" ? a.equipe : null, fotoVersao: a.fotoVersao }])),
       analise: analiseNoSlide,
+      camadas: rascunho.camadas,
     });
     const comFoto = [
       ...novos,
@@ -584,6 +591,7 @@ export default function ReuniaoResultadosPage() {
       ...aniversariantes,
       ...slides.flatMap((sl) => (sl.tipo === "premio" ? sl.colocados.map((c) => c.atleta) : [])),
       ...slides.flatMap((sl) => (sl.tipo === "personalizado" ? atletasDosElementos(sl.elementos) : [])),
+      ...slides.flatMap((sl) => (sl.extras ? atletasDosElementos(sl.extras.elementos) : [])),
     ];
     return { slides, novos, corrida, bicicleta, comFoto, itensDestaque, desafiosDoPeriodo, premios };
   }, [dados, rascunho, evento, hojeReal, desafios, diasTreino, analiseNoSlide]);
@@ -602,7 +610,7 @@ export default function ReuniaoResultadosPage() {
     return [...(calculo?.comFoto ?? []), ...(dados.atletas ?? []).filter((a) => ganhadores.has(a.id))];
   }, [calculo, dados.atletas, sorteio.estado.ganhadores]);
   const fotos = useFotosAtletas(comFoto);
-  const imagensDosSlides = useImagensReuniao((rascunho?.livres ?? []).flatMap(imagensDoLivre));
+  const imagensDosSlides = useImagensReuniao([...(rascunho?.livres ?? []).flatMap(imagensDoLivre), ...imagensDasCamadas(rascunho?.camadas)]);
   // Logos dos eventos (slide de agenda) entram no mesmo mapa de imagens.
   const logosEventos = useLogosEventos(dados.eventos);
   const imagens = useMemo(() => {
@@ -637,7 +645,7 @@ export default function ReuniaoResultadosPage() {
     return slides.map((sl, i) => ({ atual: i + 1, total: slides.length, rodape, secao: tema.numerarDivisorias && sl.tipo === "divisoria" ? ++secao : undefined }));
   }, [calculo, rascunho?.periodo.nome, rascunho?.periodo.inicio, tema.numerarDivisorias]);
   const renderSlide = useCallback(
-    (i: number, paraPdf = false, aoVivo?: { passo?: number; aoVivo?: boolean; saindo?: boolean }, editarTexto?: (chave: string, valor: string) => void) =>
+    (i: number, paraPdf = false, aoVivo?: { passo?: number; aoVivo?: boolean; saindo?: boolean }, editarTexto?: (chave: string, valor: string) => void, mostrarOcultos = false) =>
       calculo?.slides[i] ? (
         <SlideReuniao
           slide={calculo.slides[i]}
@@ -658,6 +666,9 @@ export default function ReuniaoResultadosPage() {
           textos={textos}
           enquetes={enquetes}
           editarTexto={editarTexto}
+          // Elementos acrescentados por cima: os cliques deles vêm depois dos do slide.
+          passoExtras={aoVivo?.passo === undefined ? undefined : Math.max(0, aoVivo.passo - passosProprios(calculo.slides[i], tema))}
+          mostrarOcultos={mostrarOcultos}
         />
       ) : null,
     [calculo, fotos, imagens, qrPresenca, semPermissao, qrApp, urlApp, presentes, sorteio.estado, tema, textos, enquetes, molduras, rascunho?.enquadramentos],
@@ -1140,8 +1151,15 @@ export default function ReuniaoResultadosPage() {
   // Slide personalizado aberto no editor: o que está selecionado e como mudar os elementos.
   const livreDaSecao = secaoSelecionada ? rascunho?.livres.find((l) => l.id === secaoSelecionada) : undefined;
   const livrePersonalizado = livreDaSecao?.layout === "personalizado" && calculo?.slides[indiceAtual]?.tipo === "personalizado" ? livreDaSecao : undefined;
-  const elementoSel = livrePersonalizado && elementoEscolhido.secao === secaoSelecionada ? elementoEscolhido.id : null;
-  const textoEmEdicao = livrePersonalizado && textoNoSlide.secao === secaoSelecionada ? textoNoSlide.id : null;
+  // Slide pronto: a camada livre dele (elementos por cima e partes escondidas), pela chave do slide.
+  const slideNoEditor = calculo?.slides[indiceAtual];
+  const chaveCamada = !livrePersonalizado && slideNoEditor && slideNoEditor.tipo !== "personalizado" ? slideNoEditor.chave : null;
+  const camadaAtual: CamadaDoSlide = (chaveCamada && rascunho?.camadas?.[chaveCamada]) || { elementos: [] };
+  const elementosNoEditor = livrePersonalizado ? (livrePersonalizado.elementos ?? []) : camadaAtual.elementos;
+  const editavel = !!livrePersonalizado || !!chaveCamada;
+  const escondendoAqui = !!chaveCamada && escondendo === chaveCamada;
+  const elementoSel = editavel && elementoEscolhido.secao === secaoSelecionada ? elementoEscolhido.id : null;
+  const textoEmEdicao = editavel && textoNoSlide.secao === secaoSelecionada ? textoNoSlide.id : null;
   const escolherElemento = (id: string | null) => {
     setElementoEscolhido({ secao: secaoSelecionada, id });
     // Mexer no slide abre o painel dele (com o elemento ou, sem seleção, fundo e camadas).
@@ -1152,14 +1170,27 @@ export default function ReuniaoResultadosPage() {
     if (!rascunho) return;
     atualizar({ livres: rascunho.livres.map((x) => (x.id === l.id ? l : x)) });
   }
+  function mudarCamada(c: CamadaDoSlide) {
+    if (!rascunho || !chaveCamada) return;
+    const ordem = validarOrdem(c.ordemEntrada, c.elementos);
+    const limpa: CamadaDoSlide = { elementos: c.elementos, ...(ordem.length ? { ordemEntrada: ordem } : {}), ...(c.ocultos?.length ? { ocultos: c.ocultos } : {}) };
+    const resto = Object.fromEntries(Object.entries(rascunho.camadas ?? {}).filter(([k]) => k !== chaveCamada));
+    atualizar({ camadas: limpa.elementos.length || limpa.ocultos?.length ? { ...resto, [chaveCamada]: limpa } : resto });
+  }
   function mudarElementos(novos: ElementoSlide[]) {
-    if (!livrePersonalizado) return;
-    const ordem = validarOrdem(livrePersonalizado.ordemEntrada, novos);
-    mudarLivre({ ...livrePersonalizado, elementos: novos, ordemEntrada: ordem.length ? ordem : undefined });
+    if (livrePersonalizado) {
+      const ordem = validarOrdem(livrePersonalizado.ordemEntrada, novos);
+      mudarLivre({ ...livrePersonalizado, elementos: novos, ordemEntrada: ordem.length ? ordem : undefined });
+    } else if (chaveCamada) mudarCamada({ ...camadaAtual, elementos: novos });
+  }
+  function alternarParte(caminho: string) {
+    const ocultos = camadaAtual.ocultos ?? [];
+    if (!ocultos.includes(caminho) && ocultos.length >= MAX_OCULTOS) return;
+    mudarCamada({ ...camadaAtual, ocultos: ocultos.includes(caminho) ? ocultos.filter((x) => x !== caminho) : [...ocultos, caminho] });
   }
   useAtalhosDoPersonalizado({
-    ativo: !!livrePersonalizado && apresentando === null,
-    elementos: livrePersonalizado?.elementos ?? [],
+    ativo: editavel && !escondendoAqui && apresentando === null,
+    elementos: elementosNoEditor,
     selecionado: elementoSel,
     onSelecionar: escolherElemento,
     onEditarTexto: escreverNoSlide,
@@ -1562,34 +1593,43 @@ export default function ReuniaoResultadosPage() {
               role="button"
               tabIndex={0}
               aria-label={`Editar o slide ${indiceAtual + 1}`}
-              onClick={abrirEdicao}
+              onClick={() => {
+                if (chaveCamada) escolherElemento(null);
+                abrirEdicao();
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") abrirEdicao();
               }}
               className="group relative flex cursor-pointer flex-col rounded-[var(--radius-lg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:min-h-0 lg:flex-1"
             >
               <SlideAjustado className="aspect-video lg:aspect-auto lg:min-h-0 lg:flex-1">
-                {livrePersonalizado ? (
+                {editavel ? (
                   <ContextoEdicaoLivre.Provider
                     value={{
                       editor: true,
                       editandoTexto: textoEmEdicao,
                       aoEditarTexto: (id, texto) => {
                         escreverNoSlide(null);
-                        const el = livrePersonalizado.elementos?.find((x) => x.id === id);
-                        if (texto !== null && el?.tipo === "texto" && texto !== el.texto) mudarElementos((livrePersonalizado.elementos ?? []).map((x) => (x.id === id ? { ...el, texto } : x)));
+                        const el = elementosNoEditor.find((x) => x.id === id);
+                        if (texto !== null && el?.tipo === "texto" && texto !== el.texto) mudarElementos(elementosNoEditor.map((x) => (x.id === id ? { ...el, texto } : x)));
                       },
                     }}
                   >
-                    {renderSlide(indiceAtual)}
-                    <CamadaDeEdicao
-                      elementos={livrePersonalizado.elementos ?? []}
-                      selecionado={elementoSel}
-                      onSelecionar={escolherElemento}
-                      editandoTexto={textoEmEdicao}
-                      onEditarTexto={escreverNoSlide}
-                      onMudar={mudarElementos}
-                    />
+                    {/* Num slide pronto, os textos dele continuam editáveis clicando (menos enquanto escolhe partes). */}
+                    {renderSlide(indiceAtual, false, undefined, chaveCamada && !escondendoAqui ? editarTextoNoSlide : undefined, escondendoAqui)}
+                    {escondendoAqui ? (
+                      <EscolherPartes ocultos={camadaAtual.ocultos ?? []} onAlternar={alternarParte} />
+                    ) : (
+                      <CamadaDeEdicao
+                        elementos={elementosNoEditor}
+                        selecionado={elementoSel}
+                        onSelecionar={escolherElemento}
+                        editandoTexto={textoEmEdicao}
+                        onEditarTexto={escreverNoSlide}
+                        onMudar={mudarElementos}
+                        transparente={!!chaveCamada}
+                      />
+                    )}
                   </ContextoEdicaoLivre.Provider>
                 ) : (
                   renderSlide(indiceAtual, false, undefined, editarTextoNoSlide)
@@ -1597,7 +1637,7 @@ export default function ReuniaoResultadosPage() {
               </SlideAjustado>
               <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-navy/85 px-3 py-1.5 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 <Pencil className="size-3.5" aria-hidden="true" />
-                {livrePersonalizado ? "Arraste para mover · dois cliques num texto para escrever" : "Clique num texto para trocar, ou no slide para editar"}
+                {escondendoAqui ? "Clique numa parte para esconder ou mostrar" : livrePersonalizado ? "Arraste para mover · dois cliques num texto para escrever" : "Clique num texto para trocar, ou no slide para editar"}
               </span>
             </div>
           ) : (
@@ -1642,6 +1682,11 @@ export default function ReuniaoResultadosPage() {
                 resultados={calculo?.premios}
                 onChange={(r) => atualizar(r)}
                 personalizado={{ atletas: dados.atletas ?? null, selecionado: elementoSel, onSelecionar: escolherElemento }}
+                camada={
+                  chaveCamada
+                    ? { chave: chaveCamada, valor: camadaAtual, onChange: mudarCamada, escondendo: escondendoAqui, onEscondendo: (v) => setEscondendo(v ? chaveCamada : null) }
+                    : undefined
+                }
               />
               {calculo && ["novos", "aniversariantes", "destaques", "premiacao", "premio"].includes(secaoAtual.tipo) ? (
                 <div className="mt-4">

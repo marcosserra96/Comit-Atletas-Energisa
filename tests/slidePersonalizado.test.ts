@@ -14,7 +14,7 @@ import {
   type ElementoSlide,
   type NumerosDoPeriodo,
 } from "../src/lib/slidePersonalizado";
-import { imagensDoLivre, montarRoteiro, novoSlideLivre, passosDoSlide, temaDaReuniao, validarReuniao } from "../src/lib/reuniaoResultados";
+import { duplicarReuniao, imagensDoLivre, montarRoteiro, novoSlideLivre, passosDoSlide, temaDaReuniao, validarCamadas, validarReuniao } from "../src/lib/reuniaoResultados";
 
 const linha = (id: string, nome: string, posicao: number, pontos: number, treinos: number, km: number) => ({ id, nome, posicao, pontos, treinos, km });
 const totais = (atletas: number, treinos: number, pontos: number, km: number) => ({ atletas, treinos, pontos, km });
@@ -237,4 +237,41 @@ test("lista item a item: um clique por item, em sequência no mesmo passo, e val
     assert.equal(v.marcador, "numero");
     assert.equal(v.itemAItem, "nao");
   }
+});
+
+test("camada livre: valida, entra no slide pronto com os cliques depois dos dele, e acompanha a cópia", () => {
+  const texto = el("texto", { id: "x", entrada: { efeito: "subir", quando: "clique" } });
+  const camadas = validarCamadas({
+    "s-capa": { elementos: [texto], ocultos: ["0.1", "0.1", "abc", "1.2.3"] },
+    "vazia": { elementos: [], ocultos: [] },
+    "chave com espaço": { elementos: [texto] },
+  });
+  assert.deepEqual(Object.keys(camadas), ["s-capa"]);
+  assert.deepEqual(camadas["s-capa"].ocultos, ["0.1", "1.2.3"]);
+
+  const vazio = { modalidade: "corrida" as const, ranking: [], podio: [], totais: { atletas: 0, treinos: 0, pontos: 0, km: 0, kmPorTreino: 0 } };
+  const slides = montarRoteiro({
+    reuniao: { periodo: { nome: "T", inicio: "2026-07-01", fim: "2026-09-30" }, secoes: [{ id: "s", tipo: "capa", ativo: true }], livres: [] },
+    corrida: vazio,
+    bicicleta: { ...vazio, modalidade: "bicicleta" },
+    novos: [],
+    regras: [],
+    periodos: [],
+    agenda: [],
+    evento: null,
+    pontosReuniao: null,
+    hoje: "2026-10-01",
+    camadas: { [`s`]: camadas["s-capa"] },
+  });
+  assert.equal(slides[0].chave, "s");
+  assert.equal(slides[0].extras?.elementos.length, 1);
+  assert.equal(passosDoSlide(slides[0], temaDaReuniao({})), 1);
+
+  const copia = duplicarReuniao(
+    { titulo: "t", periodo: { nome: "T", inicio: "2026-07-01", fim: "2026-09-30" }, eventoId: null, secoes: [{ id: "s", tipo: "premiacao", ativo: true }], livres: [], novosIncluir: [], novosExcluir: [], camadas: { "s-corrida-podio": camadas["s-capa"], "outra-x": camadas["s-capa"] } },
+    { nome: "4º", inicio: "2026-10-01", fim: "2026-12-31" },
+    null,
+  );
+  const novaSecao = copia.secoes[0].id;
+  assert.deepEqual(Object.keys(copia.camadas ?? {}), [`${novaSecao}-corrida-podio`]);
 });

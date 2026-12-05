@@ -20,7 +20,7 @@ import "@fontsource/dm-sans/latin-900.css";
 import "@fontsource/merriweather/latin-400.css";
 import "@fontsource/merriweather/latin-700.css";
 import "@fontsource/merriweather/latin-900.css";
-import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 import { iniciais } from "@/lib/fotoRegras";
 import { formatDistancia, formatNumero, formatPontos } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
@@ -28,10 +28,10 @@ import { percentuais } from "@/lib/enquete";
 import { useQrDataUrl } from "@/lib/useQrDataUrl";
 import { SlideFala, SlideRetrospectiva } from "@/components/reuniao/SlidesFalaRetrospectiva";
 import { ContextoSlide, Editavel, Linha, T, cliquePptx, kmInteiro, nomeCurto } from "@/components/reuniao/slideComum";
-import { ContagemEsportiva, EnqueteEsportiva, SorteioEsportivo, TITULOS_ESPORTIVOS, slideEsportivo } from "@/components/reuniao/SlidesEsportivos";
+import { ContagemEsportiva, EnqueteEsportiva, SorteioEsportivo, TITULOS_ESPORTIVOS, paletaEsportiva, slideEsportivo } from "@/components/reuniao/SlidesEsportivos";
 import type { MolduraSlide } from "@/components/reuniao/slideComum";
 import { ElementosDoSlide, FundoDeImagem, type PaletaLivre } from "@/components/reuniao/SlidePersonalizado";
-import { ESCALA_TAMANHO, FONTES_SLIDE, chaveLogoEvento, fundoEscuro, type EstiloLivre, type TemaReuniao, type ChaveTexto, type FundoDivisoria, type LinhaResultado, type SlideDef, type Enquadramento } from "@/lib/reuniaoResultados";
+import { ESCALA_TAMANHO, FONTES_SLIDE, chaveLogoEvento, fundoEscuro, type EstiloLivre, type TemaReuniao, type ChaveTexto, type FundoDivisoria, type LinhaResultado, type SlideDef, type Enquadramento, type ExtrasDoSlide } from "@/lib/reuniaoResultados";
 
 /** Tamanho nativo de cada slide; a tela escala para caber. */
 export const SLIDE_L = 1920;
@@ -1239,13 +1239,45 @@ function Enquete({ pergunta, opcoes, pesquisaId, estado }: Extract<SlideDef, { t
 }
 
 /** Slide montado pelo comitê: a moldura Clássica (fundo e logo) e os elementos onde ele pôs. */
+/** Paleta dos elementos livres no estilo Clássico. */
+function paletaClassica(escuro: boolean, fonte: string): PaletaLivre {
+  return escuro
+    ? { escuro: true, texto: "#ffffff", suave: "rgba(255,255,255,.78)", acento: "#ffb37a", destaque: COR.laranja, cartao: "rgba(255,255,255,.1)", sombra: "none", titulo: fonte, pesoTitulo: 900, corpo: fonte, semFoto: `linear-gradient(160deg, ${COR.azul}, ${COR.navy})` }
+    : { escuro: false, texto: COR.navy, suave: COR.cinza, acento: COR.azul, destaque: COR.laranja, cartao: "#ffffff", sombra: "0 14px 34px rgba(7,29,64,.14)", titulo: fonte, pesoTitulo: 900, corpo: fonte, semFoto: `linear-gradient(160deg, ${COR.azul}, ${COR.navy})` };
+}
+
+/** Slides de fundo escuro em cada estilo (o texto automático dos elementos fica claro). */
+const ESCUROS_ESPORTIVO = new Set<SlideDef["tipo"]>(["capa", "divisoria", "podio", "premio", "presenca", "app", "obrigado", "fala", "contagem", "sorteio", "retrospectiva", "totais", "destaques"]);
+const ESCUROS_CLASSICO = new Set<SlideDef["tipo"]>(["contagem", "sorteio", "retrospectiva"]);
+
+/**
+ * Slide pronto com o que o comitê acrescentou: partes escondidas e elementos
+ * por cima. Os cliques dos elementos vêm depois dos do próprio slide.
+ */
+function ComExtras({ extras, children, paleta, passo, mostrarOcultos, fotos, imagens }: { extras: ExtrasDoSlide; children: ReactNode; paleta: PaletaLivre; passo?: number; mostrarOcultos?: boolean; fotos: Record<string, string>; imagens: Record<string, string> }) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const regra = mostrarOcultos ? "opacity:.22 !important;outline:4px dashed #e0457b;outline-offset:-4px;" : "visibility:hidden !important;";
+  const css = extras.ocultos.length
+    ? `${extras.ocultos.map((c) => `[data-camada="${id}"] > :first-child ${c.split(".").map((n) => `> :nth-child(${Number(n) + 1})`).join(" ")}`).join(",\n")} {${regra}}`
+    : "";
+  return (
+    <div data-camada={id} style={{ position: "relative", width: SLIDE_L, height: SLIDE_A, overflow: "hidden" }}>
+      {children}
+      {css ? <style>{css}</style> : null}
+      {extras.elementos.length ? (
+        <div data-camada-extras="" style={{ position: "absolute", inset: 0 }}>
+          <ElementosDoSlide elementos={extras.elementos} fotos={fotos} imagens={imagens} passo={passo} paleta={paleta} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function Personalizado({ fundo, elementos, fotos, imagens, passo }: Extract<SlideDef, { tipo: "personalizado" }> & { fotos: Record<string, string>; imagens: Record<string, string>; passo?: number }) {
   const { familia } = useContext(ContextoSlide);
   const fonte = familia ?? F;
   const escuro = fundo.tipo === "escuro" || fundo.tipo === "imagem" || (fundo.tipo === "cor" && fundoEscuro(fundo.cor));
-  const paleta: PaletaLivre = escuro
-    ? { escuro: true, texto: "#ffffff", suave: "rgba(255,255,255,.78)", acento: "#ffb37a", destaque: COR.laranja, cartao: "rgba(255,255,255,.1)", sombra: "none", titulo: fonte, pesoTitulo: 900, corpo: fonte, semFoto: `linear-gradient(160deg, ${COR.azul}, ${COR.navy})` }
-    : { escuro: false, texto: COR.navy, suave: COR.cinza, acento: COR.azul, destaque: COR.laranja, cartao: "#ffffff", sombra: "0 14px 34px rgba(7,29,64,.14)", titulo: fonte, pesoTitulo: 900, corpo: fonte, semFoto: `linear-gradient(160deg, ${COR.azul}, ${COR.navy})` };
+  const paleta = paletaClassica(escuro, fonte);
   const fundoCss: CSSProperties =
     fundo.tipo === "claro"
       ? { backgroundColor: "#dfeaf7", backgroundImage: `url(${FUNDO.claro})`, backgroundSize: "cover", backgroundPosition: "center" }
@@ -1283,6 +1315,8 @@ export function SlideReuniao({
   moldura,
   enquadramentos,
   editarTexto,
+  passoExtras,
+  mostrarOcultos,
 }: {
   slide: SlideDef;
   fotos: Record<string, string>;
@@ -1312,17 +1346,33 @@ export function SlideReuniao({
   aoVivo?: boolean;
   /** Votos ao vivo das enquetes, por id da pesquisa. */
   enquetes?: Record<string, EstadoEnquete>;
+  /** Cliques já dados nos elementos acrescentados por cima (ao vivo). */
+  passoExtras?: number;
+  /** Editor: partes escondidas aparecem apagadas, para poder mostrá-las de novo. */
+  mostrarOcultos?: boolean;
 }) {
+  const extras = slide.tipo !== "personalizado" && slide.extras && (slide.extras.elementos.length || slide.extras.ocultos.length) ? slide.extras : null;
+  const comExtras = (conteudo: ReactNode, paleta: PaletaLivre) =>
+    extras ? (
+      <ComExtras extras={extras} paleta={paleta} passo={passoExtras} mostrarOcultos={mostrarOcultos} fotos={fotos} imagens={imagens}>
+        {conteudo}
+      </ComExtras>
+    ) : (
+      conteudo
+    );
   if (tema?.estilo === "esportivo") {
     // Tipos ainda sem desenho próprio caem no Clássico logo abaixo.
     const esportivo = slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemPermissao, qrApp, urlApp, presentes, passo, moldura });
-    if (esportivo) return <ContextoSlide.Provider value={{ animar, textos, esportivo: true, moldura, enquadramentos, editarTexto }}>{esportivo}</ContextoSlide.Provider>;
+    if (esportivo) return <ContextoSlide.Provider value={{ animar, textos, esportivo: true, moldura, enquadramentos, editarTexto }}>{comExtras(esportivo, paletaEsportiva(ESCUROS_ESPORTIVO.has(slide.tipo)))}</ContextoSlide.Provider>;
   }
   // No Esportivo, o que fica com o desenho Clássico (retrospectiva) usa a tipografia dele.
   const familia = tema?.estilo === "esportivo" ? TITULOS_ESPORTIVOS : tema && tema.fonte !== "barlow" ? FONTES_SLIDE[tema.fonte].familia : undefined;
   return (
     <ContextoSlide.Provider value={{ familia, animar, textos, esportivo: tema?.estilo === "esportivo", moldura, enquadramentos, editarTexto }}>
-      <ConteudoDoSlide slide={slide} fotos={fotos} imagens={imagens} qrPresenca={qrPresenca} presencaSemPermissao={presencaSemPermissao} qrApp={qrApp} urlApp={urlApp} presentes={presentes} sorteio={sorteio} passo={passo} aoVivo={aoVivo} enquetes={enquetes} />
+      {comExtras(
+        <ConteudoDoSlide slide={slide} fotos={fotos} imagens={imagens} qrPresenca={qrPresenca} presencaSemPermissao={presencaSemPermissao} qrApp={qrApp} urlApp={urlApp} presentes={presentes} sorteio={sorteio} passo={passo} aoVivo={aoVivo} enquetes={enquetes} />,
+        paletaClassica(ESCUROS_CLASSICO.has(slide.tipo), familia ?? F),
+      )}
     </ContextoSlide.Provider>
   );
 }

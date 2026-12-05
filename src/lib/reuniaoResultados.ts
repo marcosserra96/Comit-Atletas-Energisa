@@ -229,6 +229,11 @@ export function temaDaReuniao(tema: Partial<TemaReuniao> | undefined): TemaReuni
 
 /** Quantos cliques um slide tem antes de passar para o próximo (pódio revelado aos poucos). */
 export function passosDoSlide(slide: SlideDef | undefined, tema: TemaReuniao) {
+  return passosProprios(slide, tema) + (slide?.extras?.passos ?? 0);
+}
+
+/** Cliques do desenho do slide (sem os elementos acrescentados por cima). */
+export function passosProprios(slide: SlideDef | undefined, tema: TemaReuniao) {
   // Personalizado: os cliques são os que o comitê escolheu em cada elemento.
   if (slide?.tipo === "personalizado") return slide.passos;
   // Destaques têm o modo na própria seção (independe do "revelar o pódio").
@@ -285,6 +290,8 @@ export interface ReuniaoResultadosDoc {
   tempos?: Record<string, number>;
   /** Contagem regressiva antes de começar. */
   contagem?: { minutos: number };
+  /** Camada livre dos slides prontos (chave do slide → elementos e partes escondidas). */
+  camadas?: Record<string, CamadaDoSlide>;
   atualizadoEm?: string | null;
   atualizadoPorNome?: string | null;
 }
@@ -491,6 +498,13 @@ export function duplicarReuniao(
     notas: remapear(origem.notas),
     // A foto de cada atleta é a mesma na próxima reunião: o enquadramento vai junto.
     ...(origem.enquadramentos ? { enquadramentos: origem.enquadramentos } : {}),
+    // Camadas: a chave do slide começa pelo id da seção, que mudou na cópia.
+    camadas: Object.fromEntries(
+      Object.entries(origem.camadas ?? {}).flatMap(([chave, c]) => {
+        const secao = origem.secoes.find((s) => chave === s.id || chave.startsWith(`${s.id}-`));
+        return secao ? [[`${deParaSecao.get(secao.id)}${chave.slice(secao.id.length)}`, c]] : [];
+      }),
+    ),
   };
 }
 
@@ -807,6 +821,7 @@ export function validarReuniao(entrada: unknown): { erro: string } | { dados: Om
       novosExcluir: ids(e.novosExcluir),
       excluidos: ids(e.excluidos),
       enquadramentos: enquadramentosValidos(e.enquadramentos),
+      camadas: validarCamadas(e.camadas),
       ...(() => {
         const ate = typeof e.numerosAte === "string" && !Number.isNaN(Date.parse(e.numerosAte)) ? new Date(e.numerosAte).toISOString() : null;
         return { numerosAte: ate, numerosFechadosPorNome: ate && typeof e.numerosFechadosPorNome === "string" ? e.numerosFechadosPorNome.slice(0, 80) : null };
@@ -1118,9 +1133,50 @@ export type SlideDef = (
 ) & {
   /** Seção do roteiro que gerou o slide (para ligar a lista aos slides). */
   secaoId?: string;
+  /** Elementos que o comitê pôs por cima e partes do slide que escondeu. */
+  extras?: ExtrasDoSlide;
   /** Nome curto do slide na lista de miniaturas ("Premiação · Corrida"). */
   rotulo?: string;
 };
+
+/** O que o comitê acrescentou a um slide pronto, já com os números do dia. */
+export interface ExtrasDoSlide {
+  elementos: ElementoResolvido[];
+  /** Cliques dos elementos (depois dos cliques do próprio slide). */
+  passos: number;
+  /** Partes do slide escondidas (caminho de índices a partir da raiz: "0.2.1"). */
+  ocultos: string[];
+}
+
+/** Camada livre de um slide pronto: elementos por cima e partes escondidas. Chave: a do slide. */
+export interface CamadaDoSlide {
+  elementos: ElementoSlide[];
+  ordemEntrada?: string[];
+  ocultos?: string[];
+}
+
+export const MAX_OCULTOS = 30;
+const CAMINHO_PARTE = /^\d{1,3}(\.\d{1,3}){0,15}$/;
+
+export function validarCamadas(v: unknown): Record<string, CamadaDoSlide> {
+  if (!v || typeof v !== "object") return {};
+  const out: Record<string, CamadaDoSlide> = {};
+  for (const [chave, bruto] of Object.entries(v as Record<string, unknown>).slice(0, 300)) {
+    if (!/^[\w~-]{1,120}$/.test(chave) || !bruto || typeof bruto !== "object") continue;
+    const c = bruto as Partial<CamadaDoSlide>;
+    const elementos = validarElementos(c.elementos);
+    const ocultos = [...new Set((Array.isArray(c.ocultos) ? c.ocultos : []).filter((x): x is string => typeof x === "string" && CAMINHO_PARTE.test(x)))].slice(0, MAX_OCULTOS);
+    if (!elementos.length && !ocultos.length) continue;
+    const ordemEntrada = validarOrdem(c.ordemEntrada, elementos);
+    out[chave] = { elementos, ...(ordemEntrada.length ? { ordemEntrada } : {}), ...(ocultos.length ? { ocultos } : {}) };
+  }
+  return out;
+}
+
+/** Imagens usadas nas camadas (para carregar e para apagar junto com a reunião). */
+export function imagensDasCamadas(camadas: Record<string, CamadaDoSlide> | undefined): string[] {
+  return [...new Set(Object.values(camadas ?? {}).flatMap((c) => c.elementos.map((e) => (e.tipo === "imagem" ? e.imagemId : null)).filter((x): x is string => !!x)))];
+}
 
 export const NOVOS_POR_SLIDE = 10;
 export const ANIVERSARIANTES_POR_SLIDE = 10;
@@ -1492,6 +1548,8 @@ export function montarRoteiro(params: {
   pessoas?: ReadonlyMap<string, PessoaDoSlide>;
   /** Calcula uma análise para o bloco "Análise" dos slides personalizados. */
   analise?: (consulta: string, linhas: number) => AnaliseNoSlide | null;
+  /** Camadas livres dos slides prontos (chave do slide → camada). */
+  camadas?: Record<string, CamadaDoSlide>;
 }): SlideDef[] {
   const { reuniao } = params;
   const { periodo } = reuniao;
@@ -1703,6 +1761,15 @@ export function montarRoteiro(params: {
     }
     const base = nomeDaSecao(secao, livres.get(secao.id), premios.get(secao.id));
     for (let j = inicio; j < slides.length; j++) slides[j] = { ...slides[j], secaoId: k, rotulo: rotuloDoSlide(slides[j], base) };
+  }
+  if (params.camadas) {
+    const numeros = (b: { corrida: ResultadoEquipe; bicicleta: ResultadoEquipe }) => ({ corrida: b.corrida, bicicleta: b.bicicleta });
+    for (let j = 0; j < slides.length; j++) {
+      const c = params.camadas[slides[j].chave];
+      if (!c || slides[j].tipo === "personalizado") continue;
+      const r = resolverElementos(c.elementos, { reuniao: numeros(params), ano: params.ano ? numeros(params.ano) : null, pessoas: params.pessoas, analise: params.analise }, c.ordemEntrada);
+      slides[j] = { ...slides[j], extras: { elementos: r.elementos, passos: r.passos, ocultos: c.ocultos ?? [] } };
+    }
   }
   return slides;
 }
