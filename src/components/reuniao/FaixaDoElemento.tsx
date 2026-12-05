@@ -1,0 +1,468 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import {
+  AlignCenter,
+  AlignHorizontalJustifyCenter,
+  AlignLeft,
+  AlignRight,
+  AlignVerticalJustifyCenter,
+  Bold,
+  BringToFront,
+  ChevronDown,
+  Copy,
+  ImagePlus,
+  Italic,
+  ListOrdered,
+  Minus,
+  PaintBucket,
+  PanelRight,
+  Plus,
+  SendToBack,
+  Sparkles,
+  Trash2,
+  Type,
+} from "lucide-react";
+import { cn } from "@/lib/cn";
+import { EFEITOS, QUANDO, temEntrada, type ElementoSlide } from "@/lib/slidePersonalizado";
+import { SeletorCor } from "@/components/reuniao/FormatacaoLivre";
+import { BotaoDaFaixa, GrupoDaFaixa, SeparadorDaFaixa } from "@/components/reuniao/FaixaDeOpcoes";
+import { INSERIR, type AcoesDosElementos } from "@/components/reuniao/EditorPersonalizado";
+
+/* ------------------------------------------------------------------ */
+/* Peças pequenas da faixa                                              */
+/* ------------------------------------------------------------------ */
+
+/** Botão só de ícone (negrito, alinhar…), com estado ligado/desligado. */
+function BotaoPequeno({ rotulo, ativo, onClick, children, disabled, perigo }: { rotulo: string; ativo?: boolean; onClick: () => void; children: ReactNode; disabled?: boolean; perigo?: boolean }) {
+  return (
+    <button
+      type="button"
+      title={rotulo}
+      aria-label={rotulo}
+      aria-pressed={ativo}
+      onClick={onClick}
+      disabled={disabled}
+      className={cn(
+        "flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:pointer-events-none disabled:opacity-40 [&>svg]:size-4",
+        ativo ? "bg-primary-subtle text-primary" : perigo ? "text-text hover:bg-danger/10 hover:text-danger" : "text-text hover:bg-bg-inset",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Balão preso a um botão da faixa, fora dela (a faixa corta o que passa da altura). */
+function Balao({ ancora, aberto, onFechar, children }: { ancora: HTMLElement | null; aberto: boolean; onFechar: () => void; children: ReactNode }) {
+  const caixa = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!aberto || !ancora) return;
+    const r = ancora.getBoundingClientRect();
+    const largura = caixa.current?.offsetWidth ?? 280;
+    setPos({ x: Math.max(8, Math.min(r.left, window.innerWidth - largura - 8)), y: r.bottom + 6 });
+  }, [aberto, ancora]);
+  useEffect(() => {
+    if (!aberto) return;
+    const fora = (e: PointerEvent) => {
+      if (caixa.current?.contains(e.target as Node) || ancora?.contains(e.target as Node)) return;
+      onFechar();
+    };
+    const tecla = (e: KeyboardEvent) => e.key === "Escape" && onFechar();
+    window.addEventListener("pointerdown", fora, true);
+    window.addEventListener("keydown", tecla);
+    return () => {
+      window.removeEventListener("pointerdown", fora, true);
+      window.removeEventListener("keydown", tecla);
+    };
+  }, [aberto, ancora, onFechar]);
+  if (!aberto || typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      ref={caixa}
+      role="dialog"
+      className="fixed z-[80] w-72 rounded-[var(--radius-lg)] border border-border bg-bg-card p-3 shadow-xl"
+      style={{ left: pos?.x ?? -9999, top: pos?.y ?? -9999 }}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+/** Cor na faixa: ícone com a barrinha da cor atual; abre a paleta. */
+function CorNaFaixa({ rotulo, valor, onChange, icone, permitePadrao = true }: { rotulo: string; valor: string | null; onChange: (c: string | null) => void; icone: ReactNode; permitePadrao?: boolean }) {
+  const [ancora, setAncora] = useState<HTMLButtonElement | null>(null);
+  const [aberto, setAberto] = useState(false);
+  return (
+    <>
+      <button
+        ref={setAncora}
+        type="button"
+        title={rotulo}
+        aria-label={rotulo}
+        aria-expanded={aberto}
+        onClick={() => setAberto((v) => !v)}
+        className="flex h-8 shrink-0 items-center gap-0.5 rounded-[var(--radius-sm)] px-1.5 text-text hover:bg-bg-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <span className="flex flex-col items-center [&>svg]:size-4">
+          {icone}
+          <span className="mt-0.5 h-1 w-4 rounded-full border border-border" style={{ background: valor ?? "transparent" }} aria-hidden="true" />
+        </span>
+        <ChevronDown className="size-3 text-text-muted" aria-hidden="true" />
+      </button>
+      <Balao ancora={ancora} aberto={aberto} onFechar={() => setAberto(false)}>
+        <SeletorCor
+          rotulo={rotulo}
+          valor={valor}
+          permitePadrao={permitePadrao}
+          onChange={(c) => {
+            onChange(c);
+            setAberto(false);
+          }}
+        />
+      </Balao>
+    </>
+  );
+}
+
+/** Tamanho com − e +, como a caixa de tamanho da fonte. */
+function TamanhoNaFaixa({ valor, min, max, onChange, rotulo }: { valor: number; min: number; max: number; onChange: (v: number) => void; rotulo: string }) {
+  const [texto, setTexto] = useState(String(valor));
+  const [valorAntes, setValorAntes] = useState(valor);
+  if (valor !== valorAntes) {
+    setValorAntes(valor);
+    setTexto(String(valor));
+  }
+  const passo = valor >= 100 ? 8 : valor >= 40 ? 4 : 2;
+  const aplicar = (v: number) => onChange(Math.max(min, Math.min(max, Math.round(v))));
+  return (
+    <div className="flex h-8 shrink-0 items-center rounded-[var(--radius-sm)] border border-border bg-bg-card" title={rotulo}>
+      <button type="button" onClick={() => aplicar(valor - passo)} aria-label="Diminuir" className="flex size-7 items-center justify-center text-text-light hover:text-text">
+        <Minus className="size-3.5" aria-hidden="true" />
+      </button>
+      <input
+        value={texto}
+        inputMode="numeric"
+        aria-label={rotulo}
+        onChange={(e) => setTexto(e.target.value.replace(/\D/g, ""))}
+        onBlur={() => (texto ? aplicar(Number(texto)) : setTexto(String(valor)))}
+        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        className="w-9 bg-transparent text-center text-sm font-semibold tabular-nums text-text outline-none"
+      />
+      <button type="button" onClick={() => aplicar(valor + passo)} aria-label="Aumentar" className="flex size-7 items-center justify-center text-text-light hover:text-text">
+        <Plus className="size-3.5" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+/** Grupo da faixa com várias linhas de ferramentas pequenas (Fonte, Parágrafo). */
+function Linhas({ children }: { children: ReactNode }) {
+  return <div className="flex flex-col gap-1 [@media(max-height:1000px)]:flex-row [@media(max-height:1000px)]:items-center">{children}</div>;
+}
+function Linha({ children }: { children: ReactNode }) {
+  return <div className="flex items-center gap-0.5">{children}</div>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Abas                                                                 */
+/* ------------------------------------------------------------------ */
+
+const DICA_SEM_SLIDE = "Escolha um slide para inserir";
+
+/** Aba Inserir: textos, ilustrações e os blocos com números do portal. */
+export function AbaInserir({ acoes, disponivel, onNovoSlide }: { acoes: AcoesDosElementos | null; disponivel: boolean; onNovoSlide: () => void }) {
+  const botao = (nome: string) => {
+    const item = INSERIR.find((x) => x.nome === nome)!;
+    const Icone = item.Icone;
+    const enviandoImagem = item.tipo === "imagem" && !!acoes?.enviando;
+    return (
+      <BotaoDaFaixa
+        key={nome}
+        icone={<Icone />}
+        rotulo={enviandoImagem ? "Enviando…" : nome}
+        onClick={() => acoes?.adicionar(item.tipo, item.titulo)}
+        disabled={!disponivel || !acoes || enviandoImagem}
+        title={!disponivel ? DICA_SEM_SLIDE : item.grupo === "portal" ? `${nome}: números do portal, atualizados na hora` : nome}
+      />
+    );
+  };
+  return (
+    <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1 [@media(max-height:1000px)]:gap-x-2.5">
+      <GrupoDaFaixa nome="Slides">
+        <BotaoDaFaixa icone={<Plus />} rotulo="Novo slide" onClick={onNovoSlide} destaque />
+      </GrupoDaFaixa>
+      <SeparadorDaFaixa />
+      <GrupoDaFaixa nome="Texto">{["Título", "Texto", "Lista"].map(botao)}</GrupoDaFaixa>
+      <SeparadorDaFaixa />
+      <GrupoDaFaixa nome="Ilustrações">{["Imagem", "Forma"].map(botao)}</GrupoDaFaixa>
+      <SeparadorDaFaixa />
+      <GrupoDaFaixa nome="Números do portal (se atualizam sozinhos)">{["Atleta", "Número", "Ranking", "Fotos", "Análise"].map(botao)}</GrupoDaFaixa>
+    </div>
+  );
+}
+
+type Mudar = (campos: Record<string, unknown>) => void;
+
+/** Fonte e parágrafo de um texto ou lista: o que fica no Início e no Formatar. */
+export function GrupoFonte({ el, mudar, disponivel = true }: { el: ElementoSlide | null; mudar: Mudar; disponivel?: boolean }) {
+  const texto = el?.tipo === "texto" ? el : null;
+  const lista = el?.tipo === "lista" ? el : null;
+  const ativo = disponivel && (!!texto || !!lista);
+  return (
+    <>
+      <GrupoDaFaixa nome="Fonte" className={cn(!ativo && "pointer-events-none opacity-40")}>
+        <Linhas>
+          <Linha>
+            <select
+              aria-label="Fonte"
+              value={texto?.fonte ?? "texto"}
+              disabled={!texto}
+              onChange={(e) => mudar({ fonte: e.target.value })}
+              className="h-8 w-[9.5rem] rounded-[var(--radius-sm)] border border-border bg-bg-card px-2 text-sm text-text outline-none focus:border-primary disabled:opacity-60"
+            >
+              <option value="titulo">Fonte de título</option>
+              <option value="texto">Fonte de texto</option>
+            </select>
+            <TamanhoNaFaixa rotulo="Tamanho da fonte" valor={texto?.tamanho ?? lista?.tamanho ?? 48} min={texto ? 12 : 16} max={texto ? 320 : 120} onChange={(v) => mudar({ tamanho: v })} />
+          </Linha>
+          <Linha>
+            <BotaoPequeno rotulo="Negrito" ativo={!!texto?.negrito} disabled={!texto} onClick={() => mudar({ negrito: !texto?.negrito })}>
+              <Bold />
+            </BotaoPequeno>
+            <BotaoPequeno rotulo="Itálico" ativo={!!texto?.italico} disabled={!texto} onClick={() => mudar({ italico: !texto?.italico })}>
+              <Italic />
+            </BotaoPequeno>
+            <BotaoPequeno rotulo="Tudo maiúsculo" ativo={!!texto?.caixaAlta} disabled={!texto} onClick={() => mudar({ caixaAlta: !texto?.caixaAlta })}>
+              <Type />
+            </BotaoPequeno>
+            <CorNaFaixa rotulo="Cor do texto" valor={texto?.cor ?? lista?.cor ?? null} onChange={(c) => mudar({ cor: c })} icone={<Type />} />
+            {texto ? <CorNaFaixa rotulo="Preenchimento da caixa" valor={texto.fundo} onChange={(c) => mudar({ fundo: c })} icone={<PaintBucket />} /> : null}
+          </Linha>
+        </Linhas>
+      </GrupoDaFaixa>
+      <SeparadorDaFaixa />
+      <GrupoDaFaixa nome="Parágrafo" className={cn(!ativo && "pointer-events-none opacity-40")}>
+        <Linhas>
+          <Linha>
+            {(
+              [
+                ["esquerda", "Alinhar à esquerda", AlignLeft],
+                ["centro", "Centralizar", AlignCenter],
+                ["direita", "Alinhar à direita", AlignRight],
+              ] as const
+            ).map(([v, nome, I]) => (
+              <BotaoPequeno key={v} rotulo={nome} ativo={texto?.alinhar === v} disabled={!texto} onClick={() => mudar({ alinhar: v })}>
+                <I />
+              </BotaoPequeno>
+            ))}
+          </Linha>
+          <Linha>
+            {lista ? (
+              <select
+                aria-label="Marcador"
+                value={lista.marcador}
+                onChange={(e) => mudar({ marcador: e.target.value })}
+                className="h-8 rounded-[var(--radius-sm)] border border-border bg-bg-card px-2 text-sm text-text outline-none focus:border-primary"
+              >
+                <option value="numero">Marcador 1 2 3</option>
+                <option value="bolinha">Marcador ●</option>
+                <option value="check">Marcador ✓</option>
+                <option value="seta">Marcador →</option>
+                <option value="nenhum">Sem marcador</option>
+              </select>
+            ) : (
+              <select
+                aria-label="Posição do texto na caixa"
+                value={texto?.vertical ?? "topo"}
+                disabled={!texto}
+                onChange={(e) => mudar({ vertical: e.target.value })}
+                className="h-8 rounded-[var(--radius-sm)] border border-border bg-bg-card px-2 text-sm text-text outline-none focus:border-primary disabled:opacity-60"
+              >
+                <option value="topo">Texto em cima</option>
+                <option value="meio">Texto no meio</option>
+                <option value="base">Texto embaixo</option>
+              </select>
+            )}
+          </Linha>
+        </Linhas>
+      </GrupoDaFaixa>
+    </>
+  );
+}
+
+/** Organizar: frente, trás, centralizar. */
+export function GrupoOrganizar({ acoes, extra }: { acoes: AcoesDosElementos | null; extra?: ReactNode }) {
+  const ok = !!acoes?.sel;
+  return (
+    <GrupoDaFaixa nome="Organizar" className={cn(!ok && "pointer-events-none opacity-40")}>
+      <Linhas>
+        <Linha>
+          <BotaoPequeno rotulo="Trazer para a frente" onClick={() => acoes?.organizar("frente")}>
+            <BringToFront />
+          </BotaoPequeno>
+          <BotaoPequeno rotulo="Enviar para trás" onClick={() => acoes?.organizar("tras")}>
+            <SendToBack />
+          </BotaoPequeno>
+          {extra}
+        </Linha>
+        <Linha>
+          <BotaoPequeno rotulo="Centralizar na horizontal" onClick={() => acoes?.organizar("centroH")}>
+            <AlignHorizontalJustifyCenter />
+          </BotaoPequeno>
+          <BotaoPequeno rotulo="Centralizar na vertical" onClick={() => acoes?.organizar("centroV")}>
+            <AlignVerticalJustifyCenter />
+          </BotaoPequeno>
+        </Linha>
+      </Linhas>
+    </GrupoDaFaixa>
+  );
+}
+
+const NOME_DO_TIPO: Record<ElementoSlide["tipo"], string> = {
+  texto: "Texto",
+  lista: "Lista",
+  imagem: "Imagem",
+  forma: "Forma",
+  atleta: "Atleta",
+  numero: "Número",
+  ranking: "Ranking",
+  fotos: "Fotos",
+  analise: "Análise",
+};
+
+/**
+ * Aba de contexto "Formatar" (só com um elemento selecionado), como a
+ * "Formatar Forma" do PowerPoint: o mais usado aqui; o resto em Mais opções.
+ */
+export function AbaFormatar({ acoes, onMaisOpcoes }: { acoes: AcoesDosElementos; onMaisOpcoes: () => void }) {
+  const el = acoes.sel;
+  if (!el) return null;
+  const mudar: Mudar = (c) => acoes.mudar(el.id, c as Partial<ElementoSlide>);
+  return (
+    <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1 [@media(max-height:1000px)]:gap-x-2.5">
+      {el.tipo === "texto" || el.tipo === "lista" ? (
+        <>
+          <GrupoFonte el={el} mudar={mudar} />
+          <SeparadorDaFaixa />
+        </>
+      ) : null}
+      {el.tipo === "forma" ? (
+        <>
+          <GrupoDaFaixa nome="Forma">
+            <Linhas>
+              <Linha>
+                <select
+                  aria-label="Forma"
+                  value={el.forma}
+                  onChange={(e) => mudar({ forma: e.target.value, ...(e.target.value === "linha" && el.a > 40 ? { a: 12 } : {}) })}
+                  className="h-8 rounded-[var(--radius-sm)] border border-border bg-bg-card px-2 text-sm text-text outline-none focus:border-primary"
+                >
+                  <option value="retangulo">Retângulo</option>
+                  <option value="circulo">Círculo</option>
+                  <option value="linha">Linha</option>
+                </select>
+                <CorNaFaixa rotulo="Cor da forma" valor={el.cor} onChange={(c) => c && mudar({ cor: c })} icone={<PaintBucket />} permitePadrao={false} />
+              </Linha>
+            </Linhas>
+          </GrupoDaFaixa>
+          <SeparadorDaFaixa />
+        </>
+      ) : null}
+      {el.tipo === "imagem" ? (
+        <>
+          <GrupoDaFaixa nome="Imagem">
+            <BotaoDaFaixa icone={<ImagePlus />} rotulo={acoes.enviando ? "Enviando…" : "Trocar"} onClick={() => acoes.pedirImagem("trocar")} disabled={acoes.enviando} />
+            <BotaoDaFaixa icone={<PanelRight />} rotulo={el.ajuste === "cobrir" ? "Imagem inteira" : "Preencher"} onClick={() => mudar({ ajuste: el.ajuste === "cobrir" ? "conter" : "cobrir" })} title="Encaixe da imagem na caixa" />
+          </GrupoDaFaixa>
+          <SeparadorDaFaixa />
+        </>
+      ) : null}
+      {el.tipo === "numero" || el.tipo === "analise" ? (
+        <>
+          <GrupoDaFaixa nome="Cor">
+            <CorNaFaixa rotulo={el.tipo === "numero" ? "Cor do número" : "Cor das barras"} valor={el.cor} onChange={(c) => mudar({ cor: c })} icone={el.tipo === "numero" ? <Type /> : <ListOrdered />} />
+          </GrupoDaFaixa>
+          <SeparadorDaFaixa />
+        </>
+      ) : null}
+      <GrupoOrganizar acoes={acoes} extra={
+        <>
+          <BotaoPequeno rotulo="Duplicar (Ctrl+D)" onClick={acoes.duplicar}>
+            <Copy />
+          </BotaoPequeno>
+          <BotaoPequeno rotulo="Excluir (Delete)" onClick={acoes.excluir} perigo>
+            <Trash2 />
+          </BotaoPequeno>
+        </>
+      } />
+      <SeparadorDaFaixa />
+      <GrupoDaFaixa nome={NOME_DO_TIPO[el.tipo]}>
+        <BotaoDaFaixa icone={<PanelRight />} rotulo="Mais opções" onClick={onMaisOpcoes} title="Todas as opções deste elemento no painel" />
+      </GrupoDaFaixa>
+    </div>
+  );
+}
+
+/** Aba Animações: efeito e momento do elemento selecionado, e o painel com a ordem. */
+export function AbaAnimacoes({ acoes, onPainel }: { acoes: AcoesDosElementos | null; onPainel: () => void }) {
+  const el = acoes?.sel ?? null;
+  const entrada = el?.entrada ?? { efeito: "nenhum" as const, quando: "abrir" as const };
+  const passo = el ? (acoes?.entradas.porId.get(el.id)?.passo ?? 0) : 0;
+  return (
+    <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1 [@media(max-height:1000px)]:gap-x-2.5">
+      <GrupoDaFaixa nome="Animação" className={cn(!el && "opacity-60")}>
+        <Linhas>
+          <Linha>
+            <select
+              aria-label="Efeito de entrada"
+              value={entrada.efeito}
+              disabled={!el}
+              onChange={(e) => acoes?.mudarEntrada({ efeito: e.target.value as typeof entrada.efeito })}
+              className="h-8 w-40 rounded-[var(--radius-sm)] border border-border bg-bg-card px-2 text-sm text-text outline-none focus:border-primary disabled:opacity-60"
+            >
+              {EFEITOS.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.nome}
+                </option>
+              ))}
+            </select>
+          </Linha>
+          <Linha>
+            <select
+              aria-label="Quando entra"
+              value={entrada.quando}
+              disabled={!el}
+              onChange={(e) => acoes?.mudarEntrada({ quando: e.target.value as typeof entrada.quando })}
+              className="h-8 w-40 rounded-[var(--radius-sm)] border border-border bg-bg-card px-2 text-sm text-text outline-none focus:border-primary disabled:opacity-60"
+            >
+              {QUANDO.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.nome}
+                </option>
+              ))}
+            </select>
+          </Linha>
+        </Linhas>
+      </GrupoDaFaixa>
+      <SeparadorDaFaixa />
+      <GrupoDaFaixa nome="Ordem">
+        <BotaoDaFaixa icone={<Sparkles />} rotulo="Painel de animação" onClick={onPainel} disabled={!acoes} title="A ordem em que os elementos entram" />
+      </GrupoDaFaixa>
+      <p className="hidden max-w-72 self-center text-xs text-text-light [text-wrap:pretty] sm:block">
+        {!acoes
+          ? "Escolha um slide."
+          : !el
+            ? "Selecione um elemento no slide para escolher como ele entra."
+            : temEntrada(el)
+              ? passo > 0
+                ? `Entra no clique ${passo} da apresentação.`
+                : "Entra quando o slide abre."
+              : "Sem animação: já aparece com o slide."}
+      </p>
+    </div>
+  );
+}

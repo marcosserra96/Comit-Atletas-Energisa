@@ -457,7 +457,7 @@ export function useAtalhosDoPersonalizado(params: {
 /* Painel: inserir, propriedades, fundo, camadas e ordem das animações  */
 /* ------------------------------------------------------------------ */
 
-const INSERIR: { tipo: TipoElemento; titulo?: boolean; nome: string; Icone: typeof Type; grupo: "basico" | "portal" }[] = [
+export const INSERIR: { tipo: TipoElemento; titulo?: boolean; nome: string; Icone: typeof Type; grupo: "basico" | "portal" }[] = [
   { tipo: "texto", titulo: true, nome: "Título", Icone: Heading, grupo: "basico" },
   { tipo: "texto", nome: "Texto", Icone: Type, grupo: "basico" },
   { tipo: "lista", nome: "Lista", Icone: ListChecks, grupo: "basico" },
@@ -473,7 +473,7 @@ const INSERIR: { tipo: TipoElemento; titulo?: boolean; nome: string; Icone: type
 const ICONE: Record<TipoElemento, typeof Type> = { texto: Type, lista: ListChecks, imagem: ImagePlus, forma: Square, atleta: UserRound, numero: Hash, ranking: ListOrdered, fotos: Users, analise: ChartColumnBig };
 
 /** Análises que dá para pôr no slide: as salvas pelo comitê e as prontas. */
-function EscolherAnalise({ onEscolher, onCancelar }: { onEscolher: (a: { consulta: string; nome: string }) => void; onCancelar: () => void }) {
+export function EscolherAnalise({ onEscolher, onCancelar }: { onEscolher: (a: { consulta: string; nome: string }) => void; onCancelar: () => void }) {
   const [salvas, setSalvas] = useState<AnaliseSalva[] | null>(null);
   const [semAcesso, setSemAcesso] = useState(false);
   useEffect(() => {
@@ -528,9 +528,10 @@ function EscolherAnalise({ onEscolher, onCancelar }: { onEscolher: (a: { consult
   );
 }
 
-function Secao({ titulo, children, acao }: { titulo: string; children: ReactNode; acao?: ReactNode }) {
+function Secao({ titulo, children, acao, id }: { titulo: string; children: ReactNode; acao?: ReactNode; id?: string }) {
   return (
-    <section className="flex flex-col gap-2.5">
+    // data-painel: a faixa de opções rola o painel até aqui ("Formatar fundo", "Painel de animação").
+    <section className="flex scroll-mt-3 flex-col gap-2.5" data-painel={id}>
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-bold uppercase tracking-wide text-text-muted">{titulo}</h3>
         {acao}
@@ -643,21 +644,24 @@ function BuscaDeAtleta({ atletas, excluir, onEscolher, rotulo }: { atletas: Atle
   );
 }
 
-export function PainelPersonalizado({
+type LivreEditavel = Pick<SlideLivre, "id" | "elementos" | "fundo" | "ordemEntrada">;
+
+/**
+ * As ações sobre os elementos de um slide (inserir, mudar, organizar, trocar
+ * imagem, ordem das animações). Usado pela faixa de opções e pelo painel, que
+ * mexem nos mesmos elementos. `campoDeImagem` precisa ser renderizado (é o
+ * campo escondido de escolher arquivo).
+ */
+export function useAcoesDosElementos({
   livre,
-  atletas,
   selecionado,
   onSelecionar,
   onChange,
-  camada,
 }: {
-  livre: Pick<SlideLivre, "id" | "elementos" | "fundo" | "ordemEntrada">;
-  atletas: AtletaDoc[] | null;
+  livre: LivreEditavel;
   selecionado: string | null;
   onSelecionar: (id: string | null) => void;
-  onChange: (l: Pick<SlideLivre, "id" | "elementos" | "fundo" | "ordemEntrada">) => void;
-  /** Slide pronto: sem fundo próprio; no lugar, as partes do slide que dá para esconder. */
-  camada?: ReactNode;
+  onChange: (l: LivreEditavel) => void;
 }) {
   const { show } = useToast();
   const elementos = useMemo(() => livre.elementos ?? [], [livre.elementos]);
@@ -667,8 +671,6 @@ export function PainelPersonalizado({
   const destinoImagem = useRef<"novo" | "trocar" | "fundo">("novo");
   const [enviando, setEnviando] = useState(false);
   const [escolhendoAnalise, setEscolhendoAnalise] = useState<"novo" | "trocar" | null>(null);
-  const porId = useMemo(() => new Map((atletas ?? []).map((a) => [a.id, a])), [atletas]);
-  const nomeDoAtleta = (id: string) => porId.get(id)?.nome;
 
   function mudarElementos(novos: ElementoSlide[]) {
     const ordem = validarOrdem(livre.ordemEntrada, novos);
@@ -688,16 +690,13 @@ export function PainelPersonalizado({
     mudarElementos([...elementos, limitarCaixa(novo)]);
     onSelecionar(novo.id);
   }
+  const pedirImagem = (destino: "novo" | "trocar" | "fundo") => {
+    destinoImagem.current = destino;
+    entradaImagem.current?.click();
+  };
   function adicionar(tipo: TipoElemento, titulo?: boolean) {
-    if (tipo === "imagem") {
-      destinoImagem.current = "novo";
-      entradaImagem.current?.click();
-      return;
-    }
-    if (tipo === "analise") {
-      setEscolhendoAnalise("novo");
-      return;
-    }
+    if (tipo === "imagem") return pedirImagem("novo");
+    if (tipo === "analise") return setEscolhendoAnalise("novo");
     inserir(novoElemento(tipo, { titulo }));
   }
   async function aoEscolherImagem(arquivo?: File) {
@@ -719,11 +718,11 @@ export function PainelPersonalizado({
       if (entradaImagem.current) entradaImagem.current.value = "";
     }
   }
-  const pedirImagem = (destino: "novo" | "trocar" | "fundo") => {
-    destinoImagem.current = destino;
-    entradaImagem.current?.click();
-  };
-
+  function escolherAnalise({ consulta, nome }: { consulta: string; nome: string }) {
+    if (escolhendoAnalise === "trocar" && sel?.tipo === "analise") mudar(sel.id, { consulta, nome, titulo: "" } as Partial<ElementoSlide>);
+    else inserir(novoElemento("analise", { consulta, nome }));
+    setEscolhendoAnalise(null);
+  }
   function organizar(acao: "frente" | "tras" | "centroH" | "centroV") {
     if (!sel) return;
     if (acao === "frente") mudarElementos([...elementos.filter((x) => x.id !== sel.id), sel]);
@@ -731,7 +730,17 @@ export function PainelPersonalizado({
     else if (acao === "centroH") mudar(sel.id, { x: Math.round((LARGURA_SLIDE - sel.l) / 2) });
     else mudar(sel.id, { y: Math.round((ALTURA_SLIDE - sel.a) / 2) });
   }
-
+  function duplicar() {
+    if (!sel || elementos.length >= MAX_ELEMENTOS) return;
+    const novo = duplicarElemento(sel);
+    mudarElementos([...elementos, novo]);
+    onSelecionar(novo.id);
+  }
+  function excluir() {
+    if (!sel) return;
+    mudarElementos(elementos.filter((x) => x.id !== sel.id));
+    onSelecionar(null);
+  }
   const entradas = calcularEntradas(elementos, livre.ordemEntrada);
   const animados = ordemDasEntradas(elementos, livre.ordemEntrada);
   function moverEntrada(id: string, direcao: -1 | 1) {
@@ -742,44 +751,131 @@ export function PainelPersonalizado({
     [ids[i], ids[j]] = [ids[j], ids[i]];
     onChange({ ...livre, ordemEntrada: ids });
   }
+  /** Animação de entrada do selecionado (sem efeito e ao abrir = sem animação). */
+  function mudarEntrada(campos: Partial<NonNullable<ElementoSlide["entrada"]>>) {
+    if (!sel) return;
+    const atual = sel.entrada ?? { efeito: "nenhum" as const, quando: "abrir" as const };
+    const nova = { ...atual, ...campos };
+    mudar(sel.id, { entrada: nova.efeito === "nenhum" && nova.quando === "abrir" ? undefined : nova } as Partial<ElementoSlide>);
+  }
+
+  const campoDeImagem = <input ref={entradaImagem} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => void aoEscolherImagem(e.target.files?.[0])} />;
+  return {
+    elementos,
+    fundo,
+    sel,
+    selecionar: onSelecionar,
+    enviando,
+    escolhendoAnalise,
+    setEscolhendoAnalise,
+    escolherAnalise,
+    mudarElementos,
+    mudar,
+    adicionar,
+    pedirImagem,
+    organizar,
+    duplicar,
+    excluir,
+    entradas,
+    animados,
+    moverEntrada,
+    mudarEntrada,
+    mudarFundo: (f: Partial<FundoPersonalizado>) => onChange({ ...livre, fundo: { ...fundo, ...f } }),
+    campoDeImagem,
+  };
+}
+
+export type AcoesDosElementos = ReturnType<typeof useAcoesDosElementos>;
+
+/** A ordem em que os elementos entram (o "Painel de animação"). */
+export function OrdemDasAnimacoes({ acoes, nomeDoAtleta }: { acoes: AcoesDosElementos; nomeDoAtleta: (id: string) => string | undefined }) {
+  const { animados, entradas, moverEntrada } = acoes;
+  const onSelecionar = acoes.selecionar;
+  return (
+    <Secao titulo="Ordem das animações" id="animacoes">
+      {animados.length === 0 ? (
+        <p className="rounded-[var(--radius)] bg-bg-inset/60 px-3 py-2.5 text-sm text-text-light [text-wrap:pretty]">Nenhum elemento animado neste slide. Selecione um e escolha o efeito na aba Animações.</p>
+      ) : (
+        <ol className="flex flex-col gap-1">
+          {animados.map((el, i) => {
+            const e = entradas.porId.get(el.id);
+            return (
+              <li key={el.id} className={cn("flex min-h-10 items-center gap-2 rounded-[var(--radius-sm)] border px-2", acoes.sel?.id === el.id ? "border-primary bg-primary-subtle/40" : "border-border-subtle")}>
+                <span className="w-16 shrink-0 text-[11px] font-semibold text-primary">{e && e.passo > 0 ? `Clique ${e.passo}` : "Ao abrir"}</span>
+                <button type="button" onClick={() => onSelecionar(el.id)} className="min-w-0 flex-1 truncate text-left text-sm text-text hover:underline">
+                  {nomeDoElemento(el, nomeDoAtleta)}
+                </button>
+                <button type="button" disabled={i === 0} onClick={() => moverEntrada(el.id, -1)} aria-label="Entra antes" className="flex size-8 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text disabled:opacity-30">
+                  <ArrowUp className="size-4" aria-hidden="true" />
+                </button>
+                <button type="button" disabled={i === animados.length - 1} onClick={() => moverEntrada(el.id, 1)} aria-label="Entra depois" className="flex size-8 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text disabled:opacity-30">
+                  <ArrowDown className="size-4" aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </Secao>
+  );
+}
+
+/** O painel com todas as opções do elemento selecionado (o "Mais opções" da faixa). */
+export function PropriedadesDoElemento({ acoes, atletas }: { acoes: AcoesDosElementos; atletas: AtletaDoc[] | null }) {
+  const porId = useMemo(() => new Map((atletas ?? []).map((a) => [a.id, a])), [atletas]);
+  const sel = acoes.sel;
+  if (!sel) return null;
+  return (
+    <Propriedades
+      key={sel.id}
+      el={sel}
+      atletas={atletas}
+      nomeDoAtleta={(id) => porId.get(id)?.nome}
+      enviando={acoes.enviando}
+      numeroDoClique={acoes.entradas.porId.get(sel.id)?.passo ?? 0}
+      onMudar={(campos) => acoes.mudar(sel.id, campos)}
+      onTrocarImagem={() => acoes.pedirImagem("trocar")}
+      onTrocarAnalise={() => acoes.setEscolhendoAnalise("trocar")}
+      onOrganizar={acoes.organizar}
+      onDuplicar={acoes.duplicar}
+      onExcluir={acoes.excluir}
+      onFechar={() => undefined}
+      semFechar
+    />
+  );
+}
+
+export function PainelPersonalizado({
+  livre,
+  atletas,
+  selecionado,
+  onSelecionar,
+  onChange,
+  camada,
+}: {
+  livre: LivreEditavel;
+  atletas: AtletaDoc[] | null;
+  selecionado: string | null;
+  onSelecionar: (id: string | null) => void;
+  onChange: (l: LivreEditavel) => void;
+  /** Slide pronto: sem fundo próprio; no lugar, as partes do slide que dá para esconder. */
+  camada?: ReactNode;
+}) {
+  const acoes = useAcoesDosElementos({ livre, selecionado, onSelecionar, onChange });
+  const { elementos, fundo, sel, enviando, entradas, animados, moverEntrada, mudar, pedirImagem, organizar } = acoes;
+  const porId = useMemo(() => new Map((atletas ?? []).map((a) => [a.id, a])), [atletas]);
+  const nomeDoAtleta = (id: string) => porId.get(id)?.nome;
 
   return (
     <div className="flex flex-col gap-5">
-      <input ref={entradaImagem} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => void aoEscolherImagem(e.target.files?.[0])} />
+      {acoes.campoDeImagem}
+      <div data-painel="ajuda" className="flex items-start gap-2 rounded-[var(--radius)] bg-bg-inset/60 px-3 py-2.5 text-xs text-text-light [text-wrap:pretty]">
+        <MousePointerClick className="mt-px size-4 shrink-0 text-text-muted" aria-hidden="true" />
+        Insira textos, imagens e blocos do portal pela aba Inserir. No slide: arraste para mover, puxe as alças para o tamanho e dê dois cliques num texto para escrever.
+      </div>
 
-      <Secao titulo="Inserir">
-        {(["basico", "portal"] as const).map((grupoDaVez) => (
-        <div key={grupoDaVez} className={cn("grid gap-1.5", "grid-cols-5")}>
-          {INSERIR.filter((x) => x.grupo === grupoDaVez).map(({ tipo, titulo, nome, Icone, grupo: g }) => (
-            <button
-              key={nome}
-              type="button"
-              onClick={() => adicionar(tipo, titulo)}
-              disabled={tipo === "imagem" && enviando}
-              title={g === "portal" ? `${nome}: números do portal, atualizados na hora` : nome}
-              className={cn(
-                "flex min-h-16 flex-col items-center justify-center gap-1 rounded-[var(--radius-sm)] border px-1 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60",
-                g === "portal" ? "border-primary/25 bg-primary-subtle/40 text-text hover:border-primary/50" : "border-border text-text hover:border-border-strong hover:bg-bg-inset/60",
-              )}
-            >
-              <Icone className={cn("size-5", g === "portal" ? "text-primary" : "text-text-light")} aria-hidden="true" />
-              {tipo === "imagem" && enviando ? "Enviando…" : nome}
-            </button>
-          ))}
-        </div>
-        ))}
-        <p className="text-xs text-text-light [text-wrap:pretty]">Os blocos em azul trazem números do portal e se atualizam sozinhos. Arraste no slide para mover; puxe as alças para mudar o tamanho. Dois cliques num texto para escrever nele.</p>
-      </Secao>
-
-      {escolhendoAnalise ? (
-        <EscolherAnalise
-          onCancelar={() => setEscolhendoAnalise(null)}
-          onEscolher={({ consulta, nome }) => {
-            if (escolhendoAnalise === "trocar" && sel?.tipo === "analise") mudar(sel.id, { consulta, nome, titulo: "" } as Partial<ElementoSlide>);
-            else inserir(novoElemento("analise", { consulta, nome }));
-            setEscolhendoAnalise(null);
-          }}
-        />
+      {acoes.escolhendoAnalise ? (
+        <EscolherAnalise onCancelar={() => acoes.setEscolhendoAnalise(null)} onEscolher={acoes.escolherAnalise} />
       ) : sel ? (
         <Propriedades
           key={sel.id}
@@ -790,24 +886,16 @@ export function PainelPersonalizado({
           numeroDoClique={entradas.porId.get(sel.id)?.passo ?? 0}
           onMudar={(campos) => mudar(sel.id, campos)}
           onTrocarImagem={() => pedirImagem("trocar")}
-          onTrocarAnalise={() => setEscolhendoAnalise("trocar")}
+          onTrocarAnalise={() => acoes.setEscolhendoAnalise("trocar")}
           onOrganizar={organizar}
-          onDuplicar={() => {
-            if (elementos.length >= MAX_ELEMENTOS) return;
-            const novo = duplicarElemento(sel);
-            mudarElementos([...elementos, novo]);
-            onSelecionar(novo.id);
-          }}
-          onExcluir={() => {
-            mudarElementos(elementos.filter((x) => x.id !== sel.id));
-            onSelecionar(null);
-          }}
+          onDuplicar={acoes.duplicar}
+          onExcluir={acoes.excluir}
           onFechar={() => onSelecionar(null)}
         />
       ) : (
         <>
           {camada ?? (
-          <Secao titulo="Fundo">
+          <Secao titulo="Fundo" id="fundo">
             <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Fundo">
               {(
                 [
@@ -822,7 +910,7 @@ export function PainelPersonalizado({
                   type="button"
                   role="radio"
                   aria-checked={fundo.tipo === f.v}
-                  onClick={() => (f.v === "imagem" && !fundo.imagemId ? pedirImagem("fundo") : onChange({ ...livre, fundo: { ...fundo, tipo: f.v } }))}
+                  onClick={() => (f.v === "imagem" && !fundo.imagemId ? pedirImagem("fundo") : acoes.mudarFundo({ tipo: f.v }))}
                   className={cn(
                     "flex min-h-11 items-center gap-2 rounded-[var(--radius-sm)] border px-2.5 text-left text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                     fundo.tipo === f.v ? "border-primary bg-primary-subtle text-text" : "border-border text-text-light hover:border-border-strong hover:text-text",
@@ -833,7 +921,7 @@ export function PainelPersonalizado({
                 </button>
               ))}
             </div>
-            {fundo.tipo === "cor" ? <SeletorCor rotulo="Cor do fundo" valor={fundo.cor} onChange={(c) => c && onChange({ ...livre, fundo: { ...fundo, cor: c } })} permitePadrao={false} /> : null}
+            {fundo.tipo === "cor" ? <SeletorCor rotulo="Cor do fundo" valor={fundo.cor} onChange={(c) => c && acoes.mudarFundo({ cor: c })} permitePadrao={false} /> : null}
             {fundo.tipo === "imagem" ? (
               <div className="flex flex-col gap-2">
                 <Button type="button" size="sm" variant="secondary" loading={enviando} onClick={() => pedirImagem("fundo")} className="self-start">
@@ -842,7 +930,7 @@ export function PainelPersonalizado({
                 </Button>
                 <label className="flex items-center justify-between gap-3 text-sm text-text">
                   Escurecer a imagem
-                  <Switch ativo={fundo.escurecer} onChange={(v) => onChange({ ...livre, fundo: { ...fundo, escurecer: v } })} rotulo="Escurecer a imagem" />
+                  <Switch ativo={fundo.escurecer} onChange={(v) => acoes.mudarFundo({ escurecer: v })} rotulo="Escurecer a imagem" />
                 </label>
                 <p className="-mt-1 text-xs text-text-light">Deixa os textos claros legíveis sobre qualquer foto.</p>
               </div>
@@ -850,9 +938,9 @@ export function PainelPersonalizado({
           </Secao>
           )}
 
-          <Secao titulo={`No slide · ${elementos.length}`}>
+          <Secao titulo={`No slide · ${elementos.length}`} id="selecao">
             {elementos.length === 0 ? (
-              <p className="rounded-[var(--radius)] bg-bg-inset/60 px-3 py-2.5 text-sm text-text-light">Slide vazio. Comece inserindo um título ou um bloco do portal.</p>
+              <p className="rounded-[var(--radius)] bg-bg-inset/60 px-3 py-2.5 text-sm text-text-light">Nada inserido ainda. Use a aba Inserir.</p>
             ) : (
               <ul className="flex flex-col gap-1">
                 {[...elementos].reverse().map((el) => {
@@ -882,29 +970,7 @@ export function PainelPersonalizado({
             {elementos.length > 1 ? <p className="flex items-center gap-1.5 text-xs text-text-light"><Layers className="size-3.5" aria-hidden="true" />O de cima da lista fica na frente.</p> : null}
           </Secao>
 
-          {animados.length > 1 ? (
-            <Secao titulo="Ordem das animações">
-              <ol className="flex flex-col gap-1">
-                {animados.map((el, i) => {
-                  const e = entradas.porId.get(el.id);
-                  return (
-                    <li key={el.id} className="flex min-h-10 items-center gap-2 rounded-[var(--radius-sm)] border border-border-subtle px-2">
-                      <span className="w-16 shrink-0 text-[11px] font-semibold text-primary">{e && e.passo > 0 ? `Clique ${e.passo}` : "Ao abrir"}</span>
-                      <button type="button" onClick={() => onSelecionar(el.id)} className="min-w-0 flex-1 truncate text-left text-sm text-text hover:underline">
-                        {nomeDoElemento(el, nomeDoAtleta)}
-                      </button>
-                      <button type="button" disabled={i === 0} onClick={() => moverEntrada(el.id, -1)} aria-label="Entra antes" className="flex size-8 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text disabled:opacity-30">
-                        <ArrowUp className="size-4" aria-hidden="true" />
-                      </button>
-                      <button type="button" disabled={i === animados.length - 1} onClick={() => moverEntrada(el.id, 1)} aria-label="Entra depois" className="flex size-8 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text disabled:opacity-30">
-                        <ArrowDown className="size-4" aria-hidden="true" />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-            </Secao>
-          ) : null}
+          {animados.length > 1 ? <OrdemDasAnimacoes acoes={acoes} nomeDoAtleta={nomeDoAtleta} /> : null}
         </>
       )}
     </div>
@@ -924,6 +990,7 @@ function Propriedades({
   onDuplicar,
   onExcluir,
   onFechar,
+  semFechar,
 }: {
   el: ElementoSlide;
   atletas: AtletaDoc[] | null;
@@ -937,6 +1004,8 @@ function Propriedades({
   onDuplicar: () => void;
   onExcluir: () => void;
   onFechar: () => void;
+  /** No painel do elemento, o X do painel já fecha. */
+  semFechar?: boolean;
 }) {
   const Icone = ICONE[el.tipo];
   const botao = "flex size-9 items-center justify-center rounded-[var(--radius-sm)] text-text-light hover:bg-bg-inset hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
@@ -960,10 +1029,12 @@ function Propriedades({
           <Trash2 className="size-4" aria-hidden="true" />
           <span className="sr-only">Excluir</span>
         </button>
-        <button type="button" onClick={onFechar} title="Pronto (Esc)" className={botao}>
-          <X className="size-4" aria-hidden="true" />
-          <span className="sr-only">Fechar</span>
-        </button>
+        {semFechar ? null : (
+          <button type="button" onClick={onFechar} title="Pronto (Esc)" className={botao}>
+            <X className="size-4" aria-hidden="true" />
+            <span className="sr-only">Fechar</span>
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Organizar">
