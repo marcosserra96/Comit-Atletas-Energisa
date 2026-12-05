@@ -473,7 +473,18 @@ function Analise({ el, a, paleta, editor }: { el: Extract<ElementoResolvido, { t
     const alturaLinha = Math.max(24, Math.min(110, (corpo - espaco * (n - 1)) / n));
     const fonte = Math.round(Math.max(14, Math.min(40, alturaLinha * 0.42)));
     const rotulo = Math.max(160, Math.min(el.l * 0.32, 480));
-    const valor = Math.max(110, fonte * (a.comparando ? 6.5 : 4));
+    // A coluna do valor cabe o texto mais longo ("19 atletas (29%)", "1.234,5 km +12%"); o número vai
+    // em destaque e o resto (unidade, percentual) menor. Se ainda não couber, a linha encolhe.
+    const partes = (t: string) => {
+      const m = t.match(/^(\S+)(\s.*)$/);
+      return m ? { numero: m[1], resto: m[2] } : { numero: t, resto: "" };
+    };
+    const largura = (l: (typeof a.linhas)[number]) => {
+      const p = partes(l.texto);
+      const variacao = a.comparando && l.variacao ? (l.variacao.pct ?? l.variacao.texto).length * 0.7 + 1 : 0;
+      return (p.numero.length * 1.1 + p.resto.length * 0.75 + variacao) * fonte * 0.56;
+    };
+    const valor = Math.round(Math.min(el.l * 0.38, Math.max(110, ...a.linhas.map(largura)) + 12));
     conteudo = (
       <div style={{ height: corpo, display: "flex", flexDirection: "column", gap: espaco }}>
         {a.linhas.map((l, i) => (
@@ -482,11 +493,16 @@ function Analise({ el, a, paleta, editor }: { el: Extract<ElementoResolvido, { t
               <Linha minimo={0.65} style={{ fontSize: fonte, fontWeight: 600, color: paleta.texto, textAlign: "right" }}>{l.rotulo}</Linha>
             </div>
             <div style={{ flex: 1, height: Math.round(alturaLinha * 0.62), display: "flex", alignItems: "center" }}>
-              <div style={{ width: `${Math.max(1, ((l.valor ?? 0) / max) * 100)}%`, height: "100%", background: barra, borderRadius: Math.round(alturaLinha * 0.16) }} />
+              {/* Zero não tem barra (antes aparecia um tracinho, parecendo um valor pequeno). */}
+              {(l.valor ?? 0) > 0 ? <div style={{ width: `${Math.max(1, ((l.valor ?? 0) / max) * 100)}%`, height: "100%", background: barra, borderRadius: Math.round(alturaLinha * 0.16) }} /> : null}
             </div>
-            <div style={{ width: valor, flexShrink: 0, display: "flex", alignItems: "baseline", gap: 10, whiteSpace: "nowrap" }}>
-              <span style={{ fontFamily: paleta.titulo, fontSize: fonte * 1.1, fontWeight: 800, color: paleta.texto, fontVariantNumeric: "tabular-nums" }}>{l.texto}</span>
-              {a.comparando && l.variacao ? <span style={{ fontSize: fonte * 0.7, fontWeight: 700, color: corDaVariacao(l.variacao.tom, paleta) }}>{l.variacao.pct ?? l.variacao.texto}</span> : null}
+            <div style={{ width: valor, flexShrink: 0, minWidth: 0 }}>
+              {/* Tamanhos em em: a linha inteira encolhe junto se não couber. */}
+              <Linha minimo={0.6} style={{ fontSize: Math.round(fonte * 1.1), whiteSpace: "nowrap" }}>
+                <span style={{ fontFamily: paleta.titulo, fontWeight: 800, color: paleta.texto, fontVariantNumeric: "tabular-nums" }}>{partes(l.texto).numero}</span>
+                {partes(l.texto).resto ? <span style={{ fontSize: "0.68em", fontWeight: 600, color: paleta.suave }}>{partes(l.texto).resto}</span> : null}
+                {a.comparando && l.variacao ? <span style={{ marginLeft: "0.4em", fontSize: "0.64em", fontWeight: 700, color: corDaVariacao(l.variacao.tom, paleta) }}>{l.variacao.pct ?? l.variacao.texto}</span> : null}
+              </Linha>
             </div>
           </div>
         ))}

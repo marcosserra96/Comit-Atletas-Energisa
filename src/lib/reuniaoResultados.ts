@@ -650,6 +650,12 @@ export function acrescentarAoRoteiro<T extends Pick<ReuniaoResultadosDoc, "secoe
  * Slide personalizado com uma análise (vindo da tela de Análises): o nome no
  * título e a análise ocupando o resto. Entra antes do encerramento.
  */
+/** Fonte do título do slide de análise para caber numa linha de 1664 px (fonte condensada, em maiúsculas). */
+export function tamanhoDoTitulo(texto: string) {
+  const n = texto.length;
+  return n <= 18 ? 120 : n <= 26 ? 100 : n <= 34 ? 84 : n <= 44 ? 68 : 56;
+}
+
 export function acrescentarAnalise<T extends Pick<ReuniaoResultadosDoc, "secoes" | "livres">>(reuniao: T, analise: { consulta: string; nome: string }): { reuniao: T; id: string } {
   const secoes = [...reuniao.secoes];
   const i = secoes.findIndex((x) => x.tipo === "app" || x.tipo === "obrigado");
@@ -657,7 +663,8 @@ export function acrescentarAnalise<T extends Pick<ReuniaoResultadosDoc, "secoes"
   const titulo = base.elementos?.[0];
   const nome = analise.nome.trim().slice(0, 80);
   const elementos: ElementoSlide[] = [
-    ...(titulo && titulo.tipo === "texto" ? [{ ...titulo, texto: nome || "Análise" }] : []),
+    // O título ocupa a largura toda numa linha: nomes longos ("Atletas por faixa de aderência") com fonte menor.
+    ...(titulo && titulo.tipo === "texto" ? [{ ...titulo, texto: nome || "Análise", l: 1664, a: 150, tamanho: tamanhoDoTitulo(nome || "Análise") }] : []),
     { ...novoElemento("analise", { consulta: analise.consulta, nome }), x: 128, y: 250, l: 1664, a: 700, mostrarTitulo: false } as ElementoSlide,
   ];
   const livre: SlideLivre = { ...base, elementos };
