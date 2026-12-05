@@ -17,7 +17,7 @@ export const MAX_ELEMENTOS = 40;
 export const MAX_FOTOS_GRUPO = 24;
 const TAMANHO_MINIMO = 24;
 
-export type TipoElemento = "texto" | "imagem" | "forma" | "atleta" | "numero" | "ranking" | "fotos" | "analise";
+export type TipoElemento = "texto" | "lista" | "imagem" | "forma" | "atleta" | "numero" | "ranking" | "fotos" | "analise";
 export type EfeitoEntrada = "nenhum" | "aparece" | "subir" | "esquerda" | "direita" | "zoom";
 /** "abrir": entra quando o slide abre; "clique": no próximo clique; "junto": com o anterior. */
 export type QuandoEntra = "abrir" | "clique" | "junto";
@@ -59,6 +59,23 @@ export interface ElementoTexto extends Caixa {
   /** Preenchimento atrás do texto (null = sem). */
   fundo: string | null;
 }
+
+export interface ElementoLista extends Caixa {
+  tipo: "lista";
+  itens: string[];
+  /** Número grande (como no slide de regras), bolinha, check, seta ou nada. */
+  marcador: "numero" | "bolinha" | "check" | "seta" | "nenhum";
+  tamanho: number;
+  /** null = automática. */
+  cor: string | null;
+  corMarcador: string | null;
+  /** Linha fina entre os itens. */
+  separador: boolean;
+  /** "clique": um item por clique; "sequencia": entram um depois do outro sozinhos. */
+  itemAItem: "nao" | "clique" | "sequencia";
+}
+
+export const MAX_ITENS_LISTA = 12;
 
 export interface ElementoImagem extends Caixa {
   tipo: "imagem";
@@ -129,7 +146,7 @@ export interface ElementoAnalise extends Caixa {
   cor: string | null;
 }
 
-export type ElementoSlide = ElementoTexto | ElementoImagem | ElementoForma | ElementoAtleta | ElementoNumero | ElementoRanking | ElementoFotos | ElementoAnalise;
+export type ElementoSlide = ElementoTexto | ElementoLista | ElementoImagem | ElementoForma | ElementoAtleta | ElementoNumero | ElementoRanking | ElementoFotos | ElementoAnalise;
 
 /** Mesma regra das análises salvas: só o "?…" da URL, curto e sem caracteres estranhos. */
 export const consultaValida = (v: unknown): v is string => typeof v === "string" && v.length <= 1000 && /^\?[\w%=&.,~+-]*$/.test(v);
@@ -147,6 +164,7 @@ export const FUNDO_PADRAO: FundoPersonalizado = { tipo: "claro", cor: "#0b2c5f",
 
 export const NOMES_ELEMENTO: Record<TipoElemento, string> = {
   texto: "Texto",
+  lista: "Lista",
   imagem: "Imagem",
   forma: "Forma",
   atleta: "Atleta",
@@ -185,6 +203,8 @@ export function novoElemento(tipo: TipoElemento, extra: { imagemId?: string; pro
       return extra.titulo
         ? { ...centro(1200, 160), tipo, texto: "Título", fonte: "titulo", tamanho: 120, cor: null, negrito: true, italico: false, caixaAlta: true, alinhar: "esquerda", vertical: "meio", fundo: null }
         : { ...centro(900, 140), tipo, texto: "Escreva aqui", fonte: "texto", tamanho: 44, cor: null, negrito: false, italico: false, caixaAlta: false, alinhar: "esquerda", vertical: "topo", fundo: null };
+    case "lista":
+      return { ...centro(1100, 480), tipo, itens: ["Primeiro item", "Segundo item", "Terceiro item"], marcador: "numero", tamanho: 44, cor: null, corMarcador: null, separador: true, itemAItem: "clique" };
     case "imagem": {
       const p = extra.proporcao && Number.isFinite(extra.proporcao) ? Math.min(4, Math.max(0.25, extra.proporcao)) : 16 / 9;
       const l = p >= 1 ? 800 : Math.round(600 * p);
@@ -241,7 +261,7 @@ function validarEntrada(v: unknown): EntradaElemento | undefined {
 export function validarElemento(v: unknown): ElementoSlide | null {
   if (!v || typeof v !== "object") return null;
   const e = v as Record<string, unknown>;
-  const tipo = um(e.tipo, ["texto", "imagem", "forma", "atleta", "numero", "ranking", "fotos", "analise"] as const, "texto");
+  const tipo = um(e.tipo, ["texto", "lista", "imagem", "forma", "atleta", "numero", "ranking", "fotos", "analise"] as const, "texto");
   if (e.tipo !== tipo) return null;
   const entrada = validarEntrada(e.entrada);
   const base = limitarCaixa({
@@ -269,6 +289,18 @@ export function validarElemento(v: unknown): ElementoSlide | null {
         alinhar: um(e.alinhar, ["esquerda", "centro", "direita"] as const, "esquerda"),
         vertical: um(e.vertical, ["topo", "meio", "base"] as const, "topo"),
         fundo: cor(e.fundo),
+      };
+    case "lista":
+      return {
+        ...caixa,
+        tipo,
+        itens: (Array.isArray(e.itens) ? e.itens : []).filter((x): x is string => typeof x === "string").slice(0, MAX_ITENS_LISTA).map((x) => x.slice(0, 200)),
+        marcador: um(e.marcador, ["numero", "bolinha", "check", "seta", "nenhum"] as const, "numero"),
+        tamanho: Math.round(num(e.tamanho, 12, 160, 44)),
+        cor: cor(e.cor),
+        corMarcador: cor(e.corMarcador),
+        separador: e.separador !== false,
+        itemAItem: um(e.itemAItem, ["nao", "clique", "sequencia"] as const, "nao"),
       };
     case "imagem":
       return { ...caixa, tipo, imagemId: typeof e.imagemId === "string" && e.imagemId.length < 60 ? e.imagemId : null, ajuste: um(e.ajuste, ["cobrir", "conter"] as const, "cobrir"), raio: Math.round(num(e.raio, 0, 9999, 0)) };
@@ -341,12 +373,15 @@ export interface Entrou {
   /** Atraso (ms) dentro do passo. */
   atraso: number;
   efeito: EfeitoEntrada;
+  /** Lista item a item: quando cada item entra. */
+  itens?: { passo: number; atraso: number }[];
 }
 
 export const ATRASO_ENTRE_ELEMENTOS = 150;
+export const ATRASO_ENTRE_ITENS = 280;
 
 /** Elemento que tem animação (efeito ou espera um clique). */
-export const temEntrada = (el: Pick<ElementoSlide, "entrada">) => !!el.entrada && (el.entrada.efeito !== "nenhum" || el.entrada.quando !== "abrir");
+export const temEntrada = (el: ElementoSlide) => (el.tipo === "lista" && el.itemAItem !== "nao" && el.itens.length > 0) || (!!el.entrada && (el.entrada.efeito !== "nenhum" || el.entrada.quando !== "abrir"));
 
 /** Os animados, na ordem de entrada: a ordem escolhida e, depois, a de criação. */
 export function ordemDasEntradas(elementos: readonly ElementoSlide[], ordem: readonly string[] | undefined): ElementoSlide[] {
@@ -365,7 +400,20 @@ export function calcularEntradas(elementos: readonly ElementoSlide[], ordem?: re
   let noPasso = 0;
   let abrindo = 0;
   for (const el of ordemDasEntradas(elementos, ordem)) {
-    const { efeito, quando } = el.entrada!;
+    const { efeito: efeitoBruto, quando } = el.entrada ?? { efeito: "nenhum" as const, quando: "abrir" as const };
+    const porItem = el.tipo === "lista" && el.itemAItem !== "nao" && el.itens.length > 0 ? el.itemAItem : null;
+    // Item a item sem efeito escolhido: os itens sobem (sem efeito não dá para ver a entrada).
+    const efeito = porItem && efeitoBruto === "nenhum" ? "subir" : efeitoBruto;
+    if (porItem === "clique" && el.tipo === "lista") {
+      // Cada item, um clique (como "por parágrafo" no PowerPoint).
+      const itens = el.itens.map(() => {
+        passo += 1;
+        return { passo, atraso: 0 };
+      });
+      porId.set(el.id, { passo: itens[0].passo, atraso: 0, efeito, itens });
+      noPasso = 1;
+      continue;
+    }
     if (quando === "clique") {
       passo += 1;
       noPasso = 0;
@@ -377,6 +425,12 @@ export function calcularEntradas(elementos: readonly ElementoSlide[], ordem?: re
     } else {
       porId.set(el.id, { passo: 0, atraso: abrindo * ATRASO_ENTRE_ELEMENTOS, efeito });
       abrindo += 1;
+    }
+    if (porItem === "sequencia" && el.tipo === "lista") {
+      const e = porId.get(el.id)!;
+      e.itens = el.itens.map((_, i) => ({ passo: e.passo, atraso: e.atraso + i * ATRASO_ENTRE_ITENS }));
+      if (e.passo === 0) abrindo += el.itens.length;
+      else noPasso += el.itens.length;
     }
   }
   return { porId, passos: passo };
@@ -578,6 +632,7 @@ export const usaNumerosDoAno = (elementos: readonly ElementoSlide[]) => elemento
 export function nomeDoElemento(el: ElementoSlide, nomeDoAtleta?: (id: string) => string | undefined) {
   const base = NOMES_ELEMENTO[el.tipo];
   if (el.tipo === "texto") return `${el.fonte === "titulo" ? "Título" : "Texto"} · ${el.texto.replace(/\s+/g, " ").trim().slice(0, 28) || "vazio"}`;
+  if (el.tipo === "lista") return `${base} · ${el.itens.length} ${el.itens.length === 1 ? "item" : "itens"}`;
   if (el.tipo === "atleta") return `${base} · ${(el.atletaId && nomeDoAtleta?.(el.atletaId)) || "escolher"}`;
   if (el.tipo === "numero") return `${base} · ${el.rotulo.trim() || rotuloDoNumero(el.dado, el.equipe)}`;
   if (el.tipo === "ranking") return `${base} · ${NOME_EQUIPE[el.equipe]}`;

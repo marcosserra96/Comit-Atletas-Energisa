@@ -213,3 +213,28 @@ test("roteiro: slide personalizado sai com os números, conta os cliques e salva
     assert.equal(l.fundo?.imagemId, "fundo1");
   }
 });
+
+test("lista item a item: um clique por item, em sequência no mesmo passo, e valida os itens", () => {
+  const titulo = el("texto", { id: "t", entrada: { efeito: "subir", quando: "clique" } });
+  const lista = el("lista", { id: "l", itens: ["a", "b", "c"], itemAItem: "clique" });
+  const depois = el("forma", { id: "f", entrada: { efeito: "zoom", quando: "clique" } });
+  const { porId, passos } = calcularEntradas([titulo, lista, depois]);
+  assert.equal(passos, 5);
+  assert.deepEqual(porId.get("l")?.itens?.map((i) => i.passo), [2, 3, 4]);
+  assert.equal(porId.get("l")?.efeito, "subir");
+  assert.equal(porId.get("f")?.passo, 5);
+
+  const seq = el("lista", { id: "s", itens: ["a", "b"], itemAItem: "sequencia", entrada: { efeito: "esquerda", quando: "abrir" } });
+  const r = calcularEntradas([seq]);
+  assert.equal(r.passos, 0);
+  assert.deepEqual(r.porId.get("s")?.itens, [{ passo: 0, atraso: 0 }, { passo: 0, atraso: 280 }]);
+
+  const [v] = validarElementos([{ ...lista, itens: ["x".repeat(300), 5, ...Array(20).fill("i")], marcador: "estrela", itemAItem: "voando" }]);
+  assert.equal(v.tipo, "lista");
+  if (v.tipo === "lista") {
+    assert.equal(v.itens.length, 12);
+    assert.equal(v.itens[0].length, 200);
+    assert.equal(v.marcador, "numero");
+    assert.equal(v.itemAItem, "nao");
+  }
+});
