@@ -50,6 +50,18 @@ export const salvarReuniao = (reuniao: Omit<ReuniaoResultadosDoc, "id"> & { id?:
     body: JSON.stringify({ ...reuniao, ...(opcoes.base ? { base: opcoes.base } : {}), ...(opcoes.forcar ? { forcar: true } : {}) }),
   });
 
+export interface PresencaNaReuniao {
+  uid: string;
+  nome: string;
+  secao: string | null;
+}
+
+/** Edição ao mesmo tempo: registra onde esta pessoa está e diz se a reunião mudou e quem mais está nela. */
+export const sincronizarReuniao = (id: string, versao: string | null, secao: string | null) =>
+  api<{ atualizadoEm: string | null; atualizadoPorNome: string | null; mudou: boolean; presentes: PresencaNaReuniao[] }>(
+    `/api/reunioes-resultados/sync?id=${encodeURIComponent(id)}${versao ? `&versao=${encodeURIComponent(versao)}` : ""}${secao ? `&secao=${encodeURIComponent(secao)}` : ""}`,
+  );
+
 /** Uma reunião, como está agora no servidor. */
 export const buscarReuniao = (id: string) =>
   api<{ reuniao: ReuniaoResultadosDoc }>(`/api/reunioes-resultados?id=${encodeURIComponent(id)}`).then((r) => r.reuniao);

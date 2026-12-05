@@ -13,6 +13,31 @@ export interface SecaoDoPainel {
   ativo: boolean;
   /** Slides que a seção gera agora (índices na apresentação). */
   slides: { indice: number; chave: string; rotulo: string }[];
+  /** Outras pessoas com este slide aberto agora (edição ao mesmo tempo). */
+  quem?: { uid: string; nome: string; cor: string }[];
+}
+
+/** Bolinhas com as iniciais de quem está no slide. */
+export function QuemEsta({ quem, tamanho = "sm" }: { quem: { uid: string; nome: string; cor: string }[]; tamanho?: "sm" | "md" }) {
+  return (
+    <span className="flex -space-x-1.5">
+      {quem.slice(0, 4).map((p) => (
+        <span
+          key={p.uid}
+          title={`${p.nome} está aqui`}
+          className={cn("flex items-center justify-center rounded-full font-bold text-white ring-2 ring-bg-card", tamanho === "sm" ? "size-5 text-[9px]" : "size-7 text-[11px]")}
+          style={{ background: p.cor }}
+        >
+          {p.nome
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((x) => x[0]?.toUpperCase())
+            .join("")}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 const soNaVertical: Modifier = ({ transform }) => ({ ...transform, x: 0 });
@@ -133,6 +158,11 @@ function Secao({
                       <span className="absolute right-1 top-1 flex gap-1">
                         {ocultar}
                         {alca}
+                      </span>
+                    ) : null}
+                    {k === 0 && secao.quem?.length ? (
+                      <span className="pointer-events-none absolute bottom-1 left-7">
+                        <QuemEsta quem={secao.quem} />
                       </span>
                     ) : null}
                   </li>
