@@ -1664,7 +1664,7 @@ export default function ReuniaoResultadosPage() {
             : "lg:grid-cols-[196px_minmax(0,1fr)] lg:max-[1439px]:grid-cols-[150px_minmax(0,1fr)]",
         )}
       >
-        <aside aria-label="Slides" className="order-last -mx-1 px-1 py-1 lg:order-none lg:min-h-0 lg:overflow-y-auto">
+        <aside aria-label="Slides" className="relative order-last -mx-1 px-1 py-1 lg:order-none lg:min-h-0 lg:overflow-y-auto">
           {calculo && rascunho ? (
             <PainelDeSlides
               secoes={secoesDoPainel}
@@ -1826,7 +1826,9 @@ export default function ReuniaoResultadosPage() {
                 <X className="size-4" aria-hidden="true" />
               </button>
             </header>
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            {/* relative: campos escondidos (sr-only, como os de escolher arquivo) se posicionam aqui dentro.
+                Sem isso, eles se posicionam pela página e, no fim do painel, faziam a página inteira rolar. */}
+            <div className="relative min-h-0 flex-1 overflow-y-auto p-3">
               {!secaoAtual.ativo ? <p className="mb-3 rounded-[var(--radius-sm)] bg-bg-inset px-2.5 py-2 text-xs text-text-light">Oculto na apresentação. Use Início → Mostrar para incluir.</p> : null}
               {quemMaisEsta.some((p) => p.secao === secaoAtual.id) ? (
                 <p className="mb-3 flex items-center gap-2 rounded-[var(--radius-sm)] bg-primary-subtle/60 px-2.5 py-2 text-xs text-text">
