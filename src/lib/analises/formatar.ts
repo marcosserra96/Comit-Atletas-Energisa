@@ -23,6 +23,7 @@ export function formatVariacao(medida: Medida, atual: number | null | undefined,
 /** "Treinos por atleta", "Treinos (média por atleta) por mês e equipe". */
 export function tituloDaAnalise(e: Pick<EscolhaAnalise, "medida" | "modo" | "linhas" | "colunas">) {
   const medida = MEDIDAS[e.medida];
+  if (e.linhas === "faixa") return `Atletas por faixa de ${medida.curto}${e.colunas ? ` e ${DIMENSOES[e.colunas].curto}` : ""}`;
   const modoMedia = e.modo === "media" && medida.agregacao === "soma" && e.linhas !== "atleta";
   return `${medida.rotulo}${modoMedia ? " (média por atleta)" : ""} por ${DIMENSOES[e.linhas].curto}${e.colunas ? ` e ${DIMENSOES[e.colunas].curto}` : ""}`;
 }
@@ -35,7 +36,7 @@ export function filtrosDaAnalise(e: EscolhaAnalise, criterioNome?: string) {
     e.sexo !== "todos" ? (e.sexo === "F" ? "feminino" : "masculino") : null,
     criterioNome ? `critério ${criterioNome}` : null,
     e.tipo ? `lançados como ${tipoLancamentoLabel[e.tipo]}` : null,
-    e.minimo != null ? `a partir de ${formatValor(e.medida, e.minimo)}` : null,
-    e.top != null ? `top ${e.top}` : null,
+    e.minimo != null && e.linhas !== "faixa" ? `a partir de ${formatValor(e.medida, e.minimo)}` : null,
+    e.top != null && e.linhas !== "faixa" ? `top ${e.top}` : null,
   ].filter((x): x is string => !!x);
 }
