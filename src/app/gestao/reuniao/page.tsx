@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, Timestamp, updateDoc } from "firebase/firestore";
-import { AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, Palette, Pencil, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
+import { AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, Palette, Pencil, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
+import { useMediaQuery, TELA_BAIXA } from "@/lib/layout/useMediaQuery";
+import { usePedirMenuRecolhido } from "@/lib/layout/menuRecolhido";
 import { db } from "@/lib/firebase";
 import { useActiveSession } from "@/lib/session/SessionProvider";
 import { useToast } from "@/components/ui/Toast";
@@ -333,6 +335,9 @@ export default function ReuniaoResultadosPage() {
   const [textoNoSlide, setTextoNoSlide] = useState<{ secao: string | null; id: string | null }>({ secao: null, id: null });
   // Escolhendo partes para esconder (chave do slide), num slide pronto.
   const [escondendo, setEscondendo] = useState<string | null>(null);
+  // Notebook: menu do portal recolhido no editor e anotações numa linha (abrem no clique).
+  const telaBaixa = useMediaQuery(TELA_BAIXA);
+  const [notasAbertas, setNotasAbertas] = useState(false);
   const [assistente, setAssistente] = useState({ aberto: false, versao: 0 });
   // Antes de apresentar com pontos de atenção: pergunta uma vez por reunião aberta.
   const [revisao, setRevisao] = useState<number | null>(null);
@@ -960,6 +965,7 @@ export default function ReuniaoResultadosPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idEditando, secaoParaPresenca]);
+  usePedirMenuRecolhido(!!rascunho);
   const quemMaisEsta = useMemo(
     () => (idEditando && editandoJunto.id === idEditando ? editandoJunto.lista.map((p) => ({ ...p, cor: corDaPessoa(p.uid) })) : []),
     [idEditando, editandoJunto],
@@ -1392,17 +1398,25 @@ export default function ReuniaoResultadosPage() {
 
   return (
     // No computador, a tela inteira cabe na janela (como o PowerPoint): o slide se ajusta ao espaço que sobra.
-    <div className="flex flex-col gap-2.5 lg:h-[calc(100dvh-108px)]">
+    // A margem da página encolhe aqui (cada pixel vai para o slide).
+    <div className="flex flex-col gap-2 lg:-m-3 lg:h-[calc(100dvh-84px)]">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <button type="button" onClick={voltarParaGaleria} className="-ml-1 mb-0.5 inline-flex min-h-7 items-center gap-1 rounded px-1 text-xs font-semibold text-text-light hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-            <ChevronLeft className="size-3.5" aria-hidden="true" />
-            Apresentações
+        {/* Uma linha só: voltar, nome, período e o estado do salvamento. */}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={voltarParaGaleria}
+            title="Voltar para as apresentações"
+            className="flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-text-light hover:bg-bg-inset hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <ChevronLeft className="size-5" aria-hidden="true" />
+            <span className="sr-only">Voltar para as apresentações</span>
           </button>
-          <h1 className="text-lg font-extrabold leading-tight text-text sm:truncate">{rascunho?.titulo ?? "Reunião de resultados"}</h1>
-          <p className="flex flex-wrap items-center gap-x-2 text-sm text-text-light">
-            <span>{rascunho ? `${rascunho.periodo.nome} · ${formatShortDate(rascunho.periodo.inicio)} a ${formatShortDate(rascunho.periodo.fim)}` : "Carregando…"}</span>
-            {calculo ? <span>· {plural(total, "slide")}</span> : null}
+          <div className="min-w-0">
+          <h1 className="truncate text-base font-extrabold leading-tight text-text" title={rascunho?.titulo}>{rascunho?.titulo ?? "Reunião de resultados"}</h1>
+          <p className="flex min-w-0 items-center gap-x-1.5 overflow-hidden whitespace-nowrap text-xs text-text-light">
+            <span className="truncate">{rascunho ? `${rascunho.periodo.nome} · ${formatShortDate(rascunho.periodo.inicio)} a ${formatShortDate(rascunho.periodo.fim)}` : "Carregando…"}</span>
+            {calculo ? <span className="shrink-0">· {plural(total, "slide")}</span> : null}
             {rascunho?.numerosAte ? (
               <button type="button" onClick={() => setJanela("numeros")} className="inline-flex items-center gap-1 font-medium text-text-secondary hover:text-text hover:underline" title="Os slides usam os lançamentos até este momento">
                 · <Lock className="size-3.5" aria-hidden="true" /> Números de {quandoFechou(rascunho.numerosAte)}
@@ -1440,6 +1454,7 @@ export default function ReuniaoResultadosPage() {
               </span>
             ) : null}
           </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center rounded-[var(--radius)] border border-border">
@@ -1640,7 +1655,15 @@ export default function ReuniaoResultadosPage() {
         )}
       </FaixaDeOpcoes>
 
-      <div className={cn("grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1", editando && secaoAtual ? "lg:grid-cols-[196px_minmax(0,1fr)_minmax(320px,380px)]" : "lg:grid-cols-[196px_minmax(0,1fr)]")}>
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1",
+          // Notebook: miniaturas e painel mais estreitos, para sobrar mais slide.
+          editando && secaoAtual
+            ? "lg:grid-cols-[196px_minmax(0,1fr)_minmax(320px,380px)] lg:max-[1439px]:grid-cols-[150px_minmax(0,1fr)_300px]"
+            : "lg:grid-cols-[196px_minmax(0,1fr)] lg:max-[1439px]:grid-cols-[150px_minmax(0,1fr)]",
+        )}
+      >
         <aside aria-label="Slides" className="order-last -mx-1 px-1 py-1 lg:order-none lg:min-h-0 lg:overflow-y-auto">
           {calculo && rascunho ? (
             <PainelDeSlides
@@ -1757,11 +1780,30 @@ export default function ReuniaoResultadosPage() {
               Esta seção não tem slide agora (por exemplo, ninguém fez aniversário no período).
             </div>
           )}
-          {slideAtual ? (
+          {slideAtual && telaBaixa && !notasAbertas ? (
+            // Notebook: as anotações viram uma linha; abrem quando precisa.
+            <button
+              type="button"
+              onClick={() => setNotasAbertas(true)}
+              className="flex min-h-8 shrink-0 items-center gap-1.5 self-start rounded-[var(--radius-sm)] px-1.5 text-xs font-semibold text-text-light hover:bg-bg-inset hover:text-text"
+            >
+              <NotebookPen className="size-3.5" aria-hidden="true" />
+              {notaDoSlide(indiceAtual).trim() ? <span className="max-w-[40ch] truncate font-normal">Anotações: {notaDoSlide(indiceAtual).trim()}</span> : "Anotações do apresentador"}
+              <ChevronDown className="size-3.5" aria-hidden="true" />
+            </button>
+          ) : slideAtual ? (
             <div className="flex shrink-0 flex-col gap-1">
-              <label htmlFor="notas-slide" className="text-xs font-semibold text-text-light">
-                Anotações do apresentador <span className="font-normal text-text-muted">· só aparecem na sua tela, valem para toda a seção</span>
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="notas-slide" className="text-xs font-semibold text-text-light">
+                  Anotações do apresentador <span className="font-normal text-text-muted">· só aparecem na sua tela, valem para toda a seção</span>
+                </label>
+                {telaBaixa ? (
+                  <button type="button" onClick={() => setNotasAbertas(false)} className="flex size-7 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text" title="Recolher as anotações">
+                    <ChevronUp className="size-4" aria-hidden="true" />
+                    <span className="sr-only">Recolher as anotações</span>
+                  </button>
+                ) : null}
+              </div>
               <textarea
                 id="notas-slide"
                 rows={2}
