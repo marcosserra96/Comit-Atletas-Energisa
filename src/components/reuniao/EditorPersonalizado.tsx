@@ -104,6 +104,7 @@ export function CamadaDeEdicao({
   editandoTexto,
   onEditarTexto,
   onMudar,
+  transparente = false,
 }: {
   elementos: readonly ElementoSlide[];
   selecionado: string | null;
@@ -111,6 +112,8 @@ export function CamadaDeEdicao({
   editandoTexto: string | null;
   onEditarTexto: (id: string) => void;
   onMudar: (elementos: ElementoSlide[]) => void;
+  /** Slide pronto: só os elementos pegam o mouse; o resto passa para o slide (textos editáveis). */
+  transparente?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [k, setK] = useState(1);
@@ -202,12 +205,14 @@ export function CamadaDeEdicao({
       ref={ref}
       aria-hidden="true"
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || transparente) return;
         e.stopPropagation();
         onSelecionar(null);
       }}
-      onClick={(e) => e.stopPropagation()}
-      style={{ position: "absolute", inset: 0, pointerEvents: editandoTexto ? "none" : "auto" }}
+      onClick={(e) => {
+        if (!transparente) e.stopPropagation();
+      }}
+      style={{ position: "absolute", inset: 0, pointerEvents: editandoTexto || transparente ? "none" : "auto" }}
     >
       {elementos.map((el) => {
         const r = caixa(el);
@@ -221,6 +226,7 @@ export function CamadaDeEdicao({
             onPointerCancel={() => soltar(true)}
             onPointerEnter={() => setSobre(el.id)}
             onPointerLeave={() => setSobre((s) => (s === el.id ? null : s))}
+            onClick={(e) => e.stopPropagation()}
             onDoubleClick={(e) => {
               e.stopPropagation();
               if (el.tipo === "texto") onEditarTexto(el.id);
@@ -286,6 +292,86 @@ export function CamadaDeEdicao({
           }}
         />
       ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Esconder partes de um slide pronto                                   */
+/* ------------------------------------------------------------------ */
+
+/** A raiz do desenho do slide (dentro da camada, quando ela existe). */
+function raizDoSlide(camada: HTMLElement | null): HTMLElement | null {
+  const primeiro = camada?.parentElement?.firstElementChild as HTMLElement | null;
+  if (!primeiro || primeiro === camada) return null;
+  return primeiro.hasAttribute("data-camada") ? (primeiro.firstElementChild as HTMLElement | null) : primeiro;
+}
+
+/**
+ * A "parte" sob o mouse: sobe do elemento apontado até o maior bloco que ainda
+ * é uma parte (menos de 45% do slide). Devolve o caminho de índices a partir da
+ * raiz, o mesmo que o slide usa para esconder.
+ */
+export function parteSobOMouse(raiz: HTMLElement, x: number, y: number): { caminho: string; caixa: DOMRect } | null {
+  const area = raiz.getBoundingClientRect();
+  const total = area.width * area.height;
+  const alvo = document.elementsFromPoint(x, y).find((el) => el !== raiz && raiz.contains(el) && !el.closest("[data-camada-extras]")) as HTMLElement | undefined;
+  if (!alvo) return null;
+  const cadeia: HTMLElement[] = [];
+  for (let n: HTMLElement | null = alvo; n && n !== raiz; n = n.parentElement) cadeia.push(n);
+  const fracao = (n: HTMLElement) => {
+    const r = n.getBoundingClientRect();
+    return (r.width * r.height) / total;
+  };
+  let escolhido: HTMLElement | null = null;
+  for (const n of cadeia) if (fracao(n) <= 0.45) escolhido = n;
+  if (!escolhido) {
+    // Tudo grande (fundo, moldura): só aceita o próprio alvo se não for o fundo inteiro.
+    if (fracao(alvo) > 0.85) return null;
+    escolhido = alvo;
+  }
+  const indices: number[] = [];
+  for (let n: HTMLElement = escolhido; n !== raiz; n = n.parentElement!) indices.unshift(Array.prototype.indexOf.call(n.parentElement!.children, n));
+  return { caminho: indices.join("."), caixa: escolhido.getBoundingClientRect() };
+}
+
+export function EscolherPartes({ ocultos, onAlternar }: { ocultos: readonly string[]; onAlternar: (caminho: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [realce, setRealce] = useState<{ caminho: string; x: number; y: number; l: number; a: number } | null>(null);
+  const achar = (e: { clientX: number; clientY: number }) => {
+    const camada = ref.current;
+    const raiz = raizDoSlide(camada);
+    if (!camada || !raiz) return null;
+    // A camada fica por cima: some por um instante para achar o que está embaixo.
+    camada.style.pointerEvents = "none";
+    const p = parteSobOMouse(raiz, e.clientX, e.clientY);
+    camada.style.pointerEvents = "auto";
+    if (!p) return null;
+    const base = camada.getBoundingClientRect();
+    const k = base.width / LARGURA_SLIDE || 1;
+    return { caminho: p.caminho, x: (p.caixa.left - base.left) / k, y: (p.caixa.top - base.top) / k, l: p.caixa.width / k, a: p.caixa.height / k };
+  };
+  const oculto = realce ? ocultos.includes(realce.caminho) : false;
+  return (
+    <div
+      ref={ref}
+      aria-hidden="true"
+      onPointerMove={(e) => setRealce(achar(e))}
+      onPointerLeave={() => setRealce(null)}
+      onClick={(e) => {
+        e.stopPropagation();
+        const p = achar(e);
+        if (p) onAlternar(p.caminho);
+      }}
+      style={{ position: "absolute", inset: 0, cursor: realce ? "pointer" : "default" }}
+    >
+      {realce ? (
+        <div style={{ position: "absolute", left: realce.x, top: realce.y, width: realce.l, height: realce.a, pointerEvents: "none", outline: "4px solid #e0457b", outlineOffset: 4, borderRadius: 6, background: "rgba(224,69,123,.08)" }}>
+          <span style={{ position: "absolute", left: 0, top: -48, padding: "6px 12px", borderRadius: 8, background: "#e0457b", color: "#fff", fontSize: 22, fontWeight: 700, whiteSpace: "nowrap", fontFamily: "system-ui, sans-serif" }}>
+            {oculto ? "Clique para mostrar" : "Clique para esconder"}
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -563,12 +649,15 @@ export function PainelPersonalizado({
   selecionado,
   onSelecionar,
   onChange,
+  camada,
 }: {
-  livre: SlideLivre;
+  livre: Pick<SlideLivre, "id" | "elementos" | "fundo" | "ordemEntrada">;
   atletas: AtletaDoc[] | null;
   selecionado: string | null;
   onSelecionar: (id: string | null) => void;
-  onChange: (l: SlideLivre) => void;
+  onChange: (l: Pick<SlideLivre, "id" | "elementos" | "fundo" | "ordemEntrada">) => void;
+  /** Slide pronto: sem fundo próprio; no lugar, as partes do slide que dá para esconder. */
+  camada?: ReactNode;
 }) {
   const { show } = useToast();
   const elementos = useMemo(() => livre.elementos ?? [], [livre.elementos]);
@@ -717,6 +806,7 @@ export function PainelPersonalizado({
         />
       ) : (
         <>
+          {camada ?? (
           <Secao titulo="Fundo">
             <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Fundo">
               {(
@@ -758,6 +848,7 @@ export function PainelPersonalizado({
               </div>
             ) : null}
           </Secao>
+          )}
 
           <Secao titulo={`No slide · ${elementos.length}`}>
             {elementos.length === 0 ? (

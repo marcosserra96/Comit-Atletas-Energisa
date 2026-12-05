@@ -109,6 +109,8 @@ function useEntrada() {
 /** Paletas do slide personalizado neste estilo. */
 const SEM_FOTO = `linear-gradient(160deg, ${E.azulClaro}, ${E.azul})`;
 const PALETA_CLARA: PaletaLivre = { escuro: false, texto: E.navy, suave: E.cinza, acento: E.azul, destaque: E.lime, cartao: "#ffffff", sombra: "0 18px 40px rgba(7,27,54,.12)", titulo: DISPLAY, pesoTitulo: 800, corpo: TEXTO, semFoto: SEM_FOTO };
+/** Paleta dos elementos acrescentados por cima de um slide pronto. */
+export const paletaEsportiva = (escuro: boolean) => (escuro ? PALETA_ESCURA : PALETA_CLARA);
 const PALETA_ESCURA: PaletaLivre = { escuro: true, texto: "#ffffff", suave: "rgba(255,255,255,.75)", acento: E.lime, destaque: E.lime, cartao: "rgba(255,255,255,.09)", sombra: "none", titulo: DISPLAY, pesoTitulo: 800, corpo: TEXTO, semFoto: SEM_FOTO };
 
 // ---------------- peças ----------------

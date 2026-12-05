@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { Award, BarChart3, Bold, ImagePlus, Images, LayoutTemplate, Mic, Shapes, Sparkles, TrendingUp, Trophy, Type } from "lucide-react";
+import { Award, BarChart3, Bold, Check, EyeOff, ImagePlus, Images, LayoutTemplate, Mic, Shapes, Sparkles, TrendingUp, Trophy, Type } from "lucide-react";
 import { arrayMove } from "@dnd-kit/sortable";
 import { GRADE_EDITOR } from "@/components/reuniao/estiloEditor";
 import { FormatacaoLivre } from "@/components/reuniao/FormatacaoLivre";
@@ -26,6 +26,7 @@ import {
   type SecaoReuniao,
   type SlideLivre,
   type TipoSecao,
+  type CamadaDoSlide,
 } from "@/lib/reuniaoResultados";
 import { EditorRetrospectiva } from "@/components/reuniao/EditorRetrospectiva";
 import { PainelPersonalizado } from "@/components/reuniao/EditorPersonalizado";
@@ -527,8 +528,63 @@ export function useAcoesDoRoteiro(roteiro: Roteiro, onChange: (r: Partial<Roteir
   };
 }
 
+/** Camada livre do slide aberto (slides prontos): elementos por cima e partes escondidas. */
+export interface CamadaNoEditor {
+  chave: string;
+  valor: CamadaDoSlide;
+  onChange: (c: CamadaDoSlide) => void;
+  escondendo: boolean;
+  onEscondendo: (v: boolean) => void;
+}
+
+/** O painel do slide escolhido e, nos slides prontos, os elementos que dá para pôr por cima. */
+export function EditorDoSlide(props: Parameters<typeof EditorDoSlideBase>[0] & { camada?: CamadaNoEditor }) {
+  const { camada, ...resto } = props;
+  if (!camada) return <EditorDoSlideBase {...resto} />;
+  const ocultos = camada.valor.ocultos ?? [];
+  return (
+    <div className="flex flex-col gap-6">
+      <EditorDoSlideBase {...resto} />
+      <section className="flex flex-col gap-4 border-t border-border pt-5" aria-label="Personalizar este slide">
+        <div>
+          <h3 className="text-sm font-bold text-text">Personalizar este slide</h3>
+          <p className="text-xs text-text-light [text-wrap:pretty]">Ponha textos, imagens, listas e blocos do portal por cima, ou esconda partes. O resto do slide continua se atualizando sozinho.</p>
+        </div>
+        <PainelPersonalizado
+          livre={{ id: camada.chave, elementos: camada.valor.elementos, ordemEntrada: camada.valor.ordemEntrada }}
+          atletas={props.personalizado?.atletas ?? null}
+          selecionado={props.personalizado?.selecionado ?? null}
+          onSelecionar={props.personalizado?.onSelecionar ?? (() => undefined)}
+          onChange={(l) => camada.onChange({ ...camada.valor, elementos: l.elementos ?? [], ordemEntrada: l.ordemEntrada })}
+          camada={
+            <section className="flex flex-col gap-2.5">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-text-muted">Partes do slide</h3>
+              <Button type="button" size="sm" variant={camada.escondendo ? "primary" : "secondary"} onClick={() => camada.onEscondendo(!camada.escondendo)} className="self-start">
+                {camada.escondendo ? <Check className="size-4" aria-hidden="true" /> : <EyeOff className="size-4" aria-hidden="true" />}
+                {camada.escondendo ? "Pronto" : "Esconder partes"}
+              </Button>
+              <p className="text-xs text-text-light [text-wrap:pretty]">
+                {camada.escondendo
+                  ? "Passe o mouse no slide e clique no que quer esconder. As partes escondidas ficam apagadas aqui; clique de novo para mostrar."
+                  : ocultos.length
+                    ? `${ocultos.length === 1 ? "1 parte escondida" : `${ocultos.length} partes escondidas`}.`
+                    : "Título, rodapé, um bloco de números… some só deste slide."}
+              </p>
+              {ocultos.length > 0 && !camada.escondendo ? (
+                <button type="button" onClick={() => camada.onChange({ ...camada.valor, ocultos: [] })} className="self-start text-xs font-semibold text-primary hover:underline">
+                  Mostrar tudo de novo
+                </button>
+              ) : null}
+            </section>
+          }
+        />
+      </section>
+    </div>
+  );
+}
+
 /** Os campos do slide escolhido: escrito pelo comitê, prêmio ou slide de números. */
-export function EditorDoSlide({
+function EditorDoSlideBase({
   secao,
   roteiro,
   imagens,
@@ -555,7 +611,7 @@ export function EditorDoSlide({
           atletas={personalizado?.atletas ?? null}
           selecionado={personalizado?.selecionado ?? null}
           onSelecionar={personalizado?.onSelecionar ?? (() => undefined)}
-          onChange={(l) => onChange({ livres: roteiro.livres.map((x) => (x.id === l.id ? l : x)) })}
+          onChange={(l) => onChange({ livres: roteiro.livres.map((x) => (x.id === l.id ? { ...x, ...l } : x)) })}
         />
         {tempo}
       </div>
