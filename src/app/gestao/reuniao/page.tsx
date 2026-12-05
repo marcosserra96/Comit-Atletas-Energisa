@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, Timestamp, updateDoc } from "firebase/firestore";
-import { AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, Palette, Pencil, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
+import { AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
 import { useMediaQuery, TELA_BAIXA } from "@/lib/layout/useMediaQuery";
 import { usePedirMenuRecolhido } from "@/lib/layout/menuRecolhido";
 import { db } from "@/lib/firebase";
@@ -89,7 +89,8 @@ import {
   type SlideLivre,
 } from "@/lib/reuniaoResultados";
 import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReuniao";
-import { CamadaDeEdicao, EscolherPartes, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
+import { CamadaDeEdicao, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PropriedadesDoElemento, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
+import { AbaAnimacoes, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar } from "@/components/reuniao/FaixaDoElemento";
 import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
 import { atletasDosElementos, usaNumerosDoAno, validarOrdem, type ElementoSlide } from "@/lib/slidePersonalizado";
 import { analiseParaSlide, type AnaliseNoSlide } from "@/lib/analises/noSlide";
@@ -302,6 +303,30 @@ function ListaDeVerificacoes({ itens }: { itens: ReturnType<typeof verificarAnte
   );
 }
 
+type AbaDoEditor = "arquivo" | "inicio" | "inserir" | "design" | "animacoes" | "apresentacao" | "reuniao" | "formatar";
+
+/** Botão da barra de status (Anotações, Opções do slide, setas). */
+function BotaoDeStatus({ rotulo, ativo, onClick, disabled, children, marca, soIcone }: { rotulo: string; ativo?: boolean; onClick: () => void; disabled?: boolean; children: React.ReactNode; marca?: boolean; soIcone?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={ativo}
+      title={rotulo}
+      aria-label={soIcone ? rotulo : undefined}
+      className={cn(
+        "relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:pointer-events-none disabled:opacity-40 [&>svg]:size-3.5",
+        ativo ? "bg-primary-subtle text-primary" : "text-text-light hover:bg-bg-inset hover:text-text",
+      )}
+    >
+      {children}
+      {soIcone ? null : <span className="hidden sm:inline">{rotulo}</span>}
+      {marca ? <span className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" aria-label="tem anotação" /> : null}
+    </button>
+  );
+}
+
 export default function ReuniaoResultadosPage() {
   const { usuario, uid, atleta: eu } = useActiveSession();
   const podeEnquete = temPermissao(usuario, "pesquisas");
@@ -319,7 +344,9 @@ export default function ReuniaoResultadosPage() {
   const [alterado, setAlterado] = useState(false);
   const [erroSalvar, setErroSalvar] = useState<string | null>(null);
   // Como no PowerPoint: a aba da faixa de opções, se ela está recolhida e o slide escolhido.
-  const [aba, setAba] = useState<"inicio" | "design" | "reuniao" | "arquivo">("inicio");
+  const [aba, setAba] = useState<AbaDoEditor>("inicio");
+  // Aba de contexto "Formatar": aparece ao selecionar um elemento e some ao tirar a seleção.
+  const [formatarAberto, setFormatarAberto] = useState(false);
   const [recolhida, setRecolhida] = useState(false);
   const [selecao, setSelecao] = useState<{ secao: string | null; chave: string | null }>({ secao: null, chave: null });
   const [galeria, setGaleria] = useState(false);
@@ -329,7 +356,13 @@ export default function ReuniaoResultadosPage() {
   const [fechandoNumeros, setFechandoNumeros] = useState(false);
   // O aviso "entraram lançamentos depois do fechamento" pode ser dispensado nesta visita.
   const [avisoMudancasVisto, setAvisoMudancasVisto] = useState<string | null>(null);
+  // Painel de opções à direita, como o painel "Formatar" do PowerPoint: fechado até ser pedido.
   const [editando, setEditando] = useState(false);
+  const [alvoDoPainel, setAlvoDoPainel] = useState<string | null>(null);
+  // O painel mostra a ordem das animações (pedido pela aba Animações) até ser fechado.
+  const [painelDeAnimacao, setPainelDeAnimacao] = useState(false);
+  // Slide novo: escritos e prêmios abrem as opções (precisam ser preenchidos); os outros, não.
+  const abrirOpcoesNoNovo = useRef(false);
   // Slide personalizado: elemento escolhido e texto sendo escrito no slide (valem para a seção onde foram feitos).
   const [elementoEscolhido, setElementoEscolhido] = useState<{ secao: string | null; id: string | null }>({ secao: null, id: null });
   const [textoNoSlide, setTextoNoSlide] = useState<{ secao: string | null; id: string | null }>({ secao: null, id: null });
@@ -337,7 +370,9 @@ export default function ReuniaoResultadosPage() {
   const [escondendo, setEscondendo] = useState<string | null>(null);
   // Notebook: menu do portal recolhido no editor e anotações numa linha (abrem no clique).
   const telaBaixa = useMediaQuery(TELA_BAIXA);
-  const [notasAbertas, setNotasAbertas] = useState(false);
+  // Anotações: abertas por padrão em tela alta; a barra de status mostra e esconde (como no PowerPoint).
+  const [notasEscolha, setNotasAbertas] = useState<boolean | null>(null);
+  const notasAbertas = notasEscolha ?? !telaBaixa;
   const [assistente, setAssistente] = useState({ aberto: false, versao: 0 });
   // Antes de apresentar com pontos de atenção: pergunta uma vez por reunião aberta.
   const [revisao, setRevisao] = useState<number | null>(null);
@@ -916,9 +951,10 @@ export default function ReuniaoResultadosPage() {
   }
 
   const acoes = useAcoesDoRoteiro(rascunho ?? { secoes: [], livres: [] }, (r) => atualizar(r), (secaoId) => {
-    // Slide novo (ou cópia): fica escolhido e o painel de edição abre.
+    // Slide novo (ou cópia): fica escolhido; as opções abrem só quando ele precisa ser preenchido.
     setSelecao({ secao: secaoId, chave: null });
-    setEditando(true);
+    setEditando(abrirOpcoesNoNovo.current);
+    abrirOpcoesNoNovo.current = false;
   });
 
   // Slide escolhido: pela chave; se ela sumiu (números mudaram), o primeiro da seção; senão, o primeiro.
@@ -1007,8 +1043,11 @@ export default function ReuniaoResultadosPage() {
     else novo[chave] = valor;
     atualizar({ textos: novo });
   }
-  function abrirEdicao() {
+  /** Abre o painel de opções, rolando até uma parte dele ("fundo", "animacoes"…). */
+  function abrirPainel(alvo: string | null = null) {
     setEditando(true);
+    setPainelDeAnimacao(alvo === "animacoes");
+    setAlvoDoPainel(alvo === "animacoes" ? null : alvo);
   }
   function excluirSecao(id: string) {
     const i = rascunho?.secoes.findIndex((x) => x.id === id) ?? -1;
@@ -1272,8 +1311,8 @@ export default function ReuniaoResultadosPage() {
   const textoEmEdicao = editavel && textoNoSlide.secao === secaoSelecionada ? textoNoSlide.id : null;
   const escolherElemento = (id: string | null) => {
     setElementoEscolhido({ secao: secaoSelecionada, id });
-    // Mexer no slide abre o painel dele (com o elemento ou, sem seleção, fundo e camadas).
-    setEditando(true);
+    // Selecionar mostra a aba "Formatar" (menos em Animações, onde se escolhe o efeito do selecionado).
+    if (id && aba !== "animacoes") setFormatarAberto(true);
   };
   const escreverNoSlide = (id: string | null) => setTextoNoSlide({ secao: secaoSelecionada, id });
   function mudarLivre(l: SlideLivre) {
@@ -1298,6 +1337,26 @@ export default function ReuniaoResultadosPage() {
     if (!ocultos.includes(caminho) && ocultos.length >= MAX_OCULTOS) return;
     mudarCamada({ ...camadaAtual, ocultos: ocultos.includes(caminho) ? ocultos.filter((x) => x !== caminho) : [...ocultos, caminho] });
   }
+  // As mesmas ações para a faixa de opções (Inserir, Formatar, Animações) e para o painel.
+  const ferramentas = useAcoesDosElementos({
+    livre: livrePersonalizado ?? { id: chaveCamada ?? "-", elementos: elementosNoEditor, ordemEntrada: camadaAtual.ordemEntrada },
+    selecionado: elementoSel,
+    onSelecionar: escolherElemento,
+    onChange: (l) => {
+      if (livrePersonalizado) mudarLivre({ ...livrePersonalizado, ...l });
+      else if (chaveCamada) mudarCamada({ ...camadaAtual, elementos: l.elementos ?? [], ordemEntrada: l.ordemEntrada });
+    },
+  });
+  const abaVisivel: AbaDoEditor = formatarAberto && ferramentas.sel ? "formatar" : aba;
+  // Rola o painel até a parte pedida ("Formatar fundo", "Painel de animação").
+  useEffect(() => {
+    if (!editando || !alvoDoPainel) return;
+    const id = window.requestAnimationFrame(() => {
+      document.querySelector(`[data-painel-do-editor] [data-painel="${alvoDoPainel}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+      setAlvoDoPainel(null);
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [editando, alvoDoPainel]);
   useAtalhosDoPersonalizado({
     ativo: editavel && !escondendoAqui && apresentando === null,
     elementos: elementosNoEditor,
@@ -1511,19 +1570,50 @@ export default function ReuniaoResultadosPage() {
 
       <FaixaDeOpcoes
         abas={[
-          { id: "inicio", rotulo: "Início" },
-          { id: "design", rotulo: "Design" },
-          { id: "reuniao", rotulo: "Reunião", aviso: avisos },
           { id: "arquivo", rotulo: "Arquivo" },
+          { id: "inicio", rotulo: "Início" },
+          { id: "inserir", rotulo: "Inserir" },
+          { id: "design", rotulo: "Design" },
+          { id: "animacoes", rotulo: "Animações" },
+          { id: "apresentacao", rotulo: "Apresentação" },
+          { id: "reuniao", rotulo: "Reunião", aviso: avisos },
+          ...(ferramentas.sel ? [{ id: "formatar" as const, rotulo: "Formatar", contexto: true }] : []),
         ]}
-        aba={aba}
-        onAba={setAba}
+        aba={abaVisivel}
+        onAba={(a) => {
+          setFormatarAberto(a === "formatar");
+          if (a !== "formatar") setAba(a);
+        }}
         recolhida={recolhida}
         onRecolher={mudarRecolhida}
       >
         {!rascunho ? (
           <div className="h-20 animate-pulse rounded-[var(--radius)] bg-bg-inset" />
-        ) : aba === "inicio" ? (
+        ) : abaVisivel === "formatar" ? (
+          <AbaFormatar acoes={ferramentas} onMaisOpcoes={() => abrirPainel("elemento")} />
+        ) : abaVisivel === "inserir" ? (
+          <AbaInserir acoes={editavel && !escondendoAqui ? ferramentas : null} disponivel={editavel && !escondendoAqui} onNovoSlide={() => setGaleria(true)} />
+        ) : abaVisivel === "animacoes" ? (
+          <AbaAnimacoes acoes={editavel ? ferramentas : null} onPainel={() => abrirPainel("animacoes")} />
+        ) : abaVisivel === "apresentacao" ? (
+          <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1">
+            <GrupoDaFaixa nome="Iniciar">
+              <BotaoDaFaixa icone={<MonitorPlay />} rotulo="Do início" onClick={() => pedirApresentacao(0)} disabled={!calculo || total === 0} title="F5" />
+              <BotaoDaFaixa icone={<Play />} rotulo="Deste slide" onClick={() => pedirApresentacao(indiceAtual)} disabled={!calculo || total === 0} title="Shift+F5" />
+            </GrupoDaFaixa>
+            <SeparadorDaFaixa />
+            <GrupoDaFaixa nome="Configurar">
+              <BotaoDaFaixa
+                icone={secaoAtual?.ativo === false ? <Eye /> : <EyeOff />}
+                rotulo={secaoAtual?.ativo === false ? "Mostrar slide" : "Ocultar slide"}
+                onClick={() => secaoAtual && acoes.mostrar(secaoAtual.id, !secaoAtual.ativo)}
+                disabled={!secaoAtual}
+                title="Ocultar na apresentação sem apagar"
+              />
+            </GrupoDaFaixa>
+            {minutosPlanejados ? <p className="hidden self-center text-xs text-text-light sm:block">{String(minutosPlanejados).replace(".", ",")} min planejados no roteiro.</p> : null}
+          </div>
+        ) : abaVisivel === "inicio" ? (
           <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1">
             <GrupoDaFaixa nome="Slides">
               <BotaoDaFaixa icone={<Plus />} rotulo="Novo slide" onClick={() => setGaleria(true)} destaque />
@@ -1538,23 +1628,43 @@ export default function ReuniaoResultadosPage() {
               <BotaoDaFaixa icone={<Trash2 />} rotulo="Excluir" onClick={() => secaoAtual && excluirSecao(secaoAtual.id)} disabled={!secaoAtual || !acoes.podeRemover(secaoAtual.id)} title="Excluir. Os slides automáticos únicos só se ocultam." />
             </GrupoDaFaixa>
             <SeparadorDaFaixa />
-            <GrupoDaFaixa nome="Editar">
-              <BotaoDaFaixa icone={<Pencil />} rotulo={editando ? "Fechar edição" : "Editar slide"} onClick={() => setEditando((e) => !e)} disabled={!secaoAtual} />
-              <BotaoDaFaixa icone={<Palette />} rotulo="Aparência" onClick={() => setAba("design")} />
-            </GrupoDaFaixa>
+            <GrupoFonte el={ferramentas.sel} mudar={(c) => ferramentas.sel && ferramentas.mudar(ferramentas.sel.id, c as Partial<ElementoSlide>)} />
             <SeparadorDaFaixa />
-            <GrupoDaFaixa nome="Reunião">
-              <BotaoDaFaixa icone={<FilePlus2 />} rotulo="Nova apresentação" onClick={criarNova} disabled={!dados.calendario} title="Assistente: tipo, período e reunião da agenda" />
-            </GrupoDaFaixa>
+            <GrupoOrganizar acoes={ferramentas.sel ? ferramentas : null} />
             <SeparadorDaFaixa />
-            <GrupoDaFaixa nome="Apresentar">
-              <BotaoDaFaixa icone={<MonitorPlay />} rotulo="Do início" onClick={() => pedirApresentacao(0)} disabled={!calculo || total === 0} title="F5" />
-              <BotaoDaFaixa icone={<Play />} rotulo="Deste slide" onClick={() => pedirApresentacao(indiceAtual)} disabled={!calculo || total === 0} title="Shift+F5" />
+            <GrupoDaFaixa nome="Slide">
+              <BotaoDaFaixa icone={<PanelRight />} rotulo="Opções do slide" onClick={() => (editando ? setEditando(false) : abrirPainel())} disabled={!secaoAtual} title="Textos, tempo e configurações deste slide" />
             </GrupoDaFaixa>
           </div>
-        ) : aba === "design" ? (
-          <TemaNaFaixa tema={rascunho.tema} onChange={(t) => atualizar({ tema: t })} />
-        ) : aba === "reuniao" ? (
+        ) : abaVisivel === "design" ? (
+          <div className="flex items-stretch gap-x-5 gap-y-3 overflow-x-auto">
+            <div className="min-w-0 shrink-0">
+              <TemaNaFaixa tema={rascunho.tema} onChange={(t) => atualizar({ tema: t })} />
+            </div>
+            {livrePersonalizado || chaveCamada ? (
+              <>
+                <SeparadorDaFaixa />
+                <GrupoDaFaixa nome="Este slide">
+                  {livrePersonalizado ? (
+                    <BotaoDaFaixa icone={<PaintBucket />} rotulo="Formatar fundo" onClick={() => abrirPainel("fundo")} />
+                  ) : (
+                    <>
+                      <BotaoDaFaixa
+                        icone={escondendoAqui ? <Check /> : <EyeOff />}
+                        rotulo={escondendoAqui ? "Pronto" : "Esconder partes"}
+                        onClick={() => setEscondendo(escondendoAqui ? null : chaveCamada)}
+                        title="Clique no slide no título, rodapé ou num bloco para esconder só deste slide"
+                      />
+                      {(camadaAtual.ocultos?.length ?? 0) > 0 && !escondendoAqui ? (
+                        <BotaoDaFaixa icone={<Eye />} rotulo={`Mostrar tudo · ${camadaAtual.ocultos!.length}`} onClick={() => mudarCamada({ ...camadaAtual, ocultos: [] })} />
+                      ) : null}
+                    </>
+                  )}
+                </GrupoDaFaixa>
+              </>
+            ) : null}
+          </div>
+        ) : abaVisivel === "reuniao" ? (
           <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1">
             <GrupoDaFaixa nome="Apresentação">
               <BotaoDaFaixa icone={<FilePlus2 />} rotulo="Nova" onClick={criarNova} disabled={!dados.calendario} title="Assistente: tipo, período e reunião da agenda" />
@@ -1675,7 +1785,7 @@ export default function ReuniaoResultadosPage() {
               onSelecionarSlide={selecionarSlide}
               onAbrir={(i) => {
                 selecionarSlide(i);
-                setEditando(true);
+                abrirPainel();
               }}
               onMostrar={acoes.mostrar}
               onMover={acoes.mover}
@@ -1690,27 +1800,6 @@ export default function ReuniaoResultadosPage() {
         </aside>
 
         <div className="flex min-w-0 flex-col gap-2 lg:min-h-0">
-          <div className="flex shrink-0 items-center justify-between gap-2">
-            <p className="min-w-0 truncate text-sm text-text-light">
-              {slideAtual ? (
-                <>
-                  <span className="font-semibold text-text">Slide {indiceAtual + 1}</span> de {total} · {slideAtual.rotulo}
-                </>
-              ) : secaoAtual && !secaoAtual.ativo ? (
-                <span className="font-semibold text-text">{nomeSecaoAtual} · oculto</span>
-              ) : (
-                "Calculando os resultados…"
-              )}
-            </p>
-            <div className="flex shrink-0 items-center gap-1">
-              <Button size="sm" variant="ghost" onClick={() => irPorSeta(-1)} disabled={!calculo || indiceAtual <= 0} aria-label="Slide anterior">
-                <ChevronLeft className="size-4" aria-hidden="true" />
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => irPorSeta(1)} disabled={!calculo || indiceAtual >= total - 1} aria-label="Próximo slide">
-                <ChevronRight className="size-4" aria-hidden="true" />
-              </Button>
-            </div>
-          </div>
           {!calculo ? (
             <div className="aspect-video animate-pulse rounded-[var(--radius-lg)] bg-bg-inset lg:aspect-auto lg:min-h-0 lg:flex-1" />
           ) : secaoAtual && !secaoAtual.ativo ? (
@@ -1723,19 +1812,13 @@ export default function ReuniaoResultadosPage() {
               </Button>
             </div>
           ) : slideAtual ? (
-            // Clicar no slide abre a edição dele, como no PowerPoint.
+            // O slide está sempre editável, como no PowerPoint: clicar fora dos elementos tira a seleção.
             <div
-              role="button"
-              tabIndex={0}
-              aria-label={`Editar o slide ${indiceAtual + 1}`}
+              aria-label={`Slide ${indiceAtual + 1}`}
               onClick={() => {
-                if (chaveCamada) escolherElemento(null);
-                abrirEdicao();
+                if (editavel && elementoSel) escolherElemento(null);
               }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") abrirEdicao();
-              }}
-              className="group relative flex cursor-pointer flex-col rounded-[var(--radius-lg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:min-h-0 lg:flex-1"
+              className="group relative flex flex-col rounded-[var(--radius-lg)] lg:min-h-0 lg:flex-1"
             >
               <SlideAjustado className="aspect-video lg:aspect-auto lg:min-h-0 lg:flex-1">
                 {editavel ? (
@@ -1770,39 +1853,28 @@ export default function ReuniaoResultadosPage() {
                   renderSlide(indiceAtual, false, undefined, editarTextoNoSlide)
                 )}
               </SlideAjustado>
-              <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-navy/85 px-3 py-1.5 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-                <Pencil className="size-3.5" aria-hidden="true" />
-                {escondendoAqui ? "Clique numa parte para esconder ou mostrar" : livrePersonalizado ? "Arraste para mover · dois cliques num texto para escrever" : "Clique num texto para trocar, ou no slide para editar"}
-              </span>
+              {escondendoAqui ? (
+                <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-navy/85 px-3 py-1.5 text-xs font-semibold text-white shadow-lg">
+                  <EyeOff className="size-3.5" aria-hidden="true" />
+                  Clique numa parte para esconder ou mostrar
+                </span>
+              ) : null}
             </div>
           ) : (
             <div className="flex aspect-video items-center justify-center lg:aspect-auto lg:min-h-0 lg:flex-1 rounded-[var(--radius-lg)] border-2 border-dashed border-border p-6 text-center text-sm text-text-light">
               Esta seção não tem slide agora (por exemplo, ninguém fez aniversário no período).
             </div>
           )}
-          {slideAtual && telaBaixa && !notasAbertas ? (
-            // Notebook: as anotações viram uma linha; abrem quando precisa.
-            <button
-              type="button"
-              onClick={() => setNotasAbertas(true)}
-              className="flex min-h-8 shrink-0 items-center gap-1.5 self-start rounded-[var(--radius-sm)] px-1.5 text-xs font-semibold text-text-light hover:bg-bg-inset hover:text-text"
-            >
-              <NotebookPen className="size-3.5" aria-hidden="true" />
-              {notaDoSlide(indiceAtual).trim() ? <span className="max-w-[40ch] truncate font-normal">Anotações: {notaDoSlide(indiceAtual).trim()}</span> : "Anotações do apresentador"}
-              <ChevronDown className="size-3.5" aria-hidden="true" />
-            </button>
-          ) : slideAtual ? (
+          {slideAtual && notasAbertas ? (
             <div className="flex shrink-0 flex-col gap-1">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="notas-slide" className="text-xs font-semibold text-text-light">
                   Anotações do apresentador <span className="font-normal text-text-muted">· só aparecem na sua tela, valem para toda a seção</span>
                 </label>
-                {telaBaixa ? (
-                  <button type="button" onClick={() => setNotasAbertas(false)} className="flex size-7 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text" title="Recolher as anotações">
-                    <ChevronUp className="size-4" aria-hidden="true" />
-                    <span className="sr-only">Recolher as anotações</span>
-                  </button>
-                ) : null}
+                <button type="button" onClick={() => setNotasAbertas(false)} className="flex size-7 items-center justify-center rounded text-text-light hover:bg-bg-inset hover:text-text" title="Esconder as anotações">
+                  <X className="size-4" aria-hidden="true" />
+                  <span className="sr-only">Esconder as anotações</span>
+                </button>
               </div>
               <textarea
                 id="notas-slide"
@@ -1818,18 +1890,21 @@ export default function ReuniaoResultadosPage() {
 
         {editando && secaoAtual && rascunho ? (
           // Painel de edição do slide escolhido, à direita (no celular, embaixo do slide).
-          <section aria-label={`Editar ${nomeSecaoAtual}`} className="flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg-card lg:min-h-0">
+          <section aria-label={`Opções de ${nomeSecaoAtual}`} data-painel-do-editor="" className="flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg-card lg:min-h-0">
             <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-              <Pencil className="size-4 shrink-0 text-primary" aria-hidden="true" />
-              <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-text">{nomeSecaoAtual}</h2>
-              <button type="button" onClick={() => setEditando(false)} aria-label="Fechar a edição" className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] text-text-light hover:bg-bg-inset hover:text-text">
+              <PanelRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
+              <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-text">
+                {painelDeAnimacao && editavel ? "Painel de animação" : ferramentas.sel ? "Formatar elemento" : "Opções do slide"}
+                <span className="font-normal text-text-light"> · {nomeSecaoAtual}</span>
+              </h2>
+              <button type="button" onClick={() => setEditando(false)} aria-label="Fechar o painel" title="Fechar o painel" className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] text-text-light hover:bg-bg-inset hover:text-text">
                 <X className="size-4" aria-hidden="true" />
               </button>
             </header>
             {/* relative: campos escondidos (sr-only, como os de escolher arquivo) se posicionam aqui dentro.
                 Sem isso, eles se posicionam pela página e, no fim do painel, faziam a página inteira rolar. */}
             <div className="relative min-h-0 flex-1 overflow-y-auto p-3">
-              {!secaoAtual.ativo ? <p className="mb-3 rounded-[var(--radius-sm)] bg-bg-inset px-2.5 py-2 text-xs text-text-light">Oculto na apresentação. Use Início → Mostrar para incluir.</p> : null}
+              {!secaoAtual.ativo ? <p className="mb-3 rounded-[var(--radius-sm)] bg-bg-inset px-2.5 py-2 text-xs text-text-light">Oculto na apresentação. Use Início › Mostrar para incluir.</p> : null}
               {quemMaisEsta.some((p) => p.secao === secaoAtual.id) ? (
                 <p className="mb-3 flex items-center gap-2 rounded-[var(--radius-sm)] bg-primary-subtle/60 px-2.5 py-2 text-xs text-text">
                   <QuemEsta quem={quemMaisEsta.filter((p) => p.secao === secaoAtual.id)} />
@@ -1842,6 +1917,12 @@ export default function ReuniaoResultadosPage() {
                   </span>
                 </p>
               ) : null}
+              {painelDeAnimacao && editavel ? (
+                <OrdemDasAnimacoes acoes={ferramentas} nomeDoAtleta={(id) => dados.atletas?.find((a) => a.id === id)?.nome} />
+              ) : ferramentas.sel ? (
+                // Com um elemento selecionado, o painel é dele (como o "Formatar" do PowerPoint).
+                <PropriedadesDoElemento acoes={ferramentas} atletas={dados.atletas ?? null} />
+              ) : (
               <EditorDoSlide
                 key={secaoAtual.id}
                 secao={secaoAtual}
@@ -1856,7 +1937,8 @@ export default function ReuniaoResultadosPage() {
                     : undefined
                 }
               />
-              {calculo && ["novos", "aniversariantes", "destaques", "premiacao", "premio"].includes(secaoAtual.tipo) ? (
+              )}
+              {!ferramentas.sel && !(painelDeAnimacao && editavel) && calculo && ["novos", "aniversariantes", "destaques", "premiacao", "premio"].includes(secaoAtual.tipo) ? (
                 <div className="mt-4">
                   <PessoasDaSecao
                     pessoas={pessoasNosSlides(calculo.slides.filter((sl) => sl.secaoId === secaoAtual.id))}
@@ -1872,12 +1954,53 @@ export default function ReuniaoResultadosPage() {
         ) : null}
       </div>
 
+      {/* Barra de status, como a do PowerPoint: onde estou, anotações, opções e navegação. */}
+      {rascunho ? (
+        <footer className="flex shrink-0 items-center gap-2 border-t border-border pt-1.5 text-xs text-text-light">
+          <p className="min-w-0 flex-1 truncate">
+            {slideAtual ? (
+              <>
+                <span className="font-semibold text-text">Slide {indiceAtual + 1}</span> de {total} · {slideAtual.rotulo}
+              </>
+            ) : secaoAtual && !secaoAtual.ativo ? (
+              <span className="font-semibold text-text">{nomeSecaoAtual} · oculto</span>
+            ) : calculo ? (
+              nomeSecaoAtual
+            ) : (
+              "Calculando os resultados…"
+            )}
+          </p>
+          <BotaoDeStatus ativo={notasAbertas} onClick={() => setNotasAbertas(!notasAbertas)} disabled={!slideAtual} rotulo="Anotações" marca={!!slideAtual && !!notaDoSlide(indiceAtual).trim() && !notasAbertas}>
+            <NotebookPen />
+          </BotaoDeStatus>
+          <BotaoDeStatus ativo={editando} onClick={() => (editando ? setEditando(false) : abrirPainel())} disabled={!secaoAtual} rotulo="Opções do slide">
+            <PanelRight />
+          </BotaoDeStatus>
+          <span className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
+          <BotaoDeStatus onClick={() => irPorSeta(-1)} disabled={!calculo || indiceAtual <= 0} rotulo="Slide anterior" soIcone>
+            <ChevronLeft />
+          </BotaoDeStatus>
+          <BotaoDeStatus onClick={() => irPorSeta(1)} disabled={!calculo || indiceAtual >= total - 1} rotulo="Próximo slide" soIcone>
+            <ChevronRight />
+          </BotaoDeStatus>
+        </footer>
+      ) : null}
+      {ferramentas.campoDeImagem}
+      <Modal open={!!ferramentas.escolhendoAnalise} onClose={() => ferramentas.setEscolhendoAnalise(null)} title="Inserir uma análise" size="md" mobileSheet>
+        <EscolherAnalise onCancelar={() => ferramentas.setEscolhendoAnalise(null)} onEscolher={ferramentas.escolherAnalise} />
+      </Modal>
+
       {rascunho ? (
         <GaleriaDeSlides
           aberta={galeria}
           onFechar={() => setGaleria(false)}
           onLivre={(layout) => {
             setGaleria(false);
+            abrirOpcoesNoNovo.current = layout !== "personalizado" && layout !== "divisoria";
+            if (layout === "personalizado") {
+              setFormatarAberto(false);
+              setAba("inserir");
+            }
             acoes.adicionarLivre(layout, secaoSelecionada);
           }}
           onSecao={(tipo, periodo) => {
@@ -1886,6 +2009,7 @@ export default function ReuniaoResultadosPage() {
           }}
           onPremio={() => {
             setGaleria(false);
+            abrirOpcoesNoNovo.current = true;
             acoes.adicionarPremio(secaoSelecionada);
           }}
         />

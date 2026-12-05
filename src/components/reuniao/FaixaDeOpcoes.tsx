@@ -9,6 +9,8 @@ export interface AbaDaFaixa<T extends string> {
   rotulo: string;
   /** Número de avisos ao lado do nome. */
   aviso?: number;
+  /** Aba de contexto (só aparece com algo selecionado, como "Formatar" no PowerPoint). */
+  contexto?: boolean;
 }
 
 /**
@@ -52,6 +54,8 @@ export function FaixaDeOpcoes<T extends string>({
                 className={cn(
                   "relative flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-[var(--radius-sm)] px-3.5 text-sm font-semibold [@media(max-height:1000px)]:min-h-8 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
                   ativa ? "-mb-px border border-b-0 border-border bg-bg-card text-primary" : a.id === aba ? "text-primary" : "text-text-light hover:bg-bg-card/60 hover:text-text",
+                  // Aba de contexto: marcada com a cor de destaque, como no PowerPoint.
+                  a.contexto && "text-accent shadow-[inset_0_2px_0_var(--color-accent)]",
                 )}
               >
                 {a.rotulo}
