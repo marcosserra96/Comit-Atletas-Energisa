@@ -163,7 +163,15 @@ export function TemaApresentacao({ tema: salvo, onChange }: { tema: Partial<Tema
           </div>
           <Switch ativo={tema.revelarPodio} onChange={(revelarPodio) => mudar({ revelarPodio })} rotulo="Revelar o pódio no clique" />
         </div>
-
+        {tema.estilo === "esportivo" ? (
+          <div className="flex items-center gap-3 px-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-text">Numerar as divisórias</p>
+              <p className="text-xs text-text-light">Número grande (01, 02…) acima do título de cada divisória.</p>
+            </div>
+            <Switch ativo={tema.numerarDivisorias} onChange={(numerarDivisorias) => mudar({ numerarDivisorias })} rotulo="Numerar as divisórias" />
+          </div>
+        ) : null}
       </div>
 
       <p className="text-xs text-text-muted">
@@ -240,7 +248,12 @@ export function TemaNaFaixa({ tema: salvo, onChange }: { tema: Partial<TemaReuni
             <Switch ativo={tema.revelarPodio} onChange={(revelarPodio) => mudar({ revelarPodio })} rotulo="Revelar o pódio no clique" />
             Revelar o pódio no clique
           </label>
-
+          {tema.estilo === "esportivo" ? (
+            <label className="flex items-center gap-2 text-xs font-semibold text-text" title="Número grande (01, 02…) acima do título de cada divisória">
+              <Switch ativo={tema.numerarDivisorias} onChange={(numerarDivisorias) => mudar({ numerarDivisorias })} rotulo="Numerar as divisórias" />
+              Numerar as divisórias
+            </label>
+          ) : null}
         </div>
         <h3 className={rotulo}>Animações</h3>
       </section>

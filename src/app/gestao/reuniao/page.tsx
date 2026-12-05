@@ -607,8 +607,8 @@ export default function ReuniaoResultadosPage() {
     const ano = rascunho?.periodo.inicio.slice(0, 4) ?? "";
     const rodape = `Reunião de resultados · ${nome}${ano && !nome.includes(ano) ? ` ${ano}` : ""}`;
     let secao = 0;
-    return slides.map((sl, i) => ({ atual: i + 1, total: slides.length, rodape, secao: sl.tipo === "divisoria" ? ++secao : undefined }));
-  }, [calculo, rascunho?.periodo.nome, rascunho?.periodo.inicio]);
+    return slides.map((sl, i) => ({ atual: i + 1, total: slides.length, rodape, secao: tema.numerarDivisorias && sl.tipo === "divisoria" ? ++secao : undefined }));
+  }, [calculo, rascunho?.periodo.nome, rascunho?.periodo.inicio, tema.numerarDivisorias]);
   const renderSlide = useCallback(
     (i: number, paraPdf = false, aoVivo?: { passo?: number; aoVivo?: boolean; saindo?: boolean }, editarTexto?: (chave: string, valor: string) => void) =>
       calculo?.slides[i] ? (

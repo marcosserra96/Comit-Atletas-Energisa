@@ -205,6 +205,8 @@ export interface TemaReuniao {
   revelarPodio: boolean;
   /** Velocidade das animações e transições. */
   velocidade: VelocidadeAnimacao;
+  /** Esportivo: número grande (01, 02…) nas divisórias. Desligado por padrão. */
+  numerarDivisorias: boolean;
 }
 
 export type VelocidadeAnimacao = "lenta" | "normal" | "rapida";
@@ -220,6 +222,7 @@ export function temaDaReuniao(tema: Partial<TemaReuniao> | undefined): TemaReuni
     animacoes: t.animacoes !== false,
     revelarPodio: t.revelarPodio !== false,
     velocidade: (["lenta", "normal", "rapida"] as const).includes(t.velocidade as VelocidadeAnimacao) ? (t.velocidade as VelocidadeAnimacao) : "normal",
+    numerarDivisorias: t.numerarDivisorias === true,
   };
 }
 

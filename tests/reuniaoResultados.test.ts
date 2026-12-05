@@ -334,8 +334,9 @@ test("formatação do slide livre: guarda só o que muda e limpa o inválido", (
 });
 
 test("tema da apresentação: padrão, validação e cliques do pódio", () => {
-  assert.deepEqual(temaDaReuniao(undefined), { estilo: "classico", fonte: "barlow", transicao: "esmaecer", animacoes: true, revelarPodio: true, velocidade: "normal" });
-  assert.deepEqual(temaDaReuniao({ fonte: "xx" as never, transicao: "zoom", animacoes: false }), { estilo: "classico", fonte: "barlow", transicao: "zoom", animacoes: false, revelarPodio: true, velocidade: "normal" });
+  assert.deepEqual(temaDaReuniao(undefined), { estilo: "classico", fonte: "barlow", transicao: "esmaecer", animacoes: true, revelarPodio: true, velocidade: "normal", numerarDivisorias: false });
+  assert.deepEqual(temaDaReuniao({ fonte: "xx" as never, transicao: "zoom", animacoes: false }), { estilo: "classico", fonte: "barlow", transicao: "zoom", animacoes: false, revelarPodio: true, velocidade: "normal", numerarDivisorias: false });
+  assert.equal(temaDaReuniao({ numerarDivisorias: true }).numerarDivisorias, true);
   assert.equal(temaDaReuniao({ estilo: "esportivo" }).estilo, "esportivo");
   assert.equal(temaDaReuniao({ estilo: "neon" as never }).estilo, "classico");
   // A antiga transição "Transformar" saiu: quem tinha escolhido volta para o esmaecer.
@@ -348,7 +349,7 @@ test("tema da apresentação: padrão, validação e cliques do pódio", () => {
   const r = reuniaoPadrao({ nome: "T", inicio: "2026-06-01", fim: "2026-08-31" }, null);
   const v = validarReuniao({ ...r, tema: { fonte: "serifada", transicao: "pular" as never, velocidade: "lenta" } });
   assert.ok("dados" in v);
-  if ("dados" in v) assert.deepEqual(v.dados.tema, { estilo: "classico", fonte: "serifada", transicao: "esmaecer", animacoes: true, revelarPodio: true, velocidade: "lenta" });
+  if ("dados" in v) assert.deepEqual(v.dados.tema, { estilo: "classico", fonte: "serifada", transicao: "esmaecer", animacoes: true, revelarPodio: true, velocidade: "lenta", numerarDivisorias: false });
 });
 
 test("textos dos slides automáticos: padrão, troca e validação", () => {
