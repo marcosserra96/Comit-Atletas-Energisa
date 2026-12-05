@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { Award, BarChart3, Bold, ImagePlus, Images, LayoutTemplate, Mic, Sparkles, TrendingUp, Trophy, Type } from "lucide-react";
+import { Award, BarChart3, Bold, ImagePlus, Images, LayoutTemplate, Mic, Shapes, Sparkles, TrendingUp, Trophy, Type } from "lucide-react";
 import { arrayMove } from "@dnd-kit/sortable";
 import { GRADE_EDITOR } from "@/components/reuniao/estiloEditor";
 import { FormatacaoLivre } from "@/components/reuniao/FormatacaoLivre";
@@ -28,6 +28,8 @@ import {
   type TipoSecao,
 } from "@/lib/reuniaoResultados";
 import { EditorRetrospectiva } from "@/components/reuniao/EditorRetrospectiva";
+import { PainelPersonalizado } from "@/components/reuniao/EditorPersonalizado";
+import type { AtletaDoc } from "@/lib/types";
 import { Modal } from "@/components/ui/Modal";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useToast } from "@/components/ui/Toast";
@@ -386,6 +388,7 @@ const GRUPOS_GALERIA: { titulo: string; opcoes: OpcaoGaleria[] }[] = [
   {
     titulo: "Escritos pelo comitê",
     opcoes: [
+      { livre: "personalizado", titulo: "Personalizado", descricao: "Tela livre: textos, imagens e números do portal onde você quiser", icone: Shapes },
       { livre: "divisoria", titulo: "Divisória", descricao: "Título grande para abrir um assunto", icone: Type },
       { livre: "conteudo", titulo: "Conteúdo", descricao: "Lista de itens e uma imagem", icone: LayoutTemplate },
       { livre: "fala", titulo: "Com a palavra", descricao: "Chama quem vai falar: foto, nome e cargo", icone: Mic },
@@ -531,16 +534,33 @@ export function EditorDoSlide({
   imagens,
   resultados,
   onChange,
+  personalizado,
 }: {
   secao: SecaoReuniao;
   roteiro: Roteiro;
   imagens: Record<string, string>;
   resultados?: Record<string, ResultadoPremio>;
   onChange: (r: Partial<Roteiro>) => void;
+  /** Slide personalizado: atletas para escolher e o elemento selecionado no slide. */
+  personalizado?: { atletas: AtletaDoc[] | null; selecionado: string | null; onSelecionar: (id: string | null) => void };
 }) {
   const livre = secao.tipo === "livre" ? roteiro.livres.find((l) => l.id === secao.id) : undefined;
   const premio = secao.tipo === "premio" ? roteiro.premios?.find((p) => p.id === secao.id) : undefined;
   const tempo = <TempoPlanejado minutos={roteiro.tempos?.[secao.id]} onChange={(m) => onChange({ tempos: tempoNovo(roteiro.tempos, secao.id, m) })} />;
+  if (livre?.layout === "personalizado") {
+    return (
+      <div className="flex flex-col gap-5">
+        <PainelPersonalizado
+          livre={livre}
+          atletas={personalizado?.atletas ?? null}
+          selecionado={personalizado?.selecionado ?? null}
+          onSelecionar={personalizado?.onSelecionar ?? (() => undefined)}
+          onChange={(l) => onChange({ livres: roteiro.livres.map((x) => (x.id === l.id ? l : x)) })}
+        />
+        {tempo}
+      </div>
+    );
+  }
   if (livre) {
     return (
       <div className="flex flex-col gap-4">

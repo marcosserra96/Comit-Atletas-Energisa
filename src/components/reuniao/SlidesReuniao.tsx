@@ -30,6 +30,7 @@ import { SlideFala, SlideRetrospectiva } from "@/components/reuniao/SlidesFalaRe
 import { ContextoSlide, Editavel, Linha, T, cliquePptx, kmInteiro, nomeCurto } from "@/components/reuniao/slideComum";
 import { ContagemEsportiva, EnqueteEsportiva, SorteioEsportivo, TITULOS_ESPORTIVOS, slideEsportivo } from "@/components/reuniao/SlidesEsportivos";
 import type { MolduraSlide } from "@/components/reuniao/slideComum";
+import { ElementosDoSlide, FundoDeImagem, type PaletaLivre } from "@/components/reuniao/SlidePersonalizado";
 import { ESCALA_TAMANHO, FONTES_SLIDE, chaveLogoEvento, fundoEscuro, type EstiloLivre, type TemaReuniao, type ChaveTexto, type FundoDivisoria, type LinhaResultado, type SlideDef, type Enquadramento } from "@/lib/reuniaoResultados";
 
 /** Tamanho nativo de cada slide; a tela escala para caber. */
@@ -1237,6 +1238,31 @@ function Enquete({ pergunta, opcoes, pesquisaId, estado }: Extract<SlideDef, { t
   );
 }
 
+/** Slide montado pelo comitê: a moldura Clássica (fundo e logo) e os elementos onde ele pôs. */
+function Personalizado({ fundo, elementos, fotos, imagens, passo }: Extract<SlideDef, { tipo: "personalizado" }> & { fotos: Record<string, string>; imagens: Record<string, string>; passo?: number }) {
+  const { familia } = useContext(ContextoSlide);
+  const fonte = familia ?? F;
+  const escuro = fundo.tipo === "escuro" || fundo.tipo === "imagem" || (fundo.tipo === "cor" && fundoEscuro(fundo.cor));
+  const paleta: PaletaLivre = escuro
+    ? { escuro: true, texto: "#ffffff", suave: "rgba(255,255,255,.78)", acento: "#ffb37a", destaque: COR.laranja, cartao: "rgba(255,255,255,.1)", sombra: "none", titulo: fonte, pesoTitulo: 900, corpo: fonte, semFoto: `linear-gradient(160deg, ${COR.azul}, ${COR.navy})` }
+    : { escuro: false, texto: COR.navy, suave: COR.cinza, acento: COR.azul, destaque: COR.laranja, cartao: "#ffffff", sombra: "0 14px 34px rgba(7,29,64,.14)", titulo: fonte, pesoTitulo: 900, corpo: fonte, semFoto: `linear-gradient(160deg, ${COR.azul}, ${COR.navy})` };
+  const fundoCss: CSSProperties =
+    fundo.tipo === "claro"
+      ? { backgroundColor: "#dfeaf7", backgroundImage: `url(${FUNDO.claro})`, backgroundSize: "cover", backgroundPosition: "center" }
+      : fundo.tipo === "escuro"
+        ? { background: `linear-gradient(160deg, ${COR.navy}, ${COR.navyEscuro})` }
+        : fundo.tipo === "cor"
+          ? { background: fundo.cor }
+          : { background: COR.navyEscuro };
+  return (
+    <div style={{ position: "relative", width: SLIDE_L, height: SLIDE_A, overflow: "hidden", fontFamily: fonte, ...fundoCss }}>
+      {fundo.tipo === "imagem" ? <FundoDeImagem src={fundo.imagemId ? imagens[fundo.imagemId] : undefined} escurecer={fundo.escurecer} /> : null}
+      <LogoCanto />
+      <ElementosDoSlide elementos={elementos} fotos={fotos} imagens={imagens} passo={passo} paleta={paleta} />
+    </div>
+  );
+}
+
 /** Um slide do roteiro, no tamanho nativo (1920×1080). */
 export function SlideReuniao({
   slide,
@@ -1368,6 +1394,8 @@ function ConteudoDoSlide({
       return <Sorteio estado={sorteio} fotos={fotos} />;
     case "fala":
       return <SlideFala nome={slide.nome} cargo={slide.cargo} frase={slide.frase} foto={slide.imagemId ? imagens[slide.imagemId] : undefined} familia={familia} />;
+    case "personalizado":
+      return <Personalizado {...slide} fotos={fotos} imagens={imagens} passo={passo} />;
     case "retrospectiva":
       return <SlideRetrospectiva livreId={slide.livreId} titulo={slide.titulo} subtitulo={slide.subtitulo} opcoes={slide.opcoes} organizacao={slide.organizacao} aoVivo={aoVivo} familia={familia} />;
   }

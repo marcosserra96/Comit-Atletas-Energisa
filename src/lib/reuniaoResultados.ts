@@ -15,6 +15,18 @@ import { opcoesDaEnquete } from "@/lib/enquete";
 import { OPCOES_PADRAO, type OpcoesRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
 import { novoPremio, pesosNormalizados, rotuloDoCriterio, textoDoValor, validarPremio, type PremioPersonalizado, type ResultadoPremio } from "@/lib/premiacaoPersonalizada";
 import type { AtletaDoc, EventoDoc, HistoricoMensalDoc, HistoricoPontoDoc, Modalidade, RegraPontuacaoDoc } from "@/lib/types";
+import {
+  FUNDO_PADRAO,
+  novoElemento,
+  resolverElementos,
+  validarElementos,
+  validarFundo,
+  validarOrdem,
+  type ElementoResolvido,
+  type ElementoSlide,
+  type FundoPersonalizado,
+  type PessoaDoSlide,
+} from "@/lib/slidePersonalizado";
 
 // ---------- configuração salva da reunião ----------
 
@@ -79,7 +91,7 @@ export interface SlideLivre {
    * "retrospectiva": fotos de uma pasta do computador, escolhidas na hora de
    * apresentar e nunca enviadas ao portal; título e subtítulo abrem o slide.
    */
-  layout: "divisoria" | "conteudo" | "enquete" | "fala" | "retrospectiva";
+  layout: "divisoria" | "conteudo" | "enquete" | "fala" | "retrospectiva" | "personalizado";
   titulo: string;
   /** Linha de cima, colorida, nas divisórias ("Fala da"). */
   sobretitulo: string;
@@ -93,6 +105,18 @@ export interface SlideLivre {
   segundos?: number;
   /** Retrospectiva: repetir, embaralhar, legenda do mês e ajustar à música; a ordem e os textos dos eventos e as frases nas fotos. */
   retro?: Partial<Omit<OpcoesRetro, "segundos">> & OrganizacaoRetro;
+  /** Personalizado: o que está no slide, de trás para a frente. */
+  elementos?: ElementoSlide[];
+  /** Personalizado: fundo (moldura do tema, cor ou imagem). */
+  fundo?: FundoPersonalizado;
+  /** Personalizado: ordem em que os elementos animados entram. */
+  ordemEntrada?: string[];
+}
+
+/** Imagens que um slide escrito usa (a do slide, as do personalizado e o fundo). */
+export function imagensDoLivre(l: Pick<SlideLivre, "imagemId" | "elementos" | "fundo">): string[] {
+  const ids = [l.imagemId, l.fundo?.tipo === "imagem" ? l.fundo.imagemId : null, ...(l.elementos ?? []).map((e) => (e.tipo === "imagem" ? e.imagemId : null))];
+  return [...new Set(ids.filter((x): x is string => !!x))];
 }
 
 // ---------- formatação dos slides livres ----------
@@ -201,6 +225,8 @@ export function temaDaReuniao(tema: Partial<TemaReuniao> | undefined): TemaReuni
 
 /** Quantos cliques um slide tem antes de passar para o próximo (pódio revelado aos poucos). */
 export function passosDoSlide(slide: SlideDef | undefined, tema: TemaReuniao) {
+  // Personalizado: os cliques são os que o comitê escolheu em cada elemento.
+  if (slide?.tipo === "personalizado") return slide.passos;
   // Destaques têm o modo na própria seção (independe do "revelar o pódio").
   if (slide?.tipo === "destaques") return slide.revelar && slide.revelar !== "junto" ? slide.itens.length : 0;
   if (!tema.revelarPodio) return 0;
@@ -675,6 +701,11 @@ export function novoSlideLivre(layout: SlideLivre["layout"]): SlideLivre {
   if (layout === "enquete") {
     return { id: novoId("l"), layout, sobretitulo: "", titulo: "Qual prova fazemos no próximo trimestre?", texto: "Opção 1\nOpção 2\nOpção 3", imagemId: null, pesquisaId: null };
   }
+  if (layout === "personalizado") {
+    // Começa com um título no lugar dos outros slides; o resto o comitê monta.
+    const titulo = { ...novoElemento("texto", { titulo: true }), x: 128, y: 76, l: 1400, a: 140 };
+    return { id: novoId("l"), layout, sobretitulo: "", titulo: "", texto: "", imagemId: null, elementos: [titulo], fundo: { ...FUNDO_PADRAO } };
+  }
   return { id: novoId("l"), layout, sobretitulo: "", titulo: layout === "divisoria" ? "Novo tema" : "Novo slide", texto: "", imagemId: null };
 }
 
@@ -689,7 +720,7 @@ export function validarReuniao(entrada: unknown): { erro: string } | { dados: Om
   }
   const tipos = new Set<TipoSecao>(["capa", "presenca", "novos", "aniversariantes", "regras", "resultados", "destaques", "premiacao", "agenda", "app", "sorteio", "obrigado", "contagem", "livre", "premio"]);
   const layoutDe = (v: unknown): SlideLivre["layout"] =>
-    v === "divisoria" || v === "enquete" || v === "fala" || v === "retrospectiva" ? v : "conteudo";
+    v === "divisoria" || v === "enquete" || v === "fala" || v === "retrospectiva" || v === "personalizado" ? v : "conteudo";
   const livres = (Array.isArray(e.livres) ? e.livres : []).slice(0, 30).map((l) => ({
     id: texto(l?.id, 40) || novoId("l"),
     layout: layoutDe(l?.layout),
@@ -709,6 +740,13 @@ export function validarReuniao(entrada: unknown): { erro: string } | { dados: Om
       const estilo = estiloSalvo(layout, l?.estilo && typeof l.estilo === "object" ? l.estilo : undefined);
       return estilo ? { estilo } : {};
     })(),
+    ...(layoutDe(l?.layout) === "personalizado"
+      ? (() => {
+          const elementos = validarElementos(l?.elementos);
+          const ordemEntrada = validarOrdem(l?.ordemEntrada, elementos);
+          return { elementos, fundo: validarFundo(l?.fundo), ...(ordemEntrada.length ? { ordemEntrada } : {}) };
+        })()
+      : {}),
   }));
   const idsLivres = new Set(livres.map((l) => l.id));
   const premios = (Array.isArray(e.premios) ? e.premios : [])
@@ -1021,6 +1059,7 @@ export type SlideDef = (
   | { chave: string; tipo: "conteudo"; titulo: string; texto: string; imagemId: string | null; estilo: EstiloLivre }
   | { chave: string; tipo: "enquete"; livreId: string; pergunta: string; opcoes: string[]; pesquisaId: string | null }
   | { chave: string; tipo: "fala"; nome: string; cargo: string; frase: string; imagemId: string | null }
+  | { chave: string; tipo: "personalizado"; livreId: string; fundo: FundoPersonalizado; elementos: ElementoResolvido[]; passos: number }
   | { chave: string; tipo: "retrospectiva"; livreId: string; titulo: string; subtitulo: string; opcoes: OpcoesRetro; organizacao?: OrganizacaoRetro }
   | { chave: string; tipo: "regras"; regras: LinhaRegra[]; periodos: PeriodoApuracao[] }
   | {
@@ -1426,6 +1465,8 @@ export function montarRoteiro(params: {
   ano?: BlocoDoPeriodo | null;
   /** Premiações com critérios já calculadas (id do prêmio → resultado). */
   premios?: Record<string, ResultadoPremio>;
+  /** Nome, equipe e foto de cada atleta (blocos dos slides personalizados). */
+  pessoas?: ReadonlyMap<string, PessoaDoSlide>;
 }): SlideDef[] {
   const { reuniao } = params;
   const { periodo } = reuniao;
@@ -1478,7 +1519,11 @@ export function montarRoteiro(params: {
       case "livre": {
         const l = livres.get(secao.id);
         if (!l) break;
-        if (l.layout === "enquete") {
+        if (l.layout === "personalizado") {
+          const numeros = (b: { corrida: ResultadoEquipe; bicicleta: ResultadoEquipe }) => ({ corrida: b.corrida, bicicleta: b.bicicleta });
+          const r = resolverElementos(l.elementos ?? [], { reuniao: numeros(params), ano: params.ano ? numeros(params.ano) : null, pessoas: params.pessoas }, l.ordemEntrada);
+          slides.push({ chave: k, tipo: "personalizado", livreId: l.id, fundo: validarFundo(l.fundo), elementos: r.elementos, passos: r.passos });
+        } else if (l.layout === "enquete") {
           slides.push({ chave: k, tipo: "enquete", livreId: l.id, pergunta: l.titulo, opcoes: opcoesDaEnquete(l.texto), pesquisaId: l.pesquisaId ?? null });
         } else if (l.layout === "fala") {
           slides.push({ chave: k, tipo: "fala", nome: l.titulo, cargo: l.sobretitulo, frase: l.texto, imagemId: l.imagemId });
@@ -1641,13 +1686,17 @@ export function montarRoteiro(params: {
 /** Nome da seção como aparece no roteiro. */
 export function nomeDaSecao(
   secao: Pick<SecaoReuniao, "tipo"> & Partial<Pick<SecaoReuniao, "periodo">>,
-  livre?: Pick<SlideLivre, "sobretitulo" | "titulo" | "layout">,
+  livre?: Pick<SlideLivre, "sobretitulo" | "titulo" | "layout" | "elementos">,
   premio?: Pick<PremioPersonalizado, "titulo">,
 ) {
   if (secao.tipo === "premio") return premio?.titulo || "Premiação";
   if (secao.tipo === "livre") {
     if (livre?.layout === "fala") return `Com a palavra · ${livre.titulo || "Pessoa"}`;
     if (livre?.layout === "retrospectiva") return livre.titulo || "Retrospectiva";
+    if (livre?.layout === "personalizado") {
+      const titulo = livre.elementos?.find((e) => e.tipo === "texto" && e.texto.trim());
+      return titulo && titulo.tipo === "texto" ? titulo.texto.replace(/\s+/g, " ").trim().slice(0, 60) : "Slide personalizado";
+    }
     return [livre?.sobretitulo, livre?.titulo].filter(Boolean).join(" ") || "Slide livre";
   }
   if (secao.periodo === "ano" && secao.tipo in TITULO_DO_ANO) return TITULO_DO_ANO[secao.tipo as keyof typeof TITULO_DO_ANO];
@@ -1805,6 +1854,21 @@ export function verificarAntesDeApresentar(params: {
       nivel: "atencao",
       texto: vazios.length === 1 ? "1 slide de conteúdo está vazio" : `${vazios.length} slides de conteúdo estão vazios`,
       detalhe: `Escreva o texto ou adicione uma imagem: ${vazios.map((l) => l.titulo || "sem título").join(", ")}.`,
+    });
+  }
+  // Personalizado com bloco sem conteúdo: no telão ele some (fica um buraco no slide).
+  const incompletos = reuniao.livres.filter(
+    (l) =>
+      ligados.has(l.id) &&
+      l.layout === "personalizado" &&
+      (l.elementos ?? []).some((e) => (e.tipo === "atleta" && !e.atletaId) || (e.tipo === "imagem" && !e.imagemId) || (e.tipo === "fotos" && e.atletaIds.length === 0)),
+  );
+  if (incompletos.length > 0) {
+    out.push({
+      id: "personalizado",
+      nivel: "atencao",
+      texto: incompletos.length === 1 ? "1 slide personalizado tem bloco sem conteúdo" : `${incompletos.length} slides personalizados têm blocos sem conteúdo`,
+      detalhe: `Escolha o atleta, a imagem ou as fotos (ou apague o bloco): ${incompletos.map((l) => nomeDaSecao({ tipo: "livre" }, l)).join(", ")}.`,
     });
   }
   const falasSemNome = reuniao.livres.filter((l) => ligados.has(l.id) && l.layout === "fala" && !l.titulo.trim());

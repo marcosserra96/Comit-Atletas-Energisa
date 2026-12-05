@@ -34,14 +34,14 @@ const TAMANHOS: { valor: EstiloLivre["tamanho"]; rotulo: string; nome: string }[
   { valor: "gg", rotulo: "GG", nome: "Muito grande" },
 ];
 
-const grupo = "flex gap-1 rounded-[var(--radius)] bg-bg-inset p-1";
-const opcao = (ativo: boolean) =>
+export const grupo = "flex gap-1 rounded-[var(--radius)] bg-bg-inset p-1";
+export const opcao = (ativo: boolean) =>
   cn(
     "flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-[calc(var(--radius)-2px)] px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
     ativo ? "bg-bg-card text-text shadow-sm" : "text-text-light hover:text-text",
   );
 
-function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
+export function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-xs font-semibold text-text-light">{rotulo}</p>
@@ -51,7 +51,7 @@ function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
 }
 
 /** Bolinhas de cor + "padrão" + seletor livre. */
-function SeletorCor({ rotulo, valor, onChange, permitePadrao = true }: { rotulo: string; valor: string | null; onChange: (cor: string | null) => void; permitePadrao?: boolean }) {
+export function SeletorCor({ rotulo, valor, onChange, permitePadrao = true }: { rotulo: string; valor: string | null; onChange: (cor: string | null) => void; permitePadrao?: boolean }) {
   const id = useId();
   const foraDaPaleta = !!valor && !PALETA.some((p) => p.cor === valor);
   const bolinha = (ativo: boolean) =>

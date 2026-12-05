@@ -42,6 +42,66 @@ export async function reduzirImagem(
   return canvas.toDataURL("image/jpeg", qualidade);
 }
 
+/**
+ * Imagem para o slide personalizado: até `lado` px e `maximo` bytes. Logo ou
+ * figura com fundo transparente continua transparente (PNG); foto vira JPEG.
+ * Devolve também a proporção, para o elemento nascer no formato da imagem.
+ */
+export async function prepararImagemSlide(arquivo: File, { lado, maximo }: { lado: number; maximo: number }): Promise<{ dataUrl: string; proporcao: number }> {
+  if (!arquivo.type.startsWith("image/")) throw new Error("Escolha uma imagem (JPG, PNG ou SVG).");
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(arquivo, { imageOrientation: "from-image" });
+  } catch {
+    // SVG não abre direto em todo navegador: passa por um <img>.
+    const url = URL.createObjectURL(arquivo);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      bitmap = await createImageBitmap(img);
+    } catch {
+      throw new Error("Não foi possível abrir esta imagem. Tente outra.");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  const proporcao = bitmap.width / Math.max(1, bitmap.height);
+  const desenhar = (limite: number) => {
+    const escala = Math.min(1, limite / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * escala));
+    canvas.height = Math.max(1, Math.round(bitmap.height * escala));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Seu navegador não conseguiu preparar a imagem.");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return { canvas, ctx };
+  };
+  try {
+    const primeira = desenhar(lado);
+    // Transparência: algum pixel com alfa abaixo de 250 (amostra em grade).
+    const { width: w, height: h } = primeira.canvas;
+    const px = primeira.ctx.getImageData(0, 0, w, h).data;
+    const passo = Math.max(1, Math.floor((w * h) / 40000));
+    let transparente = false;
+    for (let i = 3; i < px.length; i += 4 * passo) {
+      if (px[i] < 250) {
+        transparente = true;
+        break;
+      }
+    }
+    for (let limite = lado; limite >= 320; limite = Math.round(limite * 0.8)) {
+      const { canvas } = limite === lado ? primeira : desenhar(limite);
+      const dataUrl = transparente ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.86);
+      if (dataUrl.length <= maximo) return { dataUrl, proporcao };
+    }
+    throw new Error("A imagem ficou grande demais. Tente uma versão menor.");
+  } finally {
+    bitmap.close();
+  }
+}
+
 async function api<T>(caminho: string, init: RequestInit = {}): Promise<T> {
   const user = auth.currentUser;
   if (!user) throw new Error("Sua sessão expirou. Entre novamente.");
