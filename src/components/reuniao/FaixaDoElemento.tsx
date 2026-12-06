@@ -513,7 +513,7 @@ function GrupoAlinhar({ acoes }: { acoes: AcoesDosElementos }) {
   );
 }
 
-export function AbaFormatar({ acoes, onMaisOpcoes }: { acoes: AcoesDosElementos; onMaisOpcoes: () => void }) {
+export function AbaFormatar({ acoes, onMaisOpcoes, onVirarTabela }: { acoes: AcoesDosElementos; onMaisOpcoes: () => void; /** IA ligada e uma imagem escolhida: ler a tabela dela. */ onVirarTabela?: () => void }) {
   const el = acoes.sel;
   if (!el) return null;
   // Vários escolhidos: o que vale para todos juntos.
@@ -566,6 +566,7 @@ export function AbaFormatar({ acoes, onMaisOpcoes }: { acoes: AcoesDosElementos;
           <GrupoDaFaixa nome="Imagem">
             <BotaoDaFaixa icone={<ImagePlus />} rotulo={acoes.enviando ? "Enviando…" : "Trocar"} onClick={() => acoes.pedirImagem("trocar")} disabled={acoes.enviando} />
             <BotaoDaFaixa icone={<PanelRight />} rotulo={el.ajuste === "cobrir" ? "Imagem inteira" : "Preencher"} onClick={() => mudar({ ajuste: el.ajuste === "cobrir" ? "conter" : "cobrir" })} title="Encaixe da imagem na caixa" />
+            {onVirarTabela ? <BotaoDaFaixa icone={<Table2 />} rotulo="Virar tabela" onClick={onVirarTabela} title="A IA lê a tabela do print e você confere antes de trocar" /> : null}
           </GrupoDaFaixa>
           <SeparadorDaFaixa />
         </>

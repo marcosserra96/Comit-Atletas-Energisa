@@ -7,6 +7,7 @@ import { codigoDinamico, gerarCodigoFixo, gerarSegredo, janelaDoCodigo, urlDoChe
 import { useQrDataUrl } from "@/lib/useQrDataUrl";
 import type { ReuniaoResultadosDoc } from "@/lib/reuniaoResultados";
 import type { EventoDoc } from "@/lib/types";
+import type { LeituraDaTabela } from "@/lib/tabelaNoSlide";
 
 async function api<T>(caminho: string, init: RequestInit = {}): Promise<T> {
   const user = auth.currentUser;
@@ -76,6 +77,9 @@ export const enviarImagemSlide = (dataUrl: string) =>
 export const iaDasIdeiasLigada = () => api<{ ia: boolean }>("/api/reunioes-resultados/ideias").then((r) => r.ia);
 
 /** Versões do slide propostas pela IA (só a estrutura vai para ela). */
+/** Lê a tabela de um print com a IA (a imagem vai só para esta leitura). */
+export const lerTabelaDoPrint = (imagem: string) => api<LeituraDaTabela>("/api/reunioes-resultados/ler-tabela", { method: "POST", body: JSON.stringify({ imagem }) });
+
 export const pedirIdeiasDaIA = (elementos: readonly unknown[]) =>
   api<{ propostas: { nome?: unknown; caixas?: unknown }[] }>("/api/reunioes-resultados/ideias", { method: "POST", body: JSON.stringify({ elementos }) }).then((r) => r.propostas);
 

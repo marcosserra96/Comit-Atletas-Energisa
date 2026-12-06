@@ -97,7 +97,9 @@ import { EditorDeTabela } from "@/components/reuniao/EditorDeTabela";
 import { ideiaDaProposta, ideiasDeDesign, type Ideia } from "@/lib/ideiasDeDesign";
 import { AbaAnimacoes, AbaDaParte, BarraFlutuante, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar, GrupoTamanhoDaParte } from "@/components/reuniao/FaixaDoElemento";
 import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
-import { atletasDosElementos, usaNumerosDoAno, validarOrdem, type ElementoSlide } from "@/lib/slidePersonalizado";
+import { atletasDosElementos, limitarCaixa, novoElemento, usaNumerosDoAno, validarOrdem, type ElementoSlide } from "@/lib/slidePersonalizado";
+import type { DadosDaTabela } from "@/lib/tabelaNoSlide";
+import { TabelaDoPrint } from "@/components/reuniao/TabelaDoPrint";
 import { analiseParaSlide, type AnaliseNoSlide } from "@/lib/analises/noSlide";
 import { GaleriaDeApresentacoes } from "@/components/reuniao/GaleriaDeApresentacoes";
 import { CopiaDeSeguranca, EnquadrarFoto, ForaDaApresentacao, NumerosDaReuniao, PessoasDaSecao } from "@/components/reuniao/AjustesDaReuniao";
@@ -373,6 +375,9 @@ export default function ReuniaoResultadosPage() {
   // Ideias de design: as da IA (por slide) e se ela está ligada.
   const [ideiasDaIA, setIdeiasDaIA] = useState<{ secao: string | null; lista: Ideia[]; carregando: boolean; erro: string | null }>({ secao: null, lista: [], carregando: false, erro: null });
   const [iaLigada, setIaLigada] = useState<boolean | null>(null);
+  // Imagem colada que pode ser uma tabela (sugestão discreta) e a leitura dela pela IA.
+  const [sugestaoDeTabela, setSugestaoDeTabela] = useState<string | null>(null);
+  const [printParaTabela, setPrintParaTabela] = useState<{ id: string; imagem: string } | null>(null);
   // Menu do botão direito (slide, elemento ou miniatura).
   // "doSlide": as ações saem do slide escolhido na hora de desenhar (a miniatura clicada acabou de ser escolhida).
   const [menu, setMenu] = useState<(Omit<MenuAberto, "itens"> & { itens?: ItemDoMenu[]; doSlide?: boolean }) | null>(null);
@@ -1445,7 +1450,53 @@ export default function ReuniaoResultadosPage() {
       if (livrePersonalizado) mudarLivre({ ...livrePersonalizado, ...l });
       else if (chaveCamada) mudarCamada({ ...camadaAtual, elementos: l.elementos ?? [], ordemEntrada: l.ordemEntrada });
     },
+    aoColarImagem: (id) => {
+      if (iaLigada) setSugestaoDeTabela(id);
+    },
   });
+  // A IA está ligada? (para sugerir transformar prints em tabela)
+  useEffect(() => {
+    if (!pode) return;
+    let vivo = true;
+    iaDasIdeiasLigada().then(
+      (v) => vivo && setIaLigada(v),
+      () => vivo && setIaLigada(false),
+    );
+    return () => {
+      vivo = false;
+    };
+  }, [pode]);
+  // A sugestão some sozinha depois de um tempo.
+  useEffect(() => {
+    if (!sugestaoDeTabela) return;
+    const t = window.setTimeout(() => setSugestaoDeTabela(null), 20_000);
+    return () => window.clearTimeout(t);
+  }, [sugestaoDeTabela]);
+  /** Imagem do slide → tabela editável (lida pela IA, com revisão). */
+  function virarTabela(id: string) {
+    const el = elementosNoEditor.find((x) => x.id === id);
+    if (el?.tipo !== "imagem" || !el.imagemId) return;
+    const src = imagens[el.imagemId];
+    if (!src) {
+      show("info", "A imagem ainda está carregando. Tente de novo em instantes.");
+      return;
+    }
+    setSugestaoDeTabela(null);
+    setPrintParaTabela({ id, imagem: src });
+  }
+  function aplicarTabelaDoPrint(dados: DadosDaTabela, ladoALado: boolean) {
+    const alvo = printParaTabela;
+    setPrintParaTabela(null);
+    const img = alvo && elementosNoEditor.find((x) => x.id === alvo.id);
+    const base = novoElemento("tabela", { tabela: dados });
+    if (base.tipo !== "tabela") return;
+    const tabela = { ...base, disposicao: ladoALado ? ("lado" as const) : base.disposicao };
+    // No lugar da imagem: centrada onde ela estava.
+    const novo = img ? limitarCaixa({ ...tabela, x: Math.round(img.x + img.l / 2 - tabela.l / 2), y: Math.round(img.y + img.a / 2 - tabela.a / 2) }) : tabela;
+    mudarElementos(img ? elementosNoEditor.map((x) => (x.id === img.id ? novo : x)) : [...elementosNoEditor, novo]);
+    escolherElemento(novo.id);
+    show("success", "Pronto: a imagem virou uma tabela editável.");
+  }
   // Ctrl+V no slide: imagem (print), o elemento copiado aqui ou texto de fora.
   const ferramentasAtuais = useRef(ferramentas);
   useEffect(() => {
@@ -1549,6 +1600,7 @@ export default function ReuniaoResultadosPage() {
           "separador",
           ...(el.tipo === "texto" ? [{ rotulo: "Editar o texto", icone: <Type />, atalho: "F2", onClick: () => escreverNoSlide(el.id) }, "separador" as const] : []),
           ...(el.tipo === "tabela" ? [{ rotulo: "Editar os dados", icone: <Table2 />, atalho: "F2", onClick: () => ferramentas.editarTabela(el.id) }, "separador" as const] : []),
+          ...(el.tipo === "imagem" && iaLigada ? [{ rotulo: "Transformar em tabela (IA)", icone: <Table2 />, onClick: () => virarTabela(el.id) }, "separador" as const] : []),
           { rotulo: "Trazer para a frente", icone: <BringToFront />, onClick: () => ferramentas.organizar("frente") },
           { rotulo: "Enviar para trás", icone: <SendToBack />, onClick: () => ferramentas.organizar("tras") },
           { rotulo: "Esconder", icone: <EyeOff />, onClick: () => ferramentas.alternarOculto(el.id) },
@@ -1820,7 +1872,7 @@ export default function ReuniaoResultadosPage() {
           <div className="h-20 animate-pulse rounded-[var(--radius)] bg-bg-inset" />
         ) : abaVisivel === "formatar" ? (
           ferramentas.sel ? (
-            <AbaFormatar acoes={ferramentas} onMaisOpcoes={() => abrirPainel("elemento")} />
+            <AbaFormatar acoes={ferramentas} onMaisOpcoes={() => abrirPainel("elemento")} onVirarTabela={iaLigada && ferramentas.sel?.tipo === "imagem" ? () => ferramentas.sel && virarTabela(ferramentas.sel.id) : undefined} />
           ) : (
             <AbaDaParte escala={escalaDaParte} onEscala={mudarEscalaDaParte} onEsconder={esconderParteEscolhida} />
           )
@@ -2171,6 +2223,18 @@ export default function ReuniaoResultadosPage() {
                   </span>
                 </button>
               ) : null}
+              {sugestaoDeTabela && elementosNoEditor.some((x) => x.id === sugestaoDeTabela) && !visualizando ? (
+                <div role="status" className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-bg-card py-1 pl-3.5 pr-1 text-sm shadow-[var(--shadow-elevated)]">
+                  <Table2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="whitespace-nowrap text-text-light">Essa imagem é uma tabela?</span>
+                  <button type="button" onClick={() => virarTabela(sugestaoDeTabela)} className="ml-1 min-h-8 whitespace-nowrap rounded-full bg-primary px-3 text-sm font-semibold text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
+                    Transformar em tabela editável
+                  </button>
+                  <button type="button" onClick={() => setSugestaoDeTabela(null)} aria-label="Não, manter a imagem" title="Manter a imagem" className="flex size-8 items-center justify-center rounded-full text-text-light hover:bg-bg-inset hover:text-text">
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
               {soltando ? (
                 <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[var(--radius-lg)] border-4 border-dashed border-primary bg-primary/10">
                   <span className="inline-flex items-center gap-2 rounded-full bg-navy/90 px-4 py-2 text-sm font-semibold text-white shadow-lg">
@@ -2355,6 +2419,20 @@ export default function ReuniaoResultadosPage() {
             rotuloAplicar={ferramentas.editandoTabela.id ? "Aplicar" : "Inserir no slide"}
             onAplicar={ferramentas.aplicarTabela}
             onCancelar={() => ferramentas.setEditandoTabela(null)}
+          />
+        ) : null}
+      </Modal>
+      <Modal open={!!printParaTabela} onClose={() => setPrintParaTabela(null)} title="Transformar a imagem em tabela" size="xl" mobileSheet>
+        {printParaTabela ? (
+          <TabelaDoPrint
+            key={printParaTabela.id}
+            imagem={printParaTabela.imagem}
+            eventos={dados.eventos ?? []}
+            imagens={imagens}
+            enviarDataUrl={ferramentas.enviarDataUrl}
+            enviarArquivo={ferramentas.enviarLogo}
+            onAplicar={aplicarTabelaDoPrint}
+            onCancelar={() => setPrintParaTabela(null)}
           />
         ) : null}
       </Modal>
