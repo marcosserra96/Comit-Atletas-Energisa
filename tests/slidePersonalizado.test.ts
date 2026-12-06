@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  alinharElementos,
+  caixaDoGrupo,
+  distribuirElementos,
+  noLaco,
   escalaDoConteudo,
   escalarFonte,
   calcularEntradas,
@@ -331,4 +335,21 @@ test("conteúdo acompanha a caixa: blocos com dados escalam para caber; texto pe
   assert.equal(grande.tipo === "texto" && grande.tamanho, 320);
   const forma = novoElemento("forma");
   assert.deepEqual(escalarFonte(forma, 2), forma);
+});
+
+test("vários elementos: alinhar entre si (ou no slide, sozinho), distribuir e laço", () => {
+  const a = { ...novoElemento("forma"), id: "a", x: 100, y: 100, l: 200, a: 100 };
+  const b = { ...novoElemento("forma"), id: "b", x: 500, y: 300, l: 100, a: 100 };
+  const c = { ...novoElemento("forma"), id: "c", x: 1000, y: 200, l: 300, a: 100 };
+  const els = [a, b, c];
+  assert.deepEqual(alinharElementos(els, ["a", "b"], "esquerda").map((e) => e.x), [100, 100, 1000]);
+  assert.deepEqual(alinharElementos(els, ["a", "b"], "base").map((e) => e.y), [300, 300, 200]);
+  // Sozinho: no slide (1920 × 1080).
+  assert.equal(alinharElementos(els, ["b"], "centro")[1].x, 910);
+  // Distribuir: espaços iguais entre a, b e c (100..1300; sobra 600 → 300 cada).
+  const d = distribuirElementos(els, ["a", "b", "c"], "h");
+  assert.deepEqual(d.map((e) => e.x), [100, 600, 1000]);
+  assert.deepEqual(distribuirElementos(els, ["a", "b"], "h"), els);
+  assert.deepEqual(noLaco(els, { x: 50, y: 50, l: 500, a: 300 }), ["a", "b"]);
+  assert.deepEqual(caixaDoGrupo([a, c]), { x: 100, y: 100, l: 1200, a: 200 });
 });

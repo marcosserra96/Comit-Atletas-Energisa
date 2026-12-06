@@ -51,6 +51,11 @@ import { buscaCombina } from "@/lib/semelhancaNome";
 import { enviarImagemSlide, guardarImagemNoCache } from "@/lib/reuniaoCliente";
 import {
   TAMANHO_BASE,
+  alinharElementos,
+  caixaDoGrupo,
+  distribuirElementos,
+  type Alinhamento,
+  noLaco,
   escalaDoConteudo,
   escalarFonte,
   ALTURA_SLIDE,
@@ -110,10 +115,16 @@ export function CamadaDeEdicao({
   onEditarTexto,
   onMudar,
   transparente = false,
+  outros = [],
+  onSelecionarVarios,
 }: {
   elementos: readonly ElementoSlide[];
   selecionado: string | null;
   onSelecionar: (id: string | null) => void;
+  /** Os outros escolhidos junto com o principal (Shift + clique ou laço). */
+  outros?: readonly string[];
+  /** Escolhe vários: o primeiro vira o principal. */
+  onSelecionarVarios?: (ids: string[]) => void;
   editandoTexto: string | null;
   onEditarTexto: (id: string) => void;
   onMudar: (elementos: ElementoSlide[]) => void;
@@ -125,7 +136,12 @@ export function CamadaDeEdicao({
   const [vivo, setVivo] = useState<(Retangulo & { id: string; modo: Modo }) | null>(null);
   const [guias, setGuias] = useState<Guia[]>([]);
   const [sobre, setSobre] = useState<string | null>(null);
-  const arraste = useRef<{ id: string; modo: Modo; x0: number; y0: number; orig: Retangulo; atual: Retangulo | null; dom: HTMLElement | null; mexeu: boolean; semProporcao?: boolean } | null>(null);
+  const arraste = useRef<{ id: string; modo: Modo; x0: number; y0: number; orig: Retangulo; atual: Retangulo | null; dom: HTMLElement | null; mexeu: boolean; semProporcao?: boolean; grupo?: { id: string; orig: Retangulo; dom: HTMLElement | null }[] } | null>(null);
+  // Laço: arrastar no vazio do slide escolhe quem ele tocar.
+  const [laco, setLaco] = useState<Retangulo | null>(null);
+  const inicioLaco = useRef<{ x: number; y: number } | null>(null);
+  const escolhidos = selecionado ? [selecionado, ...outros.filter((x) => x !== selecionado)] : [];
+  const varios = escolhidos.length > 1;
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -154,11 +170,36 @@ export function CamadaDeEdicao({
   function comecar(e: React.PointerEvent, el: ElementoSlide, modo: Modo) {
     if (e.button !== 0) return;
     e.stopPropagation();
-    onSelecionar(el.id);
+    // Shift + clique: põe ou tira da seleção, sem arrastar.
+    if (modo === "mover" && e.shiftKey && onSelecionarVarios) {
+      e.preventDefault();
+      const ja = escolhidos.includes(el.id);
+      onSelecionarVarios(ja ? escolhidos.filter((x) => x !== el.id) : [...escolhidos, el.id]);
+      return;
+    }
+    const noGrupo = varios && modo === "mover" && escolhidos.includes(el.id);
+    if (!noGrupo) onSelecionar(el.id);
     if (editandoTexto === el.id) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    arraste.current = { id: el.id, modo, x0: e.clientX, y0: e.clientY, orig: { x: el.x, y: el.y, l: el.l, a: el.a }, atual: null, dom: noSlide(el.id), mexeu: false };
+    arraste.current = {
+      id: el.id,
+      modo,
+      x0: e.clientX,
+      y0: e.clientY,
+      orig: { x: el.x, y: el.y, l: el.l, a: el.a },
+      atual: null,
+      dom: noSlide(el.id),
+      mexeu: false,
+      // Arrastar um dos escolhidos leva todos juntos.
+      ...(noGrupo
+        ? {
+            grupo: elementos
+              .filter((x) => escolhidos.includes(x.id))
+              .map((x) => ({ id: x.id, orig: { x: x.x, y: x.y, l: x.l, a: x.a }, dom: noSlide(x.id) })),
+          }
+        : {}),
+    };
   }
 
   function mover(e: React.PointerEvent) {
@@ -171,6 +212,23 @@ export function CamadaDeEdicao({
     a.mexeu = true;
     const el = elementos.find((x) => x.id === a.id);
     let r: Retangulo;
+    if (a.grupo) {
+      // Grupo: o encaixe vale para a caixa do grupo inteiro.
+      const caixaOrig = caixaDoGrupo(a.grupo.map((g) => g.orig));
+      let g = { ...caixaOrig, x: Math.round(caixaOrig.x + dx), y: Math.round(caixaOrig.y + dy) };
+      if (!e.altKey) {
+        const s = encaixar(g, elementos.filter((x) => !escolhidos.includes(x.id)), 10 / Math.max(0.3, escala) * 0.6);
+        g = { ...g, x: s.x, y: s.y };
+        setGuias(s.guias);
+      } else setGuias([]);
+      const ddx = g.x - caixaOrig.x;
+      const ddy = g.y - caixaOrig.y;
+      for (const item of a.grupo) pintar(item.dom, { ...item.orig, x: item.orig.x + ddx, y: item.orig.y + ddy });
+      a.atual = { ...a.orig, x: a.orig.x + ddx, y: a.orig.y + ddy };
+      setVivo({ ...g, id: "grupo", modo: "mover" });
+      setDeslocamento({ dx: ddx, dy: ddy });
+      return;
+    }
     if (a.modo === "mover") {
       r = { ...a.orig, x: Math.round(a.orig.x + dx), y: Math.round(a.orig.y + dy) };
       // Alt solta do encaixe.
@@ -198,7 +256,18 @@ export function CamadaDeEdicao({
     arraste.current = null;
     setGuias([]);
     setVivo(null);
+    setDeslocamento(null);
     if (!a || !a.mexeu || !a.atual) return;
+    if (a.grupo) {
+      if (cancelou) {
+        for (const item of a.grupo) pintar(item.dom, item.orig);
+        return;
+      }
+      const ddx = a.atual.x - a.orig.x;
+      const ddy = a.atual.y - a.orig.y;
+      onMudar(elementos.map((x) => (escolhidos.includes(x.id) ? limitarCaixa({ ...x, x: x.x + ddx, y: x.y + ddy }) : x)));
+      return;
+    }
     const el = elementos.find((x) => x.id === a.id);
     // Texto e lista: a escala ao vivo some; a fonte nova entra no lugar dela.
     if (el && !TAMANHO_BASE[el.tipo]) a.dom?.style.removeProperty("--escala-conteudo");
@@ -211,8 +280,15 @@ export function CamadaDeEdicao({
     onMudar(elementos.map((x) => (x.id === a.id ? limitarCaixa(escalarFonte({ ...x, ...final }, fator)) : x)));
   }
 
-  const caixa = (el: ElementoSlide): Retangulo => (vivo && vivo.id === el.id ? vivo : el);
-  const sel = elementos.find((e) => e.id === selecionado && !e.oculto) ?? null;
+  const [deslocamento, setDeslocamento] = useState<{ dx: number; dy: number } | null>(null);
+  const caixa = (el: ElementoSlide): Retangulo =>
+    vivo && vivo.id === el.id ? vivo : deslocamento && escolhidos.includes(el.id) ? { x: el.x + deslocamento.dx, y: el.y + deslocamento.dy, l: el.l, a: el.a } : el;
+  const sel = varios ? null : (elementos.find((e) => e.id === selecionado && !e.oculto) ?? null);
+  const naSelecao = elementos.filter((e) => escolhidos.includes(e.id) && !e.oculto);
+  const pontoNoSlide = (e: React.PointerEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k };
+  };
   const linha = 2 / k;
   const rSel = sel ? caixa(sel) : null;
   const ladoAlca = 14 / k;
@@ -225,7 +301,28 @@ export function CamadaDeEdicao({
       onPointerDown={(e) => {
         if (e.button !== 0 || transparente) return;
         e.stopPropagation();
-        onSelecionar(null);
+        if (!e.shiftKey) onSelecionar(null);
+        // Começa o laço (vale também com Shift, para somar à seleção).
+        if (onSelecionarVarios) {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          inicioLaco.current = pontoNoSlide(e);
+        }
+      }}
+      onPointerMove={(e) => {
+        const ini = inicioLaco.current;
+        if (!ini) return;
+        const p = pontoNoSlide(e);
+        if (Math.hypot(p.x - ini.x, p.y - ini.y) < 6 / k) return;
+        setLaco({ x: Math.min(ini.x, p.x), y: Math.min(ini.y, p.y), l: Math.abs(p.x - ini.x), a: Math.abs(p.y - ini.y) });
+      }}
+      onPointerUp={(e) => {
+        const l = laco;
+        inicioLaco.current = null;
+        setLaco(null);
+        if (!l || !onSelecionarVarios) return;
+        const tocados = noLaco(elementos, l);
+        const juntos = e.shiftKey ? [...escolhidos, ...tocados.filter((x) => !escolhidos.includes(x))] : tocados;
+        if (juntos.length) onSelecionarVarios(juntos);
       }}
       onClick={(e) => {
         if (!transparente) e.stopPropagation();
@@ -234,7 +331,7 @@ export function CamadaDeEdicao({
     >
       {elementos.filter((el) => !el.oculto).map((el) => {
         const r = caixa(el);
-        const ativo = el.id === selecionado;
+        const ativo = escolhidos.includes(el.id);
         return (
           <div
             key={el.id}
@@ -265,6 +362,23 @@ export function CamadaDeEdicao({
           />
         );
       })}
+
+      {/* Vários escolhidos: cada um com a moldura, e a caixa do grupo tracejada em volta. */}
+      {varios
+        ? (() => {
+            const caixas = naSelecao.map(caixa);
+            const g = caixas.length ? caixaDoGrupo(caixas) : null;
+            return (
+              <>
+                {caixas.map((r, i) => (
+                  <div key={naSelecao[i].id} style={{ position: "absolute", left: r.x, top: r.y, width: r.l, height: r.a, pointerEvents: "none", outline: `${linha}px solid var(--color-primary)`, outlineOffset: linha }} />
+                ))}
+                {g ? <div style={{ position: "absolute", left: g.x - 8 / k, top: g.y - 8 / k, width: g.l + 16 / k, height: g.a + 16 / k, pointerEvents: "none", border: `${linha}px dashed var(--color-primary)`, borderRadius: 6 / k }} /> : null}
+              </>
+            );
+          })()
+        : null}
+      {laco ? <div style={{ position: "absolute", left: laco.x, top: laco.y, width: laco.l, height: laco.a, pointerEvents: "none", background: "rgba(0,117,145,.12)", border: `${linha}px solid rgba(0,117,145,.7)` }} /> : null}
 
       {sel && rSel ? (
         <div style={{ position: "absolute", left: rSel.x, top: rSel.y, width: rSel.l, height: rSel.a, pointerEvents: "none", outline: `${linha}px solid var(--color-primary)`, outlineOffset: linha, boxShadow: `0 0 0 ${linha * 2}px rgba(255,255,255,.55)` }}>
@@ -471,6 +585,40 @@ export function EscolherPartes({ ocultos, onAlternar }: { ocultos: readonly stri
 
 let areaDeTransferencia: ElementoSlide | null = null;
 
+const MAX_TEXTO_COLADO = 600;
+/** Marca na área de transferência do sistema: "o que está copiado é um elemento daqui". */
+const MARCA_ELEMENTO = "\u2063elemento-do-slide\u2063";
+
+/** Copia um elemento: guarda aqui e marca a área do sistema (para o Ctrl+V saber que é ele). */
+function guardarNaAreaDeTransferencia(el: ElementoSlide) {
+  areaDeTransferencia = el;
+  void navigator.clipboard?.writeText(MARCA_ELEMENTO).catch(() => undefined);
+}
+
+/**
+ * Ctrl+V no slide: imagem (print, arquivo copiado) vira imagem; o elemento
+ * copiado aqui é colado; texto de fora vira caixa de texto.
+ */
+export function colarNoSlide(e: ClipboardEvent, acoes: AcoesDosElementos): boolean {
+  const dados = e.clipboardData;
+  if (!dados) return false;
+  const imagem = [...dados.files].find((f) => f.type.startsWith("image/"));
+  if (imagem) {
+    acoes.inserirArquivo(imagem);
+    return true;
+  }
+  const texto = dados.getData("text/plain");
+  if ((texto === MARCA_ELEMENTO || !texto) && acoes.podeColar()) {
+    acoes.colar();
+    return true;
+  }
+  if (texto && texto !== MARCA_ELEMENTO) {
+    acoes.inserirTexto(texto);
+    return true;
+  }
+  return false;
+}
+
 export function useAtalhosDoPersonalizado(params: {
   ativo: boolean;
   elementos: readonly ElementoSlide[];
@@ -478,6 +626,9 @@ export function useAtalhosDoPersonalizado(params: {
   onSelecionar: (id: string | null) => void;
   onEditarTexto: (id: string) => void;
   onMudar: (elementos: ElementoSlide[]) => void;
+  /** Os outros escolhidos junto: Delete, setas e Ctrl+D valem para todos. */
+  outros?: readonly string[];
+  onSelecionarVarios?: (ids: string[]) => void;
 }) {
   const atual = useRef(params);
   useEffect(() => {
@@ -491,28 +642,25 @@ export function useAtalhosDoPersonalizado(params: {
       if (alvo && (alvo.closest("input, textarea, select, [role=dialog], [role=listbox], [role=menu]") || alvo.isContentEditable)) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const el = p.elementos.find((x) => x.id === p.selecionado);
-      // Colar vale mesmo sem nada selecionado.
-      if (ctrl && (e.key === "v" || e.key === "V") && areaDeTransferencia) {
-        if (p.elementos.length >= MAX_ELEMENTOS) return;
+      // Ctrl+V fica com o evento "paste" (colarNoSlide): imagem, texto ou o elemento copiado aqui.
+      // Ctrl+A: todos os elementos do slide.
+      if (ctrl && (e.key === "a" || e.key === "A") && p.onSelecionarVarios && p.elementos.length) {
         e.preventDefault();
-        const novo = duplicarElemento(areaDeTransferencia);
-        areaDeTransferencia = novo;
-        p.onMudar([...p.elementos, novo]);
-        p.onSelecionar(novo.id);
+        p.onSelecionarVarios(p.elementos.filter((x) => !x.oculto).map((x) => x.id));
         return;
       }
       if (!el) return;
-      const trocar = (novo: ElementoSlide) => p.onMudar(p.elementos.map((x) => (x.id === el.id ? novo : x)));
+      const todos = [el.id, ...(p.outros ?? []).filter((x) => x !== el.id)];
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
-        p.onMudar(p.elementos.filter((x) => x.id !== el.id));
+        p.onMudar(p.elementos.filter((x) => !todos.includes(x.id)));
         p.onSelecionar(null);
       } else if (e.key.startsWith("Arrow") && !ctrl) {
         e.preventDefault();
         const passo = e.shiftKey ? 10 : 1;
         const dx = e.key === "ArrowLeft" ? -passo : e.key === "ArrowRight" ? passo : 0;
         const dy = e.key === "ArrowUp" ? -passo : e.key === "ArrowDown" ? passo : 0;
-        trocar(limitarCaixa({ ...el, x: el.x + dx, y: el.y + dy }));
+        p.onMudar(p.elementos.map((x) => (todos.includes(x.id) ? limitarCaixa({ ...x, x: x.x + dx, y: x.y + dy }) : x)));
       } else if (e.key === "Escape") {
         e.preventDefault();
         p.onSelecionar(null);
@@ -520,18 +668,19 @@ export function useAtalhosDoPersonalizado(params: {
         e.preventDefault();
         p.onEditarTexto(el.id);
       } else if (ctrl && (e.key === "d" || e.key === "D")) {
-        if (p.elementos.length >= MAX_ELEMENTOS) return;
+        if (p.elementos.length + todos.length > MAX_ELEMENTOS) return;
         e.preventDefault();
-        const novo = duplicarElemento(el);
-        p.onMudar([...p.elementos, novo]);
-        p.onSelecionar(novo.id);
+        const novos = p.elementos.filter((x) => todos.includes(x.id)).map(duplicarElemento);
+        p.onMudar([...p.elementos, ...novos]);
+        if (novos.length > 1 && p.onSelecionarVarios) p.onSelecionarVarios(novos.map((n) => n.id));
+        else p.onSelecionar(novos[0].id);
       } else if (ctrl && (e.key === "c" || e.key === "C")) {
         if (window.getSelection()?.toString()) return;
         e.preventDefault();
-        areaDeTransferencia = el;
+        guardarNaAreaDeTransferencia(el);
       } else if (ctrl && (e.key === "x" || e.key === "X")) {
         e.preventDefault();
-        areaDeTransferencia = el;
+        guardarNaAreaDeTransferencia(el);
         p.onMudar(p.elementos.filter((x) => x.id !== el.id));
         p.onSelecionar(null);
       }
@@ -746,11 +895,16 @@ export function useAcoesDosElementos({
   selecionado,
   onSelecionar,
   onChange,
+  outros = [],
+  onSelecionarVarios,
 }: {
   livre: LivreEditavel;
   selecionado: string | null;
   onSelecionar: (id: string | null) => void;
   onChange: (l: LivreEditavel) => void;
+  /** Os outros escolhidos junto (seleção múltipla). */
+  outros?: readonly string[];
+  onSelecionarVarios?: (ids: string[]) => void;
 }) {
   const { show } = useToast();
   const elementos = useMemo(() => livre.elementos ?? [], [livre.elementos]);
@@ -760,6 +914,8 @@ export function useAcoesDosElementos({
   const destinoImagem = useRef<"novo" | "trocar" | "fundo">("novo");
   const [enviando, setEnviando] = useState(false);
   const [escolhendoAnalise, setEscolhendoAnalise] = useState<"novo" | "trocar" | null>(null);
+  // Imagem arrastada ou colada: entra onde foi solta (no slide), não no meio.
+  const posicaoNova = useRef<{ x: number; y: number } | null>(null);
 
   function mudarElementos(novos: ElementoSlide[]) {
     const ordem = validarOrdem(livre.ordemEntrada, novos);
@@ -773,9 +929,12 @@ export function useAcoesDosElementos({
       show("info", `Cabem até ${MAX_ELEMENTOS} elementos por slide.`);
       return;
     }
+    // Solto num ponto do slide: centrado ali.
+    const pos = posicaoNova.current;
+    posicaoNova.current = null;
+    let novo = pos ? { ...el, x: Math.round(pos.x - el.l / 2), y: Math.round(pos.y - el.a / 2) } : el;
     // Um em cima do outro no meio do slide: o novo desce um pouco.
-    let novo = el;
-    while (elementos.some((x) => x.x === novo.x && x.y === novo.y)) novo = { ...novo, x: novo.x + 40, y: novo.y + 40 };
+    while (!pos && elementos.some((x) => x.x === novo.x && x.y === novo.y)) novo = { ...novo, x: novo.x + 40, y: novo.y + 40 };
     mudarElementos([...elementos, limitarCaixa(novo)]);
     onSelecionar(novo.id);
   }
@@ -819,17 +978,23 @@ export function useAcoesDosElementos({
     else if (acao === "centroH") mudar(sel.id, { x: Math.round((LARGURA_SLIDE - sel.l) / 2) });
     else mudar(sel.id, { y: Math.round((ALTURA_SLIDE - sel.a) / 2) });
   }
+  // Seleção múltipla: o principal e os outros.
+  const escolhidos = sel ? [sel.id, ...outros.filter((x) => x !== sel.id && elementos.some((e) => e.id === x))] : [];
+  const varios = escolhidos.length > 1;
   function duplicar() {
-    if (!sel || elementos.length >= MAX_ELEMENTOS) return;
-    const novo = duplicarElemento(sel);
-    mudarElementos([...elementos, novo]);
-    onSelecionar(novo.id);
+    if (!sel || elementos.length + escolhidos.length > MAX_ELEMENTOS) return;
+    const novos = elementos.filter((e) => escolhidos.includes(e.id)).map(duplicarElemento);
+    mudarElementos([...elementos, ...novos]);
+    if (novos.length > 1 && onSelecionarVarios) onSelecionarVarios(novos.map((n) => n.id));
+    else onSelecionar(novos[0].id);
   }
   function excluir() {
     if (!sel) return;
-    mudarElementos(elementos.filter((x) => x.id !== sel.id));
+    mudarElementos(elementos.filter((x) => !escolhidos.includes(x.id)));
     onSelecionar(null);
   }
+  const alinhar = (como: Alinhamento) => sel && mudarElementos(alinharElementos(elementos, escolhidos, como));
+  const distribuir = (eixo: "h" | "v") => varios && mudarElementos(distribuirElementos(elementos, escolhidos, eixo));
   const entradas = calcularEntradas(elementos, livre.ordemEntrada);
   const animados = ordemDasEntradas(elementos, livre.ordemEntrada);
   function moverEntrada(id: string, direcao: -1 | 1) {
@@ -850,16 +1015,34 @@ export function useAcoesDosElementos({
 
   // Área de transferência dos elementos (a mesma do Ctrl+C / Ctrl+V).
   function copiar() {
-    if (sel) areaDeTransferencia = sel;
+    if (sel) guardarNaAreaDeTransferencia(sel);
   }
   function recortar() {
     if (!sel) return;
-    areaDeTransferencia = sel;
+    guardarNaAreaDeTransferencia(sel);
     excluir();
+  }
+  /** Imagem arrastada do computador ou colada (print): vira um elemento onde foi solta. */
+  function inserirArquivo(arquivo: File, pos?: { x: number; y: number }) {
+    if (!arquivo.type.startsWith("image/")) {
+      show("info", "Só imagens podem ser soltas no slide.");
+      return;
+    }
+    destinoImagem.current = "novo";
+    posicaoNova.current = pos ?? null;
+    void aoEscolherImagem(arquivo);
+  }
+  /** Texto colado de fora: vira uma caixa de texto. */
+  function inserirTexto(texto: string, pos?: { x: number; y: number }) {
+    const limpo = texto.replace(/\r/g, "").trim();
+    if (!limpo) return;
+    posicaoNova.current = pos ?? null;
+    inserir({ ...novoElemento("texto"), texto: limpo.slice(0, MAX_TEXTO_COLADO) } as ElementoSlide);
   }
   function colar() {
     if (!areaDeTransferencia || elementos.length >= MAX_ELEMENTOS) return;
     const novo = duplicarElemento(areaDeTransferencia);
+    // O próximo colar desce mais um pouco (cópias em cascata).
     areaDeTransferencia = novo;
     mudarElementos([...elementos, novo]);
     onSelecionar(novo.id);
@@ -891,6 +1074,10 @@ export function useAcoesDosElementos({
     elementos,
     fundo,
     sel,
+    escolhidos,
+    varios,
+    alinhar,
+    distribuir,
     selecionar: onSelecionar,
     enviando,
     escolhendoAnalise,
@@ -911,6 +1098,8 @@ export function useAcoesDosElementos({
     copiar,
     recortar,
     colar,
+    inserirArquivo,
+    inserirTexto,
     podeColar: () => !!areaDeTransferencia && elementos.length < MAX_ELEMENTOS,
     moverNaPilha,
     alternarOculto,

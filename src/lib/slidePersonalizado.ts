@@ -736,3 +736,56 @@ export function redimensionar(orig: Retangulo, modo: Alca, dx: number, dy: numbe
   return { x: Math.round(x), y: Math.round(y), l: Math.round(l), a: Math.round(a) };
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Vários elementos: alinhar, distribuir, laço                          */
+/* ------------------------------------------------------------------ */
+
+export type Alinhamento = "esquerda" | "centro" | "direita" | "topo" | "meio" | "base";
+
+/** A caixa que abraça todos (o "grupo" da seleção). */
+export function caixaDoGrupo(rs: readonly Retangulo[]): Retangulo {
+  const x = Math.min(...rs.map((r) => r.x));
+  const y = Math.min(...rs.map((r) => r.y));
+  return { x, y, l: Math.max(...rs.map((r) => r.x + r.l)) - x, a: Math.max(...rs.map((r) => r.y + r.a)) - y };
+}
+
+/**
+ * Alinha os escolhidos entre si (pela caixa do grupo) ou, sozinho, no slide,
+ * como no PowerPoint.
+ */
+export function alinharElementos<T extends ElementoSlide>(elementos: readonly T[], ids: readonly string[], como: Alinhamento): T[] {
+  const escolhidos = elementos.filter((e) => ids.includes(e.id));
+  if (!escolhidos.length) return [...elementos];
+  const ref: Retangulo = escolhidos.length === 1 ? { x: 0, y: 0, l: LARGURA_SLIDE, a: ALTURA_SLIDE } : caixaDoGrupo(escolhidos);
+  return elementos.map((e) => {
+    if (!ids.includes(e.id)) return e;
+    const x = como === "esquerda" ? ref.x : como === "centro" ? ref.x + (ref.l - e.l) / 2 : como === "direita" ? ref.x + ref.l - e.l : e.x;
+    const y = como === "topo" ? ref.y : como === "meio" ? ref.y + (ref.a - e.a) / 2 : como === "base" ? ref.y + ref.a - e.a : e.y;
+    return limitarCaixa({ ...e, x: Math.round(x), y: Math.round(y) });
+  });
+}
+
+/** Espaços iguais entre os escolhidos (três ou mais), do primeiro ao último na direção. */
+export function distribuirElementos<T extends ElementoSlide>(elementos: readonly T[], ids: readonly string[], eixo: "h" | "v"): T[] {
+  const escolhidos = elementos.filter((e) => ids.includes(e.id));
+  if (escolhidos.length < 3) return [...elementos];
+  const pos = (r: Retangulo) => (eixo === "h" ? r.x : r.y);
+  const tam = (r: Retangulo) => (eixo === "h" ? r.l : r.a);
+  const ordem = [...escolhidos].sort((a, b) => pos(a) + tam(a) / 2 - (pos(b) + tam(b) / 2));
+  const inicio = pos(ordem[0]);
+  const fim = pos(ordem[ordem.length - 1]) + tam(ordem[ordem.length - 1]);
+  const espaco = (fim - inicio - ordem.reduce((s, e) => s + tam(e), 0)) / (ordem.length - 1);
+  const novaPos = new Map<string, number>();
+  let cursor = inicio;
+  for (const e of ordem) {
+    novaPos.set(e.id, Math.round(cursor));
+    cursor += tam(e) + espaco;
+  }
+  return elementos.map((e) => (novaPos.has(e.id) ? limitarCaixa({ ...e, ...(eixo === "h" ? { x: novaPos.get(e.id)! } : { y: novaPos.get(e.id)! }) }) : e));
+}
+
+/** Quem o laço (retângulo arrastado no slide) toca. */
+export function noLaco(elementos: readonly ElementoSlide[], laco: Retangulo): string[] {
+  return elementos.filter((e) => !e.oculto && e.x < laco.x + laco.l && e.x + e.l > laco.x && e.y < laco.y + laco.a && e.y + e.a > laco.y).map((e) => e.id);
+}
