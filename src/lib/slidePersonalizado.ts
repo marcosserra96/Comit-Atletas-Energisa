@@ -7,6 +7,7 @@
  * calculados na hora, como nos outros slides. Tudo aqui é puro.
  */
 import { textoSemMarcas } from "@/lib/textoRico";
+import { caixaParaTabela, tabelaDeExemplo, totalDeLinhas, validarDadosDaTabela, type DadosDaTabela } from "@/lib/tabelaNoSlide";
 import { idDoAtleta } from "@/lib/modalidade";
 import { formatNumero, formatPontos, plural } from "@/lib/format";
 import type { Modalidade } from "@/lib/types";
@@ -18,7 +19,7 @@ export const MAX_ELEMENTOS = 40;
 export const MAX_FOTOS_GRUPO = 24;
 const TAMANHO_MINIMO = 24;
 
-export type TipoElemento = "texto" | "lista" | "imagem" | "forma" | "atleta" | "numero" | "ranking" | "fotos" | "analise";
+export type TipoElemento = "texto" | "lista" | "imagem" | "forma" | "atleta" | "numero" | "ranking" | "fotos" | "analise" | "tabela";
 export type EfeitoEntrada = "nenhum" | "aparece" | "subir" | "esquerda" | "direita" | "zoom";
 /** "abrir": entra quando o slide abre; "clique": no próximo clique; "junto": com o anterior. */
 export type QuandoEntra = "abrir" | "clique" | "junto";
@@ -149,7 +150,20 @@ export interface ElementoAnalise extends Caixa {
   cor: string | null;
 }
 
-export type ElementoSlide = ElementoTexto | ElementoLista | ElementoImagem | ElementoForma | ElementoAtleta | ElementoNumero | ElementoRanking | ElementoFotos | ElementoAnalise;
+/** Tabela com colunas de tipos diferentes (data, logo, local, situação…), em grupos. */
+export interface ElementoTabela extends Caixa, DadosDaTabela {
+  tipo: "tabela";
+  /** "cartoes": cada linha num cartão (como no ranking); "linhas": linhas finas, mais compacta. */
+  visual: "cartoes" | "linhas";
+  /** Grupos um embaixo do outro ou lado a lado. */
+  disposicao: "abaixo" | "lado";
+  /** Fonte (diminui sozinha se as linhas não cabem na caixa). */
+  tamanho: number;
+  /** Cor das etiquetas e dos títulos dos grupos (null = a do tema). */
+  cor: string | null;
+}
+
+export type ElementoSlide = ElementoTexto | ElementoLista | ElementoImagem | ElementoForma | ElementoAtleta | ElementoNumero | ElementoRanking | ElementoFotos | ElementoAnalise | ElementoTabela;
 
 /** Mesma regra das análises salvas: só o "?…" da URL, curto e sem caracteres estranhos. */
 export const consultaValida = (v: unknown): v is string => typeof v === "string" && v.length <= 1000 && /^\?[\w%=&.,~+-]*$/.test(v);
@@ -175,6 +189,7 @@ export const NOMES_ELEMENTO: Record<TipoElemento, string> = {
   ranking: "Ranking",
   fotos: "Fotos de atletas",
   analise: "Análise",
+  tabela: "Tabela",
 };
 
 export const EFEITOS: { id: EfeitoEntrada; nome: string }[] = [
@@ -199,7 +214,7 @@ function novoId() {
 }
 
 /** Elemento novo, no meio do slide, com um tamanho bom para o tipo. */
-export function novoElemento(tipo: TipoElemento, extra: { imagemId?: string; proporcao?: number; titulo?: boolean; consulta?: string; nome?: string } = {}): ElementoSlide {
+export function novoElemento(tipo: TipoElemento, extra: { imagemId?: string; proporcao?: number; titulo?: boolean; consulta?: string; nome?: string; tabela?: DadosDaTabela } = {}): ElementoSlide {
   const centro = (l: number, a: number) => ({ id: novoId(), x: Math.round((LARGURA_SLIDE - l) / 2), y: Math.round((ALTURA_SLIDE - a) / 2), l, a });
   switch (tipo) {
     case "texto":
@@ -226,6 +241,13 @@ export function novoElemento(tipo: TipoElemento, extra: { imagemId?: string; pro
       return { ...centro(1200, 420), tipo, atletaIds: [], nomes: true, forma: "circulo" };
     case "analise":
       return { ...centro(1400, 720), tipo, consulta: extra.consulta ?? "?", nome: extra.nome ?? "", titulo: "", mostrarTitulo: true, visual: "barras", linhas: 8, cor: null };
+    case "tabela": {
+      const dados = extra.tabela ?? tabelaDeExemplo();
+      // Dois ou três grupos curtos ficam melhores lado a lado (como "Time Corrida" e "Time Bike").
+      const lado = dados.grupos.length > 1 && dados.grupos.length <= 3 && dados.colunas.length <= 5;
+      const { l, a, tamanho } = caixaParaTabela(dados, lado);
+      return { ...centro(l, a), tipo, ...dados, visual: "cartoes", disposicao: lado ? "lado" : "abaixo", tamanho, cor: null };
+    }
   }
 }
 
@@ -258,8 +280,8 @@ export function escalaDoConteudo(el: { tipo: TipoElemento; l: number; a: number 
  * Pelas laterais, só a largura muda e o texto quebra de outro jeito.
  */
 export function escalarFonte<T extends ElementoSlide>(el: T, fator: number): T {
-  if (el.tipo !== "texto" && el.tipo !== "lista") return el;
-  const [min, max] = el.tipo === "texto" ? [12, 320] : [16, 120];
+  if (el.tipo !== "texto" && el.tipo !== "lista" && el.tipo !== "tabela") return el;
+  const [min, max] = el.tipo === "texto" ? [12, 320] : el.tipo === "tabela" ? [10, 80] : [16, 120];
   return { ...el, tamanho: Math.round(Math.min(max, Math.max(min, el.tamanho * fator))) };
 }
 
@@ -297,7 +319,7 @@ function validarEntrada(v: unknown): EntradaElemento | undefined {
 export function validarElemento(v: unknown): ElementoSlide | null {
   if (!v || typeof v !== "object") return null;
   const e = v as Record<string, unknown>;
-  const tipo = um(e.tipo, ["texto", "lista", "imagem", "forma", "atleta", "numero", "ranking", "fotos", "analise"] as const, "texto");
+  const tipo = um(e.tipo, ["texto", "lista", "imagem", "forma", "atleta", "numero", "ranking", "fotos", "analise", "tabela"] as const, "texto");
   if (e.tipo !== tipo) return null;
   const entrada = validarEntrada(e.entrada);
   const base = limitarCaixa({
@@ -367,6 +389,16 @@ export function validarElemento(v: unknown): ElementoSlide | null {
         mostrarTitulo: e.mostrarTitulo !== false,
         visual: um(e.visual, ["barras", "tabela"] as const, "barras"),
         linhas: Math.round(num(e.linhas, 1, 20, 8)),
+        cor: cor(e.cor),
+      };
+    case "tabela":
+      return {
+        ...caixa,
+        tipo,
+        ...validarDadosDaTabela(e),
+        visual: um(e.visual, ["cartoes", "linhas"] as const, "cartoes"),
+        disposicao: um(e.disposicao, ["abaixo", "lado"] as const, "abaixo"),
+        tamanho: Math.round(num(e.tamanho, 10, 80, 30)),
         cor: cor(e.cor),
       };
   }
@@ -662,6 +694,13 @@ export function atletasDosElementos(elementos: readonly ElementoResolvido[]): { 
   });
 }
 
+/** Imagens que um elemento usa (a da imagem, as logos da tabela). */
+export function imagensDoElemento(e: ElementoSlide): string[] {
+  if (e.tipo === "imagem") return e.imagemId ? [e.imagemId] : [];
+  if (e.tipo === "tabela") return e.grupos.flatMap((g) => g.linhas.flatMap((l) => l.flatMap((c) => (c.img ? [c.img] : []))));
+  return [];
+}
+
 /** Algum elemento usa os números do ano (para a tela calcular o ano também). */
 export const usaNumerosDoAno = (elementos: readonly ElementoSlide[]) => elementos.some((el) => "periodo" in el && el.periodo === "ano");
 
@@ -675,6 +714,10 @@ export function nomeDoElemento(el: ElementoSlide, nomeDoAtleta?: (id: string) =>
   if (el.tipo === "ranking") return `${base} · ${NOME_EQUIPE[el.equipe]}`;
   if (el.tipo === "fotos") return `${base} · ${el.atletaIds.length}`;
   if (el.tipo === "analise") return `${base} · ${el.titulo.trim() || el.nome || "sem nome"}`;
+  if (el.tipo === "tabela") {
+    const n = totalDeLinhas(el);
+    return `${base} · ${n} ${n === 1 ? "linha" : "linhas"}`;
+  }
   if (el.tipo === "forma") return el.forma === "circulo" ? "Círculo" : el.forma === "linha" ? "Linha" : "Retângulo";
   return base;
 }

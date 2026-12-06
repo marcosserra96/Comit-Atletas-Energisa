@@ -7,6 +7,7 @@ import { ENQUADRAMENTO_PADRAO, fundoEscuro } from "@/lib/reuniaoResultados";
 import { TAMANHO_BASE, escalaDoConteudo, type EfeitoEntrada, type ElementoResolvido } from "@/lib/slidePersonalizado";
 import type { AnaliseNoSlide } from "@/lib/analises/noSlide";
 import { ContextoSlide, Linha, nomeCurto, type EfeitoPptx } from "@/components/reuniao/slideComum";
+import { ALTURA_DA_LINHA, fonteDaTabela, type CelulaTabela, type ColunaTabela, type Situacao } from "@/lib/tabelaNoSlide";
 import { alternarMarca, lerTrechos, escreverTrechos, temMarca, type Marca, type Trecho } from "@/lib/textoRico";
 import { avisarSelecaoDoTexto, registrarTextoEmEdicao } from "@/components/reuniao/marcasDoTexto";
 
@@ -82,7 +83,7 @@ export function ElementosDoSlide({ elementos, fotos, imagens, passo, paleta }: {
             className={anima ? `esp-anim ${CLASSE[e.efeito as Exclude<EfeitoEntrada, "nenhum">]}` : undefined}
             style={TAMANHO_BASE[el.tipo] ? ({ ...estilo, "--escala-conteudo": escalaDoConteudo(el) } as CSSProperties) : estilo}
           >
-            {TAMANHO_BASE[el.tipo] || el.tipo === "texto" || el.tipo === "lista" ? (
+            {TAMANHO_BASE[el.tipo] || el.tipo === "texto" || el.tipo === "lista" || el.tipo === "tabela" ? (
               // O conteúdo acompanha a caixa: desenhado no tamanho de referência e aumentado junto.
               // A escala vem de uma variável do CSS, que o editor também muda enquanto a caixa é puxada.
               <div style={ESCALADO}>
@@ -106,6 +107,8 @@ function Conteudo({ el, fotos, imagens, paleta, passo }: { el: ElementoResolvido
       return <Texto el={el} paleta={paleta} />;
     case "lista":
       return <Lista el={el} paleta={paleta} passo={passo} />;
+    case "tabela":
+      return <Tabela el={el} paleta={paleta} imagens={imagens} />;
     case "imagem": {
       const src = el.imagemId ? imagens[el.imagemId] : undefined;
       const raio = Math.min(el.raio, Math.min(el.l, el.a) / 2);
@@ -136,6 +139,154 @@ function Conteudo({ el, fotos, imagens, paleta, passo }: { el: ElementoResolvido
         <Vazio texto="Escolha os atletas no painel" paleta={paleta} raio={24} />
       ) : null;
   }
+}
+
+/* Tabela ------------------------------------------------------------------ */
+
+const COR_SITUACAO: Record<Exclude<Situacao, "">, string> = { feito: "#22a04b", cancelado: "#e0393e", pendente: "#e8a317" };
+
+function IconeSituacao({ s, f }: { s: Situacao; f: number }) {
+  if (!s) return <span style={{ color: "currentColor", opacity: 0.35, fontSize: f }}>—</span>;
+  const d = f * 1.55;
+  const traco = { fill: "none", stroke: "#fff", strokeWidth: 3.2, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+  return (
+    <svg width={d} height={d} viewBox="0 0 24 24" aria-label={s === "feito" ? "realizado" : s === "cancelado" ? "cancelado" : "a confirmar"} style={{ display: "block", flexShrink: 0 }}>
+      <circle cx="12" cy="12" r="12" fill={COR_SITUACAO[s]} />
+      {s === "feito" ? <path d="M6.5 12.5l3.6 3.6 7.4-7.6" {...traco} /> : s === "cancelado" ? <path d="M8 8l8 8M16 8l-8 8" {...traco} /> : <path d="M12 7v5.2l3.2 2" {...traco} />}
+    </svg>
+  );
+}
+
+function Alfinete({ f, cor }: { f: number; cor: string }) {
+  return (
+    <svg width={f * 0.95} height={f * 1.2} viewBox="0 0 20 26" aria-hidden="true" style={{ display: "block", flexShrink: 0 }}>
+      <path d="M10 0C4.5 0 0 4.4 0 9.9 0 17.3 10 26 10 26s10-8.7 10-16.1C20 4.4 15.5 0 10 0z" fill={cor} />
+      <circle cx="10" cy="9.8" r="3.6" fill="#fff" />
+    </svg>
+  );
+}
+
+function CelulaDaTabela({ c, col, f, paleta, cor, imagens, cartoes }: { c: CelulaTabela; col: ColunaTabela; f: number; paleta: PaletaLivre; cor: string; imagens: Record<string, string>; cartoes: boolean }) {
+  const corTexto = cartoes && !paleta.escuro ? "#0b2346" : paleta.texto;
+  const linha: CSSProperties = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
+  const sub = c.sub ? <span style={{ ...linha, display: "block", fontSize: f * 0.62, fontWeight: 500, opacity: 0.75, marginTop: f * 0.08, textTransform: "none" }}>{c.sub}</span> : null;
+  switch (col.tipo) {
+    case "etiqueta":
+      return (
+        <span style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", width: "100%", background: cor, color: "#fff", borderRadius: f * 0.32, fontFamily: paleta.titulo, fontWeight: 800, fontSize: f * 1.02, letterSpacing: "0.01em", padding: `0 ${f * 0.3}px`, ...linha }}>
+          {c.t}
+        </span>
+      );
+    case "situacao":
+      return (
+        <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", color: corTexto }}>
+          <IconeSituacao s={c.t as Situacao} f={f} />
+        </span>
+      );
+    case "local":
+      return (
+        <span style={{ display: "flex", alignItems: "center", gap: f * 0.4, minWidth: 0, color: corTexto }}>
+          {c.t ? <Alfinete f={f} cor={paleta.escuro && !cartoes ? paleta.texto : "#1f4d2e"} /> : null}
+          <span style={{ minWidth: 0 }}>
+            <span style={{ ...linha, display: "block", fontWeight: 800, fontSize: f * 0.82, textTransform: "uppercase", letterSpacing: "0.01em" }}>{c.t}</span>
+            {sub}
+          </span>
+        </span>
+      );
+    case "numero":
+      return <span style={{ ...linha, display: "block", width: "100%", textAlign: "right", fontFamily: paleta.titulo, fontWeight: 800, fontSize: f * 1.05, fontVariantNumeric: "tabular-nums", color: cartoes && !paleta.escuro ? cor : paleta.acento }}>{c.t}</span>;
+    case "imagem": {
+      const src = c.img ? imagens[c.img] : undefined;
+      if (src)
+        return (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={src} alt={c.t} style={{ display: "block", maxWidth: "100%", height: f * 1.75, objectFit: "contain", margin: "0 auto" }} />
+        );
+      return (
+        <span style={{ minWidth: 0, width: "100%", textAlign: "center", color: corTexto }}>
+          <span style={{ ...linha, display: "block", fontWeight: 800, fontSize: f * 0.86, textTransform: "uppercase" }}>{c.t}</span>
+          {sub}
+        </span>
+      );
+    }
+    default:
+      return (
+        <span style={{ minWidth: 0, width: "100%", color: corTexto }}>
+          <span style={{ ...linha, display: "block", fontWeight: 700, fontSize: f * 0.9 }}>
+            <TextoComMarcas texto={c.t} marcas={{ pesoNegrito: 900, corDestaque: paleta.destaque }} />
+          </span>
+          {sub}
+        </span>
+      );
+  }
+}
+
+/** Tabela do slide: grupos (lado a lado ou um embaixo do outro), cabeçalho e linhas em cartões ou finas. */
+function Tabela({ el, paleta, imagens }: { el: Extract<ElementoResolvido, { tipo: "tabela" }>; paleta: PaletaLivre; imagens: Record<string, string> }) {
+  const lado = el.disposicao === "lado" && el.grupos.length > 1;
+  const f = fonteDaTabela(el, el.tamanho, el.a, lado);
+  const cartoes = el.visual === "cartoes";
+  const cor = el.cor ?? (paleta.escuro ? "#ffffff26" : "#14315f");
+  const grade = el.colunas.map((c) => `minmax(0, ${c.largura}fr)`).join(" ");
+  const altura = f * ALTURA_DA_LINHA;
+  const espaco = f * 0.32;
+  const divisoria = paleta.escuro ? "rgba(255,255,255,.16)" : "rgba(7,27,54,.12)";
+  return (
+    <div style={{ width: "100%", height: "100%", display: lado ? "grid" : "flex", gridTemplateColumns: lado ? `repeat(${el.grupos.length}, minmax(0, 1fr))` : undefined, flexDirection: "column", gap: lado ? f * 0.8 : f * 1.1, alignItems: lado ? "start" : "stretch", fontFamily: paleta.corpo }}>
+      {el.grupos.map((g, gi) => (
+        <div key={gi} style={{ display: "flex", flexDirection: "column", gap: espaco, minWidth: 0 }}>
+          {g.titulo ? (
+            <div style={{ height: f * 1.95, marginBottom: espaco * 0.5, display: "flex", alignItems: "center", justifyContent: "center", background: el.cor ?? (paleta.escuro ? "rgba(255,255,255,.14)" : "#14315f"), color: "#fff", borderRadius: f * 0.32, fontFamily: paleta.titulo, fontWeight: 800, fontSize: f * 0.95, textTransform: "uppercase", letterSpacing: "0.02em", whiteSpace: "nowrap", overflow: "hidden" }}>
+              {g.titulo}
+            </div>
+          ) : null}
+          {el.cabecalho && el.colunas.some((c) => c.titulo.trim()) ? (
+            <div style={{ display: "grid", gridTemplateColumns: grade, gap: f * 0.5, padding: `0 ${f * 0.45}px`, height: f * 1.45, alignItems: "end", fontSize: f * 0.6, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: paleta.suave }}>
+              {el.colunas.map((c, i) => (
+                <span key={i} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textAlign: c.tipo === "numero" ? "right" : c.tipo === "situacao" || c.tipo === "imagem" || c.tipo === "etiqueta" ? "center" : "left" }}>
+                  {c.titulo}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {g.linhas.map((l, li) => (
+            <div
+              key={li}
+              style={{
+                display: "grid",
+                gridTemplateColumns: grade,
+                alignItems: "center",
+                height: altura,
+                padding: cartoes ? `${f * 0.32}px ${f * 0.45}px` : `0 ${f * 0.45}px`,
+                background: cartoes ? (paleta.escuro ? paleta.cartao : "#ffffff") : "transparent",
+                borderRadius: cartoes ? f * 0.38 : 0,
+                boxShadow: cartoes && !paleta.escuro ? "0 6px 18px rgba(7,29,64,.12)" : "none",
+                borderBottom: cartoes ? "none" : `2px solid ${divisoria}`,
+              }}
+            >
+              {el.colunas.map((col, ci) => (
+                <div
+                  key={ci}
+                  style={{
+                    height: "100%",
+                    minWidth: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    padding: `0 ${f * 0.45}px`,
+                    // Linha fina entre as colunas, como na tabela de eventos.
+                    borderLeft: ci > 0 && cartoes ? `2px solid ${divisoria}` : "none",
+                    ...(col.tipo === "etiqueta" ? { padding: `0 ${f * 0.45}px 0 0` } : {}),
+                  }}
+                >
+                  <CelulaDaTabela c={l[ci] ?? { t: "" }} col={col} f={f} paleta={paleta} cor={cor} imagens={imagens} cartoes={cartoes} />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** Lugar reservado (só no editor) de um bloco ainda sem conteúdo. */

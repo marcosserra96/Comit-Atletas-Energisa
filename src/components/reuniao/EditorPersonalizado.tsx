@@ -12,6 +12,7 @@ import {
   Bold,
   BringToFront,
   ChartColumnBig,
+  Table2,
   Circle,
   Copy,
   ExternalLink,
@@ -49,6 +50,7 @@ import { IMAGEM_SLIDE_LADO, IMAGEM_SLIDE_TAMANHO_MAXIMO } from "@/lib/fotoRegras
 import { modalidadeLabel } from "@/lib/labels";
 import { buscaCombina } from "@/lib/semelhancaNome";
 import { enviarImagemSlide, guardarImagemNoCache } from "@/lib/reuniaoCliente";
+import { matrizDoTexto, pareceTabela, tabelaDaMatriz, tabelaDeExemplo, type DadosDaTabela } from "@/lib/tabelaNoSlide";
 import {
   TAMANHO_BASE,
   alinharElementos,
@@ -345,7 +347,7 @@ export function CamadaDeEdicao({
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={(e) => {
               e.stopPropagation();
-              if (el.tipo === "texto") onEditarTexto(el.id);
+              if (el.tipo === "texto" || el.tipo === "tabela") onEditarTexto(el.id);
             }}
             style={{
               position: "absolute",
@@ -599,9 +601,26 @@ function guardarNaAreaDeTransferencia(el: ElementoSlide) {
  * Ctrl+V no slide: imagem (print, arquivo copiado) vira imagem; o elemento
  * copiado aqui é colado; texto de fora vira caixa de texto.
  */
+/** Tabela do HTML colado (Excel, Sheets, páginas) ou do texto com tabulação. */
+function tabelaColada(html: string, texto: string): DadosDaTabela | null {
+  if (html && /<table[\s>]/i.test(html) && typeof DOMParser !== "undefined") {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const linhas = [...doc.querySelectorAll("table tr")].map((tr) => [...tr.querySelectorAll("th, td")].map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim()));
+    const util = linhas.filter((l) => l.some((c) => c));
+    if (util.length >= 2 && util.some((l) => l.length >= 2)) return tabelaDaMatriz(util);
+  }
+  return texto && pareceTabela(texto) ? tabelaDaMatriz(matrizDoTexto(texto)) : null;
+}
+
 export function colarNoSlide(e: ClipboardEvent, acoes: AcoesDosElementos): boolean {
   const dados = e.clipboardData;
   if (!dados) return false;
+  // Células do Excel ou do Sheets (que às vezes também mandam uma imagem): viram tabela.
+  const tabela = tabelaColada(dados.getData("text/html"), dados.getData("text/plain"));
+  if (tabela) {
+    acoes.inserirTabela(tabela);
+    return true;
+  }
   const imagem = [...dados.files].find((f) => f.type.startsWith("image/"));
   if (imagem) {
     acoes.inserirArquivo(imagem);
@@ -664,7 +683,7 @@ export function useAtalhosDoPersonalizado(params: {
       } else if (e.key === "Escape") {
         e.preventDefault();
         p.onSelecionar(null);
-      } else if ((e.key === "Enter" || e.key === "F2") && el.tipo === "texto") {
+      } else if ((e.key === "Enter" || e.key === "F2") && (el.tipo === "texto" || el.tipo === "tabela")) {
         e.preventDefault();
         p.onEditarTexto(el.id);
       } else if (ctrl && (e.key === "d" || e.key === "D")) {
@@ -706,9 +725,10 @@ export const INSERIR: { tipo: TipoElemento; titulo?: boolean; nome: string; Icon
   { tipo: "ranking", nome: "Ranking", Icone: ListOrdered, grupo: "portal" },
   { tipo: "fotos", nome: "Fotos", Icone: Users, grupo: "portal" },
   { tipo: "analise", nome: "Análise", Icone: ChartColumnBig, grupo: "portal" },
+  { tipo: "tabela", nome: "Tabela", Icone: Table2, grupo: "basico" },
 ];
 
-const ICONE: Record<TipoElemento, typeof Type> = { texto: Type, lista: ListChecks, imagem: ImagePlus, forma: Square, atleta: UserRound, numero: Hash, ranking: ListOrdered, fotos: Users, analise: ChartColumnBig };
+const ICONE: Record<TipoElemento, typeof Type> = { texto: Type, lista: ListChecks, imagem: ImagePlus, forma: Square, atleta: UserRound, numero: Hash, ranking: ListOrdered, fotos: Users, analise: ChartColumnBig, tabela: Table2 };
 
 /** Análises que dá para pôr no slide: as salvas pelo comitê e as prontas. */
 export function EscolherAnalise({ onEscolher, onCancelar }: { onEscolher: (a: { consulta: string; nome: string }) => void; onCancelar: () => void }) {
@@ -914,6 +934,8 @@ export function useAcoesDosElementos({
   const destinoImagem = useRef<"novo" | "trocar" | "fundo">("novo");
   const [enviando, setEnviando] = useState(false);
   const [escolhendoAnalise, setEscolhendoAnalise] = useState<"novo" | "trocar" | null>(null);
+  // Dados da tabela abertos para editar (id null = tabela nova, entra ao aplicar).
+  const [editandoTabela, setEditandoTabela] = useState<{ id: string | null; dados: DadosDaTabela } | null>(null);
   // Imagem arrastada ou colada: entra onde foi solta (no slide), não no meio.
   const posicaoNova = useRef<{ x: number; y: number } | null>(null);
 
@@ -945,6 +967,7 @@ export function useAcoesDosElementos({
   function adicionar(tipo: TipoElemento, titulo?: boolean) {
     if (tipo === "imagem") return pedirImagem("novo");
     if (tipo === "analise") return setEscolhendoAnalise("novo");
+    if (tipo === "tabela") return setEditandoTabela({ id: null, dados: tabelaDeExemplo() });
     inserir(novoElemento(tipo, { titulo }));
   }
   async function aoEscolherImagem(arquivo?: File) {
@@ -1032,6 +1055,31 @@ export function useAcoesDosElementos({
     posicaoNova.current = pos ?? null;
     void aoEscolherImagem(arquivo);
   }
+  /** Abre os dados de uma tabela do slide para editar. */
+  function editarTabela(id: string) {
+    const el = elementos.find((x) => x.id === id);
+    if (el?.tipo === "tabela") setEditandoTabela({ id, dados: { colunas: el.colunas, grupos: el.grupos, cabecalho: el.cabecalho } });
+  }
+  function aplicarTabela(dados: DadosDaTabela) {
+    const alvo = editandoTabela;
+    setEditandoTabela(null);
+    if (!alvo) return;
+    if (alvo.id) mudar(alvo.id, dados as Partial<ElementoSlide>);
+    else inserir(novoElemento("tabela", { tabela: dados }));
+  }
+  /** Células coladas do Excel ou do Sheets: viram uma tabela no slide. */
+  function inserirTabela(dados: DadosDaTabela, pos?: { x: number; y: number }) {
+    posicaoNova.current = pos ?? null;
+    inserir(novoElemento("tabela", { tabela: dados }));
+    show("success", "Virou uma tabela. Clique duas vezes nela para editar os dados.");
+  }
+  /** Logo de uma célula da tabela: vai para as imagens da reunião. */
+  async function enviarLogo(arquivo: File): Promise<string> {
+    const { dataUrl } = await prepararImagemSlide(arquivo, { lado: 640, maximo: IMAGEM_SLIDE_TAMANHO_MAXIMO });
+    const id = await enviarImagemSlide(dataUrl);
+    guardarImagemNoCache(id, dataUrl);
+    return id;
+  }
   /** Texto colado de fora: vira uma caixa de texto. */
   function inserirTexto(texto: string, pos?: { x: number; y: number }) {
     const limpo = texto.replace(/\r/g, "").trim();
@@ -1083,6 +1131,12 @@ export function useAcoesDosElementos({
     escolhendoAnalise,
     setEscolhendoAnalise,
     escolherAnalise,
+    editandoTabela,
+    setEditandoTabela,
+    editarTabela,
+    aplicarTabela,
+    inserirTabela,
+    enviarLogo,
     mudarElementos,
     mudar,
     adicionar,
@@ -1229,6 +1283,7 @@ export function PropriedadesDoElemento({ acoes, atletas }: { acoes: AcoesDosElem
       onMudar={(campos) => acoes.mudar(sel.id, campos)}
       onTrocarImagem={() => acoes.pedirImagem("trocar")}
       onTrocarAnalise={() => acoes.setEscolhendoAnalise("trocar")}
+      onEditarTabela={() => acoes.sel && acoes.editarTabela(acoes.sel.id)}
       onOrganizar={acoes.organizar}
       onDuplicar={acoes.duplicar}
       onExcluir={acoes.excluir}
@@ -1280,6 +1335,7 @@ export function PainelPersonalizado({
           onMudar={(campos) => mudar(sel.id, campos)}
           onTrocarImagem={() => pedirImagem("trocar")}
           onTrocarAnalise={() => acoes.setEscolhendoAnalise("trocar")}
+      onEditarTabela={() => acoes.sel && acoes.editarTabela(acoes.sel.id)}
           onOrganizar={organizar}
           onDuplicar={acoes.duplicar}
           onExcluir={acoes.excluir}
@@ -1349,6 +1405,7 @@ function Propriedades({
   onMudar,
   onTrocarImagem,
   onTrocarAnalise,
+  onEditarTabela,
   onOrganizar,
   onDuplicar,
   onExcluir,
@@ -1363,6 +1420,7 @@ function Propriedades({
   onMudar: (campos: Partial<ElementoSlide>) => void;
   onTrocarImagem: () => void;
   onTrocarAnalise: () => void;
+  onEditarTabela: () => void;
   onOrganizar: (acao: "frente" | "tras" | "centroH" | "centroV") => void;
   onDuplicar: () => void;
   onExcluir: () => void;
@@ -1661,6 +1719,26 @@ function Propriedades({
           <Intervalo rotulo="Linhas mostradas" valor={el.linhas} min={1} max={20} onChange={(v) => m({ linhas: v })} />
           <p className="-mt-2 text-xs text-text-light">Análises por mês ou dia da semana aparecem inteiras. Para mudar a medida, o período ou os filtros, ajuste em Análises e troque aqui.</p>
           <SeletorCor rotulo="Cor das barras" valor={el.cor} onChange={(c) => m({ cor: c })} />
+        </>
+      ) : null}
+
+      {el.tipo === "tabela" ? (
+        <>
+          <Button type="button" size="sm" variant="secondary" onClick={onEditarTabela} className="self-start">
+            <Table2 className="size-4" aria-hidden="true" />
+            Editar os dados
+          </Button>
+          <Campo rotulo="Visual">
+            <Opcoes rotulo="Visual" valor={el.visual} opcoes={[{ v: "cartoes", nome: "Cartões" }, { v: "linhas", nome: "Linhas finas" }]} onChange={(v) => m({ visual: v })} />
+          </Campo>
+          {el.grupos.length > 1 ? (
+            <Campo rotulo="Grupos">
+              <Opcoes rotulo="Grupos" valor={el.disposicao} opcoes={[{ v: "lado", nome: "Lado a lado" }, { v: "abaixo", nome: "Um embaixo do outro" }]} onChange={(v) => m({ disposicao: v })} />
+            </Campo>
+          ) : null}
+          <Intervalo rotulo="Tamanho da letra" valor={el.tamanho} min={10} max={80} sufixo=" px" onChange={(v) => m({ tamanho: v })} />
+          <p className="-mt-2 text-xs text-text-light">Se as linhas não couberem na caixa, a letra diminui sozinha.</p>
+          <SeletorCor rotulo="Cor das datas e dos títulos" valor={el.cor} onChange={(c) => m({ cor: c })} />
         </>
       ) : null}
 
