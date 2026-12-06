@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fonteDaTabela, lerSituacao, matrizDoTexto, pareceTabela, tabelaDaMatriz, validarDadosDaTabela } from "../src/lib/tabelaNoSlide";
+import { eventoPeloNome, fonteDaTabela, lerRespostaDaLeitura, lerSituacao, matrizDoTexto, pareceTabela, tabelaDaMatriz, validarDadosDaTabela } from "../src/lib/tabelaNoSlide";
 import { imagensDoElemento, novoElemento, validarElemento, type ElementoSlide } from "../src/lib/slidePersonalizado";
 
 const EXCEL = "Data\tEvento\tLocal\tStatus\n14/06\tCorrida Unimed\tCataguases\t✓\n18/07\tKTA Trail Run\tCataguases\tok\n04/10\tSerra da Onça\tRegião de Cataguases\tcancelado\n";
@@ -50,4 +50,35 @@ test("elemento tabela: novo, validado de ida e volta, e logos contam como imagen
   assert.deepEqual(volta, el);
   assert.deepEqual(imagensDoElemento(el), ["img_abc"]);
   assert.ok(el.x >= 0 && el.x + el.l <= 1920 && el.y >= 0 && el.y + el.a <= 1080);
+});
+
+test("leitura da IA: limpa, tira grupos vazios e guarda as caixas das logos", () => {
+  const lida = lerRespostaDaLeitura({
+    colunas: [{ titulo: "Data", tipo: "etiqueta" }, { titulo: "Evento", tipo: "imagem" }, { titulo: "Situação", tipo: "situacao" }],
+    grupos: [
+      { titulo: "Time Corrida", linhas: [[{ t: "14/06" }, { t: "Corrida Unimed", logo: { x: 0.13, y: 0.14, l: 0.17, a: 0.08 } }, { t: "✓" }]] },
+      { titulo: "Vazio", linhas: [] },
+      { titulo: "Time Bike", linhas: [[{ t: "12/07" }, { t: "Volta de Laranjal", logo: { x: 2, y: 0.1, l: 0, a: 0.1 } }, { t: "cancelado" }]] },
+    ],
+    cabecalho: false,
+    ladoALado: true,
+  })!;
+  assert.deepEqual(lida.dados.grupos.map((g) => g.titulo), ["Time Corrida", "Time Bike"]);
+  assert.equal(lida.dados.grupos[1].linhas[0][2].t, "cancelado");
+  assert.equal(lida.logos.length, 1);
+  assert.deepEqual(lida.logos[0], { g: 0, l: 0, c: 1, caixa: { x: 0.13, y: 0.14, l: 0.17, a: 0.08 } });
+  assert.equal(lida.ladoALado, true);
+  assert.equal(lerRespostaDaLeitura({ colunas: [], grupos: [] }), null);
+});
+
+test("logo da Agenda pelo nome do evento", () => {
+  const eventos = [
+    { id: "a", titulo: "KTA Trail Run 2026" },
+    { id: "b", titulo: "Corrida Unimed Cataguases" },
+    { id: "c", titulo: "Corrida da Independência" },
+  ];
+  assert.equal(eventoPeloNome("KTA TRAIL RUN", eventos)?.id, "a");
+  assert.equal(eventoPeloNome("Corrida Unimed", eventos)?.id, "b");
+  assert.equal(eventoPeloNome("Corrida da Independência Bahamas", eventos), null);
+  assert.equal(eventoPeloNome("Corrida", eventos), null);
 });

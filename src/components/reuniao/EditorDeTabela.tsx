@@ -52,6 +52,9 @@ export function EditorDeTabela({
   const [d, setD] = useState<DadosDaTabela>(inicial);
   const [enviando, setEnviando] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  // Logos escolhidas agora (ainda não estão no mapa de imagens da reunião).
+  const [novas, setNovas] = useState<Record<string, string>>({});
+  const todas = { ...imagens, ...novas };
   const arquivo = useRef<HTMLInputElement>(null);
   const destinoDaLogo = useRef<{ g: number; l: number; c: number } | null>(null);
   const total = totalDeLinhas(d);
@@ -139,6 +142,13 @@ export function EditorDeTabela({
     setErro(null);
     try {
       const id = await enviarImagem(f);
+      const url = await new Promise<string>((ok, falha) => {
+        const leitor = new FileReader();
+        leitor.onload = () => ok(String(leitor.result));
+        leitor.onerror = () => falha(new Error("Não foi possível abrir a logo."));
+        leitor.readAsDataURL(f);
+      });
+      setNovas((n) => ({ ...n, [id]: url }));
       mudarCelula(alvo.g, alvo.l, alvo.c, { img: id });
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível enviar a logo.");
@@ -209,9 +219,8 @@ export function EditorDeTabela({
                   <td colSpan={d.colunas.length + 1} className="border-b border-border bg-primary-subtle/40 p-2">
                     <div className="flex items-center gap-2">
                       <input value={g.titulo} onChange={(e) => mudarGrupo(gi, (x) => ({ ...x, titulo: e.target.value.slice(0, 120) }))} placeholder="Título do grupo (ex.: Time Corrida)" aria-label={`Título do grupo ${gi + 1}`} className={cn(campo, "max-w-sm font-semibold")} />
-                      <button type="button" onClick={() => tirarGrupo(gi)} disabled={d.grupos.length <= 1} className={cn(botaoIcone, "ml-auto w-auto gap-1.5 px-2 text-xs font-semibold hover:bg-danger/10 hover:text-danger")}>
+                      <button type="button" onClick={() => tirarGrupo(gi)} disabled={d.grupos.length <= 1} aria-label={`Tirar o grupo ${g.titulo || gi + 1}`} title="Tirar o grupo (e as linhas dele)" className={cn(botaoIcone, "hover:bg-danger/10 hover:text-danger")}>
                         <Trash2 className="size-3.5" aria-hidden="true" />
-                        Tirar o grupo
                       </button>
                     </div>
                   </td>
@@ -237,10 +246,10 @@ export function EditorDeTabela({
                           <div className="flex flex-col gap-1">
                             <div className="flex items-center gap-1">
                               {col.tipo === "imagem" ? (
-                                cel.img && imagens[cel.img] ? (
+                                cel.img && todas[cel.img] ? (
                                   <span className="relative flex h-9 w-14 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-white p-0.5">
                                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img src={imagens[cel.img]} alt="" className="max-h-full max-w-full object-contain" />
+                                    <img src={todas[cel.img]} alt="" className="max-h-full max-w-full object-contain" />
                                     <button type="button" onClick={() => mudarCelula(gi, li, ci, { img: undefined })} aria-label="Tirar a logo" title="Tirar a logo" className="absolute -right-1.5 -top-1.5 flex size-4 items-center justify-center rounded-full bg-navy text-white">
                                       <X className="size-2.5" aria-hidden="true" />
                                     </button>

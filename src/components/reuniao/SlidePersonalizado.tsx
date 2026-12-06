@@ -7,7 +7,7 @@ import { ENQUADRAMENTO_PADRAO, fundoEscuro } from "@/lib/reuniaoResultados";
 import { TAMANHO_BASE, escalaDoConteudo, type EfeitoEntrada, type ElementoResolvido } from "@/lib/slidePersonalizado";
 import type { AnaliseNoSlide } from "@/lib/analises/noSlide";
 import { ContextoSlide, Linha, nomeCurto, type EfeitoPptx } from "@/components/reuniao/slideComum";
-import { ALTURA_DA_LINHA, fonteDaTabela, type CelulaTabela, type ColunaTabela, type Situacao } from "@/lib/tabelaNoSlide";
+import { ALTURA_DA_LINHA, fonteDaTabela, gruposPorFileira, type CelulaTabela, type ColunaTabela, type Situacao } from "@/lib/tabelaNoSlide";
 import { alternarMarca, lerTrechos, escreverTrechos, temMarca, type Marca, type Trecho } from "@/lib/textoRico";
 import { avisarSelecaoDoTexto, registrarTextoEmEdicao } from "@/components/reuniao/marcasDoTexto";
 
@@ -227,12 +227,13 @@ function Tabela({ el, paleta, imagens }: { el: Extract<ElementoResolvido, { tipo
   const f = fonteDaTabela(el, el.tamanho, el.a, lado);
   const cartoes = el.visual === "cartoes";
   const cor = el.cor ?? (paleta.escuro ? "#ffffff26" : "#14315f");
-  const grade = el.colunas.map((c) => `minmax(0, ${c.largura}fr)`).join(" ");
+  // Data e situação não podem ficar estreitas demais (a etiqueta cortaria o texto).
+  const grade = el.colunas.map((c) => `minmax(${c.tipo === "etiqueta" ? Math.round(f * 3.6) : c.tipo === "situacao" ? Math.round(f * 2.2) : 0}px, ${c.largura}fr)`).join(" ");
   const altura = f * ALTURA_DA_LINHA;
   const espaco = f * 0.32;
   const divisoria = paleta.escuro ? "rgba(255,255,255,.16)" : "rgba(7,27,54,.12)";
   return (
-    <div style={{ width: "100%", height: "100%", display: lado ? "grid" : "flex", gridTemplateColumns: lado ? `repeat(${el.grupos.length}, minmax(0, 1fr))` : undefined, flexDirection: "column", gap: lado ? f * 0.8 : f * 1.1, alignItems: lado ? "start" : "stretch", fontFamily: paleta.corpo }}>
+    <div style={{ width: "100%", height: "100%", display: lado ? "grid" : "flex", gridTemplateColumns: lado ? `repeat(${gruposPorFileira(el.grupos.length, true)}, minmax(0, 1fr))` : undefined, flexDirection: "column", gap: lado ? `${f * 1.1}px ${f * 0.8}px` : f * 1.1, alignItems: lado ? "start" : "stretch", fontFamily: paleta.corpo }}>
       {el.grupos.map((g, gi) => (
         <div key={gi} style={{ display: "flex", flexDirection: "column", gap: espaco, minWidth: 0 }}>
           {g.titulo ? (

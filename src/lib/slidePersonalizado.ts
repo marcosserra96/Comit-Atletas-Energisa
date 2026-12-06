@@ -697,7 +697,8 @@ export function atletasDosElementos(elementos: readonly ElementoResolvido[]): { 
 /** Imagens que um elemento usa (a da imagem, as logos da tabela). */
 export function imagensDoElemento(e: ElementoSlide): string[] {
   if (e.tipo === "imagem") return e.imagemId ? [e.imagemId] : [];
-  if (e.tipo === "tabela") return e.grupos.flatMap((g) => g.linhas.flatMap((l) => l.flatMap((c) => (c.img ? [c.img] : []))));
+  // As logos da Agenda ("logo-evento:…") são dos eventos, não da reunião.
+  if (e.tipo === "tabela") return e.grupos.flatMap((g) => g.linhas.flatMap((l) => l.flatMap((c) => (c.img && !c.img.startsWith("logo-evento:") ? [c.img] : []))));
   return [];
 }
 

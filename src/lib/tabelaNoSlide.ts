@@ -194,7 +194,8 @@ function limitarLinhas(grupos: GrupoTabela[]): GrupoTabela[] {
 /* ---------- validar (servidor) ---------- */
 
 const textoLimpo = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u0009\u000b-\u001f]/g, "").slice(0, max) : "");
-const imgValida = (v: unknown) => (typeof v === "string" && v.length > 0 && v.length < 60 && /^[\w-]+$/.test(v) ? v : undefined);
+// Ids das imagens da reunião, das logos da Agenda ("logo-evento:…") ou temporários da revisão.
+const imgValida = (v: unknown) => (typeof v === "string" && v.length > 0 && v.length < 80 && /^[\w:-]+$/.test(v) ? v : undefined);
 
 /** Dados da tabela vindos de fora (navegador, IA), limpos e dentro dos limites. */
 export function validarDadosDaTabela(v: unknown): DadosDaTabela {
@@ -228,6 +229,78 @@ export function validarDadosDaTabela(v: unknown): DadosDaTabela {
   return { colunas, grupos, cabecalho: d.cabecalho !== false };
 }
 
+/* ---------- leitura de um print (IA) ---------- */
+
+/** Caixa em frações da imagem (0 a 1). */
+export interface CaixaNaImagem {
+  x: number;
+  y: number;
+  l: number;
+  a: number;
+}
+
+export interface LeituraDaTabela {
+  dados: DadosDaTabela;
+  /** Logos vistas no print: célula (grupo, linha, coluna) e onde estão na imagem. */
+  logos: { g: number; l: number; c: number; caixa: CaixaNaImagem }[];
+  ladoALado: boolean;
+}
+
+const fracao = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : null);
+
+/** A resposta da IA, limpa pelos mesmos limites (null se não veio tabela). */
+export function lerRespostaDaLeitura(v: unknown): LeituraDaTabela | null {
+  const r = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  if (!Array.isArray(r.colunas) || r.colunas.length === 0 || !Array.isArray(r.grupos)) return null;
+  const dados = validarDadosDaTabela(r);
+  // A IA às vezes manda grupos vazios: ficam de fora.
+  dados.grupos = dados.grupos.filter((g) => g.linhas.length > 0);
+  if (totalDeLinhas(dados) === 0) return null;
+  const logos: LeituraDaTabela["logos"] = [];
+  const brutos = (r.grupos as unknown[]).filter((g) => Array.isArray((g as { linhas?: unknown })?.linhas) && ((g as { linhas: unknown[] }).linhas.length > 0));
+  brutos.slice(0, dados.grupos.length).forEach((g, gi) => {
+    ((g as { linhas: unknown[] }).linhas ?? []).slice(0, dados.grupos[gi].linhas.length).forEach((linha, li) => {
+      (Array.isArray(linha) ? linha : []).slice(0, dados.colunas.length).forEach((cel, ci) => {
+        const b = (cel as { logo?: Record<string, unknown> } | null)?.logo;
+        if (!b) return;
+        const [x, y, l, a] = [fracao(b.x), fracao(b.y), fracao(b.l), fracao(b.a)];
+        if (x === null || y === null || l === null || a === null || l < 0.01 || a < 0.005) return;
+        logos.push({ g: gi, l: li, c: ci, caixa: { x, y, l: Math.min(l, 1 - x), a: Math.min(a, 1 - y) } });
+      });
+    });
+  });
+  return { dados, logos, ladoALado: r.ladoALado === true && dados.grupos.length > 1 };
+}
+
+const PALAVRAS_FRACAS = new Set(["de", "da", "do", "das", "dos", "e", "a", "o", "corrida", "prova", "run", "km", "the", "circuito", "etapa"]);
+const palavras = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((p) => p.length >= 2);
+
+/**
+ * O evento da Agenda com esse nome (para usar a logo dele): as palavras
+ * fortes do texto precisam estar no título do evento ("KTA Trail Run" acha
+ * "KTA Trail Run 2026"). Null quando não há um claro.
+ */
+export function eventoPeloNome<T extends { id: string; titulo: string }>(nome: string, eventos: readonly T[]): T | null {
+  const minhas = palavras(nome);
+  const fortes = minhas.filter((p) => !PALAVRAS_FRACAS.has(p));
+  if (fortes.length === 0) return null;
+  let melhor: { e: T; nota: number } | null = null;
+  for (const e of eventos) {
+    const dele = new Set(palavras(e.titulo));
+    const achadas = fortes.filter((p) => dele.has(p)).length;
+    const nota = achadas / fortes.length + minhas.filter((p) => dele.has(p)).length * 0.01;
+    if (achadas / fortes.length >= 0.75 && (!melhor || nota > melhor.nota)) melhor = { e, nota };
+  }
+  return melhor?.e ?? null;
+}
+
 /* ---------- desenho ---------- */
 
 /** Altura de uma linha em relação à fonte. */
@@ -236,15 +309,22 @@ const ESPACO_ENTRE_LINHAS = 0.32;
 const ALTURA_DO_TITULO_DO_GRUPO = 1.95;
 const ALTURA_DO_CABECALHO = 1.45;
 
-/** Altura que a tabela precisa com a fonte `f` (lado a lado: a do grupo mais alto). */
+/** Grupos lado a lado: no máximo dois por fileira (o terceiro desce, como no quadro de eventos). */
+export const gruposPorFileira = (grupos: number, ladoALado: boolean) => (ladoALado ? Math.min(2, Math.max(1, grupos)) : 1);
+
+/** Altura que a tabela precisa com a fonte `f`. */
 export function alturaDaTabela(d: DadosDaTabela, f: number, ladoALado: boolean): number {
   const doGrupo = (g: GrupoTabela) => {
     const linhas = Math.max(1, g.linhas.length);
     return (g.titulo ? ALTURA_DO_TITULO_DO_GRUPO + ESPACO_ENTRE_LINHAS * 1.5 : 0) + (d.cabecalho ? ALTURA_DO_CABECALHO : 0) + linhas * ALTURA_DA_LINHA + (linhas - 1) * ESPACO_ENTRE_LINHAS;
   };
-  const alturas = d.grupos.map(doGrupo);
-  const total = ladoALado ? Math.max(...alturas) : alturas.reduce((a, b) => a + b, 0) + (alturas.length - 1) * 1.1;
-  return total * f;
+  const k = gruposPorFileira(d.grupos.length, ladoALado);
+  const fileiras: number[] = [];
+  d.grupos.forEach((g, i) => {
+    const r = Math.floor(i / k);
+    fileiras[r] = Math.max(fileiras[r] ?? 0, doGrupo(g));
+  });
+  return (fileiras.reduce((a, b) => a + b, 0) + (fileiras.length - 1) * 1.1) * f;
 }
 
 /** Fonte que faz a tabela caber na caixa (nunca maior que a escolhida). */

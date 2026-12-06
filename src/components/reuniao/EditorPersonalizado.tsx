@@ -917,6 +917,7 @@ export function useAcoesDosElementos({
   onChange,
   outros = [],
   onSelecionarVarios,
+  aoColarImagem,
 }: {
   livre: LivreEditavel;
   selecionado: string | null;
@@ -925,8 +926,11 @@ export function useAcoesDosElementos({
   /** Os outros escolhidos junto (seleção múltipla). */
   outros?: readonly string[];
   onSelecionarVarios?: (ids: string[]) => void;
+  /** Imagem colada ou solta no slide (pode ser um print de tabela). */
+  aoColarImagem?: (id: string) => void;
 }) {
   const { show } = useToast();
+  const veioDeColar = useRef(false);
   const elementos = useMemo(() => livre.elementos ?? [], [livre.elementos]);
   const fundo: FundoPersonalizado = livre.fundo ?? FUNDO_PADRAO;
   const sel = elementos.find((e) => e.id === selecionado) ?? null;
@@ -981,11 +985,16 @@ export function useAcoesDosElementos({
       else if (destinoImagem.current === "trocar" && sel?.tipo === "imagem") {
         // A imagem nova mantém a largura e ganha a proporção dela.
         mudar(sel.id, { imagemId: id, a: Math.round(sel.l / proporcao) } as Partial<ElementoSlide>);
-      } else inserir(novoElemento("imagem", { imagemId: id, proporcao }));
+      } else {
+        const novo = novoElemento("imagem", { imagemId: id, proporcao });
+        inserir(novo);
+        if (veioDeColar.current) aoColarImagem?.(novo.id);
+      }
     } catch (e) {
       show("error", e instanceof Error ? e.message : "Não foi possível enviar a imagem.");
     } finally {
       setEnviando(false);
+      veioDeColar.current = false;
       if (entradaImagem.current) entradaImagem.current.value = "";
     }
   }
@@ -1053,6 +1062,7 @@ export function useAcoesDosElementos({
     }
     destinoImagem.current = "novo";
     posicaoNova.current = pos ?? null;
+    veioDeColar.current = true;
     void aoEscolherImagem(arquivo);
   }
   /** Abre os dados de uma tabela do slide para editar. */
@@ -1072,6 +1082,12 @@ export function useAcoesDosElementos({
     posicaoNova.current = pos ?? null;
     inserir(novoElemento("tabela", { tabela: dados }));
     show("success", "Virou uma tabela. Clique duas vezes nela para editar os dados.");
+  }
+  /** Imagem já pronta (data URL, ex.: logo recortada): vai para as imagens da reunião. */
+  async function enviarDataUrl(dataUrl: string): Promise<string> {
+    const id = await enviarImagemSlide(dataUrl);
+    guardarImagemNoCache(id, dataUrl);
+    return id;
   }
   /** Logo de uma célula da tabela: vai para as imagens da reunião. */
   async function enviarLogo(arquivo: File): Promise<string> {
@@ -1137,6 +1153,7 @@ export function useAcoesDosElementos({
     aplicarTabela,
     inserirTabela,
     enviarLogo,
+    enviarDataUrl,
     mudarElementos,
     mudar,
     adicionar,
