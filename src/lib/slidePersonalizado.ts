@@ -229,6 +229,39 @@ export function novoElemento(tipo: TipoElemento, extra: { imagemId?: string; pro
 }
 
 /** Cópia um pouco deslocada, com id novo. */
+/**
+ * Tamanho de referência dos blocos com dados (o de quando são inseridos). O
+ * conteúdo é desenhado nesse tamanho e aumentado ou diminuído para caber na
+ * caixa: puxar a caixa muda fontes, espaços e fotos juntos, sem cortar.
+ */
+export const TAMANHO_BASE: Partial<Record<TipoElemento, { l: number; a: number }>> = {
+  atleta: { l: 420, a: 600 },
+  numero: { l: 640, a: 300 },
+  ranking: { l: 760, a: 620 },
+  fotos: { l: 1200, a: 420 },
+  analise: { l: 1400, a: 720 },
+};
+export const ESCALA_CONTEUDO_MIN = 0.3;
+export const ESCALA_CONTEUDO_MAX = 3;
+
+/** Quanto o conteúdo de um bloco com dados é aumentado para caber na caixa (1 = tamanho de referência). */
+export function escalaDoConteudo(el: { tipo: TipoElemento; l: number; a: number }): number {
+  const base = TAMANHO_BASE[el.tipo];
+  if (!base) return 1;
+  const s = Math.min(el.l / base.l, el.a / base.a);
+  return Math.round(Math.min(ESCALA_CONTEUDO_MAX, Math.max(ESCALA_CONTEUDO_MIN, s)) * 1000) / 1000;
+}
+
+/**
+ * Texto e lista puxados pelo canto: a fonte acompanha a caixa (como no Canva).
+ * Pelas laterais, só a largura muda e o texto quebra de outro jeito.
+ */
+export function escalarFonte<T extends ElementoSlide>(el: T, fator: number): T {
+  if (el.tipo !== "texto" && el.tipo !== "lista") return el;
+  const [min, max] = el.tipo === "texto" ? [12, 320] : [16, 120];
+  return { ...el, tamanho: Math.round(Math.min(max, Math.max(min, el.tamanho * fator))) };
+}
+
 export function duplicarElemento(el: ElementoSlide): ElementoSlide {
   return limitarCaixa({ ...el, id: novoId(), x: el.x + 40, y: el.y + 40 });
 }

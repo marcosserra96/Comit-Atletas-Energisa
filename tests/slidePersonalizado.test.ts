@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  escalaDoConteudo,
+  escalarFonte,
   calcularEntradas,
   encaixar,
   limitarCaixa,
@@ -312,4 +314,21 @@ test("tamanho das partes do slide pronto: valida a escala e chega ao slide", () 
     camadas: { s: camadas.so },
   });
   assert.deepEqual(slides[0].extras?.ajustes, { "0.1": 1.5, "0.2": 3, "0.3": 0.5 });
+});
+
+test("conteúdo acompanha a caixa: blocos com dados escalam para caber; texto pelo canto escala a fonte", () => {
+  const numero = novoElemento("numero");
+  assert.equal(escalaDoConteudo(numero), 1);
+  // O lado que limita manda (cabe sem cortar).
+  assert.equal(escalaDoConteudo({ ...numero, l: 1280, a: 900 }), 2);
+  assert.equal(escalaDoConteudo({ ...numero, l: 320, a: 300 }), 0.5);
+  assert.equal(escalaDoConteudo({ ...numero, l: 40, a: 40 }), 0.3);
+  assert.equal(escalaDoConteudo(novoElemento("texto")), 1);
+  const texto = novoElemento("texto");
+  const maior = escalarFonte(texto, 1.5);
+  assert.equal(maior.tipo === "texto" && maior.tamanho, 66);
+  const grande = escalarFonte({ ...texto, tamanho: 300 } as typeof texto, 2);
+  assert.equal(grande.tipo === "texto" && grande.tamanho, 320);
+  const forma = novoElemento("forma");
+  assert.deepEqual(escalarFonte(forma, 2), forma);
 });

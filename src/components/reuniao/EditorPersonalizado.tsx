@@ -50,6 +50,9 @@ import { modalidadeLabel } from "@/lib/labels";
 import { buscaCombina } from "@/lib/semelhancaNome";
 import { enviarImagemSlide, guardarImagemNoCache } from "@/lib/reuniaoCliente";
 import {
+  TAMANHO_BASE,
+  escalaDoConteudo,
+  escalarFonte,
   ALTURA_SLIDE,
   EFEITOS,
   FUNDO_PADRAO,
@@ -122,7 +125,7 @@ export function CamadaDeEdicao({
   const [vivo, setVivo] = useState<(Retangulo & { id: string; modo: Modo }) | null>(null);
   const [guias, setGuias] = useState<Guia[]>([]);
   const [sobre, setSobre] = useState<string | null>(null);
-  const arraste = useRef<{ id: string; modo: Modo; x0: number; y0: number; orig: Retangulo; atual: Retangulo | null; dom: HTMLElement | null; mexeu: boolean } | null>(null);
+  const arraste = useRef<{ id: string; modo: Modo; x0: number; y0: number; orig: Retangulo; atual: Retangulo | null; dom: HTMLElement | null; mexeu: boolean; semProporcao?: boolean } | null>(null);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -135,12 +138,17 @@ export function CamadaDeEdicao({
   }, []);
 
   const noSlide = (id: string) => ref.current?.parentElement?.querySelector<HTMLElement>(`[data-pptx-elemento="${CSS.escape(id)}"]`) ?? null;
-  const pintar = (dom: HTMLElement | null, r: Retangulo) => {
+  // Puxar pelo canto: o texto e a lista crescem junto (a fonte acompanha); pelas laterais, só a largura.
+  const fonteAcompanha = (el: ElementoSlide | undefined, modo: Modo) => (el?.tipo === "texto" || el?.tipo === "lista") && modo !== "mover" && modo.length === 2;
+  const pintar = (dom: HTMLElement | null, r: Retangulo, el?: ElementoSlide, orig?: Retangulo, modo?: Modo) => {
     if (!dom) return;
     dom.style.left = `${r.x}px`;
     dom.style.top = `${r.y}px`;
     dom.style.width = `${r.l}px`;
     dom.style.height = `${r.a}px`;
+    // O conteúdo acompanha ao vivo (a escala é uma variável do CSS; ver ElementosDoSlide).
+    if (el && TAMANHO_BASE[el.tipo]) dom.style.setProperty("--escala-conteudo", String(escalaDoConteudo({ tipo: el.tipo, l: r.l, a: r.a })));
+    else if (el && orig && modo && fonteAcompanha(el, modo)) dom.style.setProperty("--escala-conteudo", String(r.a / orig.a));
   };
 
   function comecar(e: React.PointerEvent, el: ElementoSlide, modo: Modo) {
@@ -172,13 +180,16 @@ export function CamadaDeEdicao({
         setGuias(s.guias);
       } else setGuias([]);
     } else {
-      // Imagem e fotos mantêm a forma pelos cantos; Shift inverte.
-      const manter = (el?.tipo === "imagem") !== e.shiftKey;
+      // Imagem, texto e lista mantêm a forma pelos cantos (no texto, a fonte cresce junto); Shift inverte.
+      const manter = (el?.tipo === "imagem" || fonteAcompanha(el, a.modo)) !== e.shiftKey;
       r = redimensionar(a.orig, a.modo, dx, dy, manter, el?.tipo === "forma" ? 4 : 24);
       setGuias([]);
     }
     a.atual = r;
-    pintar(a.dom, r);
+    // Shift pelo canto no texto: muda a caixa sem mexer na fonte.
+    a.semProporcao = e.shiftKey;
+    if (e.shiftKey && el && !TAMANHO_BASE[el.tipo]) a.dom?.style.removeProperty("--escala-conteudo");
+    pintar(a.dom, r, el, a.orig, e.shiftKey ? undefined : a.modo);
     setVivo({ ...r, id: a.id, modo: a.modo });
   }
 
@@ -188,12 +199,16 @@ export function CamadaDeEdicao({
     setGuias([]);
     setVivo(null);
     if (!a || !a.mexeu || !a.atual) return;
+    const el = elementos.find((x) => x.id === a.id);
+    // Texto e lista: a escala ao vivo some; a fonte nova entra no lugar dela.
+    if (el && !TAMANHO_BASE[el.tipo]) a.dom?.style.removeProperty("--escala-conteudo");
     if (cancelou) {
-      pintar(a.dom, a.orig);
+      pintar(a.dom, a.orig, el);
       return;
     }
     const final = a.atual;
-    onMudar(elementos.map((x) => (x.id === a.id ? limitarCaixa({ ...x, ...final }) : x)));
+    const fator = fonteAcompanha(el, a.modo) && !a.semProporcao ? final.a / a.orig.a : 1;
+    onMudar(elementos.map((x) => (x.id === a.id ? limitarCaixa(escalarFonte({ ...x, ...final }, fator)) : x)));
   }
 
   const caixa = (el: ElementoSlide): Retangulo => (vivo && vivo.id === el.id ? vivo : el);
