@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, Timestamp, updateDoc } from "firebase/firestore";
-import { ImagePlus, BringToFront, ClipboardPaste, CopyPlus, Layers, Scissors, SendToBack, Sparkles, AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
+import { Wand2, ImagePlus, BringToFront, ClipboardPaste, CopyPlus, Layers, Scissors, SendToBack, Sparkles, AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
 import { useMediaQuery, TELA_BAIXA } from "@/lib/layout/useMediaQuery";
 import { usePedirMenuRecolhido } from "@/lib/layout/menuRecolhido";
 import { db } from "@/lib/firebase";
@@ -44,7 +44,7 @@ import { horarioDoEvento } from "@/lib/eventos";
 import { formatShortDate, plural } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
 import { hojeBrasil, normalizarCalendario, ordenarTrimestres, trimestreVigente, type CalendarioPremiacaoDoc } from "@/lib/calendarioPremiacao";
-import { apagarReuniao, buscarReuniao, listarReunioes, ReuniaoAlteradaError, salvarReuniao, sincronizarReuniao, type ConflitoDeEdicao, type PresencaNaReuniao, useImagensReuniao, usePresentesNaReuniao, useQrPresenca } from "@/lib/reuniaoCliente";
+import { apagarReuniao, buscarReuniao, iaDasIdeiasLigada, pedirIdeiasDaIA, listarReunioes, ReuniaoAlteradaError, salvarReuniao, sincronizarReuniao, type ConflitoDeEdicao, type PresencaNaReuniao, useImagensReuniao, usePresentesNaReuniao, useQrPresenca } from "@/lib/reuniaoCliente";
 import { mesclarReuniao } from "@/lib/mesclarReuniao";
 import { useLogosEventos } from "@/lib/logosEventos";
 import { listarDesafios } from "@/lib/desafiosCliente";
@@ -87,10 +87,13 @@ import {
   MAX_OCULTOS,
   type CamadaDoSlide,
   type SlideLivre,
+  type SlideDef,
 } from "@/lib/reuniaoResultados";
 import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReuniao";
 import { MenuDeContexto, type ItemDoMenu, type MenuAberto } from "@/components/reuniao/MenuDeContexto";
 import { CamadaDeEdicao, colarNoSlide, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PainelDeSelecao, ParteSelecionada, PropriedadesDoElemento, parteNoPonto, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
+import { PainelDeIdeias } from "@/components/reuniao/IdeiasDeDesign";
+import { ideiaDaProposta, ideiasDeDesign, type Ideia } from "@/lib/ideiasDeDesign";
 import { AbaAnimacoes, AbaDaParte, BarraFlutuante, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar, GrupoTamanhoDaParte } from "@/components/reuniao/FaixaDoElemento";
 import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
 import { atletasDosElementos, usaNumerosDoAno, validarOrdem, type ElementoSlide } from "@/lib/slidePersonalizado";
@@ -258,7 +261,7 @@ function EditorNovos({
 }
 
 /** Pré-voo: o que vai sair errado no telão, com o atalho para resolver. */
-function AntesDeApresentar({ itens }: { itens: ReturnType<typeof verificarAntesDeApresentar> }) {
+function AntesDeApresentar({ itens, onIrAoSlide }: { itens: ReturnType<typeof verificarAntesDeApresentar>; onIrAoSlide?: (secao: string) => void }) {
   if (itens.length === 0) {
     return (
       <div className="flex items-center gap-2.5 rounded-[var(--radius-lg)] border border-success/30 bg-success-subtle px-4 py-3" role="status">
@@ -274,12 +277,12 @@ function AntesDeApresentar({ itens }: { itens: ReturnType<typeof verificarAntesD
         Antes de apresentar{" "}
         {atencao > 0 ? <span className="font-semibold text-accent">· {atencao === 1 ? "1 ponto para ver" : `${atencao} pontos para ver`}</span> : null}
       </p>
-      <ListaDeVerificacoes itens={itens} />
+      <ListaDeVerificacoes itens={itens} onIrAoSlide={onIrAoSlide} />
     </Card>
   );
 }
 
-function ListaDeVerificacoes({ itens }: { itens: ReturnType<typeof verificarAntesDeApresentar> }) {
+function ListaDeVerificacoes({ itens, onIrAoSlide }: { itens: ReturnType<typeof verificarAntesDeApresentar>; onIrAoSlide?: (secao: string) => void }) {
   return (
       <ul className="flex flex-col gap-3">
         {itens.map((v) => (
@@ -296,6 +299,10 @@ function ListaDeVerificacoes({ itens }: { itens: ReturnType<typeof verificarAnte
                 <Link href={v.acao.href} className="mt-1 inline-flex min-h-9 items-center text-xs font-bold text-primary hover:underline pointer-coarse:min-h-11">
                   {v.acao.rotulo}
                 </Link>
+              ) : v.slide && onIrAoSlide ? (
+                <button type="button" onClick={() => onIrAoSlide(v.slide!)} className="mt-1 inline-flex min-h-9 items-center text-xs font-bold text-primary hover:underline pointer-coarse:min-h-11">
+                  Ver o slide
+                </button>
               ) : null}
             </div>
           </li>
@@ -361,7 +368,10 @@ export default function ReuniaoResultadosPage() {
   const [editando, setEditando] = useState(false);
   const [alvoDoPainel, setAlvoDoPainel] = useState<string | null>(null);
   // O que o painel mostra: o normal (opções do slide ou do elemento), a ordem das animações ou a seleção.
-  const [modoDoPainel, setModoDoPainel] = useState<"auto" | "animacoes" | "selecao">("auto");
+  const [modoDoPainel, setModoDoPainel] = useState<"auto" | "animacoes" | "selecao" | "ideias">("auto");
+  // Ideias de design: as da IA (por slide) e se ela está ligada.
+  const [ideiasDaIA, setIdeiasDaIA] = useState<{ secao: string | null; lista: Ideia[]; carregando: boolean; erro: string | null }>({ secao: null, lista: [], carregando: false, erro: null });
+  const [iaLigada, setIaLigada] = useState<boolean | null>(null);
   // Menu do botão direito (slide, elemento ou miniatura).
   // "doSlide": as ações saem do slide escolhido na hora de desenhar (a miniatura clicada acabou de ser escolhida).
   const [menu, setMenu] = useState<(Omit<MenuAberto, "itens"> & { itens?: ItemDoMenu[]; doSlide?: boolean }) | null>(null);
@@ -711,10 +721,18 @@ export default function ReuniaoResultadosPage() {
     return slides.map((sl, i) => ({ atual: i + 1, total: slides.length, rodape, secao: tema.numerarDivisorias && sl.tipo === "divisoria" ? ++secao : undefined }));
   }, [calculo, rascunho?.periodo.nome, rascunho?.periodo.inicio, tema.numerarDivisorias]);
   const renderSlide = useCallback(
-    (i: number, paraPdf = false, aoVivo?: { passo?: number; aoVivo?: boolean; saindo?: boolean }, editarTexto?: (chave: string, valor: string) => void, mostrarOcultos = false) =>
+    (
+      i: number,
+      paraPdf = false,
+      aoVivo?: { passo?: number; aoVivo?: boolean; saindo?: boolean },
+      editarTexto?: (chave: string, valor: string) => void,
+      mostrarOcultos = false,
+      /** Prévia: o mesmo slide com alguma troca (ex.: os elementos de uma ideia de design). */
+      trocar?: (s: SlideDef) => SlideDef,
+    ) =>
       calculo?.slides[i] ? (
         <SlideReuniao
-          slide={calculo.slides[i]}
+          slide={trocar ? trocar(calculo.slides[i]) : calculo.slides[i]}
           fotos={fotos}
           imagens={imagens}
           qrPresenca={qrPresenca}
@@ -1055,8 +1073,10 @@ export default function ReuniaoResultadosPage() {
   /** Abre o painel de opções, rolando até uma parte dele ("fundo", "animacoes"…). */
   function abrirPainel(alvo: string | null = null) {
     setEditando(true);
-    setModoDoPainel(alvo === "animacoes" || alvo === "selecao" ? alvo : "auto");
-    setAlvoDoPainel(alvo === "animacoes" || alvo === "selecao" ? null : alvo);
+    const modo = alvo === "animacoes" || alvo === "selecao" || alvo === "ideias" ? alvo : "auto";
+    setModoDoPainel(modo);
+    setAlvoDoPainel(modo === "auto" ? alvo : null);
+    if (modo === "ideias" && iaLigada === null) iaDasIdeiasLigada().then(setIaLigada, () => setIaLigada(false));
   }
   function excluirSecao(id: string) {
     const i = rascunho?.secoes.findIndex((x) => x.id === id) ?? -1;
@@ -1411,6 +1431,24 @@ export default function ReuniaoResultadosPage() {
     const k = r.width / 1920;
     return { x: (x - r.left) / k, y: (y - r.top) / k };
   };
+  // Ideias de design do slide personalizado aberto (só calcula com o painel delas aberto).
+  const vendoIdeias = editando && modoDoPainel === "ideias" && !!livrePersonalizado;
+  const elementosDoLivre = livrePersonalizado?.elementos;
+  const ideias = useMemo(() => (vendoIdeias && elementosDoLivre ? ideiasDeDesign(elementosDoLivre) : []), [vendoIdeias, elementosDoLivre]);
+  const ideiasDaIAAqui = ideiasDaIA.secao === secaoSelecionada ? ideiasDaIA : { lista: [], carregando: false, erro: null };
+  async function pedirIdeiasAIA() {
+    if (!livrePersonalizado?.elementos?.length) return;
+    const secao = secaoSelecionada;
+    const els = livrePersonalizado.elementos;
+    setIdeiasDaIA({ secao, lista: [], carregando: true, erro: null });
+    try {
+      const propostas = await pedirIdeiasDaIA(els);
+      const lista = propostas.map((p, i) => ideiaDaProposta(els, p, i)).filter((x): x is Ideia => !!x);
+      setIdeiasDaIA({ secao, lista, carregando: false, erro: lista.length ? null : "A IA não trouxe ideias que caibam no slide. Tente de novo." });
+    } catch (e) {
+      setIdeiasDaIA({ secao, lista: [], carregando: false, erro: e instanceof Error ? e.message : "Não foi possível pedir ideias à IA." });
+    }
+  }
   const abaVisivel: AbaDoEditor = formatarAberto && (ferramentas.sel || parteSel) ? "formatar" : aba;
   // Rola o painel até a parte pedida ("Formatar fundo", "Painel de animação").
   useEffect(() => {
@@ -1803,7 +1841,10 @@ export default function ReuniaoResultadosPage() {
                 <SeparadorDaFaixa />
                 <GrupoDaFaixa nome="Este slide">
                   {livrePersonalizado ? (
-                    <BotaoDaFaixa icone={<PaintBucket />} rotulo="Formatar fundo" onClick={() => abrirPainel("fundo")} />
+                    <>
+                      <BotaoDaFaixa icone={<Wand2 />} rotulo="Ideias de design" onClick={() => abrirPainel("ideias")} destaque title="Versões do slide com outra organização" />
+                      <BotaoDaFaixa icone={<PaintBucket />} rotulo="Formatar fundo" onClick={() => abrirPainel("fundo")} />
+                    </>
                   ) : (
                     <>
                       <BotaoDaFaixa
@@ -2095,7 +2136,7 @@ export default function ReuniaoResultadosPage() {
             <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
               <PanelRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
               <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-text">
-                {modoDoPainel === "animacoes" && editavel ? "Painel de animação" : modoDoPainel === "selecao" && editavel ? "Painel de seleção" : ferramentas.sel ? "Formatar elemento" : "Opções do slide"}
+                {modoDoPainel === "ideias" && livrePersonalizado ? "Ideias de design" : modoDoPainel === "animacoes" && editavel ? "Painel de animação" : modoDoPainel === "selecao" && editavel ? "Painel de seleção" : ferramentas.sel ? "Formatar elemento" : "Opções do slide"}
                 <span className="font-normal text-text-light"> · {nomeSecaoAtual}</span>
               </h2>
               <button type="button" onClick={() => setEditando(false)} aria-label="Fechar o painel" title="Fechar o painel" className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] text-text-light hover:bg-bg-inset hover:text-text">
@@ -2118,7 +2159,23 @@ export default function ReuniaoResultadosPage() {
                   </span>
                 </p>
               ) : null}
-              {modoDoPainel === "animacoes" && editavel ? (
+              {modoDoPainel === "ideias" && livrePersonalizado ? (
+                <PainelDeIdeias
+                  atuais={livrePersonalizado.elementos ?? []}
+                  ideias={[...ideias, ...ideiasDaIAAqui.lista]}
+                  renderPrevia={(els) => {
+                    const porId = new Map(els.map((e) => [e.id, e]));
+                    return renderSlide(indiceAtual, true, undefined, undefined, false, (s) =>
+                      s.tipo === "personalizado" ? { ...s, elementos: s.elementos.map((r) => (porId.has(r.id) ? { ...r, ...porId.get(r.id)! } : r)) } : s,
+                    );
+                  }}
+                  onAplicar={(ideia) => {
+                    escolherElemento(null);
+                    mudarLivre({ ...livrePersonalizado, elementos: ideia.elementos });
+                  }}
+                  ia={{ ligada: iaLigada, carregando: ideiasDaIAAqui.carregando, erro: ideiasDaIAAqui.erro, onPedir: () => void pedirIdeiasAIA() }}
+                />
+              ) : modoDoPainel === "animacoes" && editavel ? (
                 <OrdemDasAnimacoes acoes={ferramentas} nomeDoAtleta={(id) => dados.atletas?.find((a) => a.id === id)?.nome} />
               ) : modoDoPainel === "selecao" && editavel ? (
                 <PainelDeSelecao acoes={ferramentas} nomeDoAtleta={(id) => dados.atletas?.find((a) => a.id === id)?.nome} />
@@ -2141,7 +2198,7 @@ export default function ReuniaoResultadosPage() {
                 }
               />
               )}
-              {!ferramentas.sel && !(modoDoPainel !== "auto" && editavel) && calculo && ["novos", "aniversariantes", "destaques", "premiacao", "premio"].includes(secaoAtual.tipo) ? (
+              {!ferramentas.sel && !(modoDoPainel !== "auto" && editavel) && !(modoDoPainel === "ideias" && livrePersonalizado) && calculo && ["novos", "aniversariantes", "destaques", "premiacao", "premio"].includes(secaoAtual.tipo) ? (
                 <div className="mt-4">
                   <PessoasDaSecao
                     pessoas={pessoasNosSlides(calculo.slides.filter((sl) => sl.secaoId === secaoAtual.id))}
@@ -2173,6 +2230,11 @@ export default function ReuniaoResultadosPage() {
               "Calculando os resultados…"
             )}
           </p>
+          {livrePersonalizado && (livrePersonalizado.elementos?.length ?? 0) >= 2 ? (
+            <BotaoDeStatus ativo={editando && modoDoPainel === "ideias"} onClick={() => (editando && modoDoPainel === "ideias" ? setEditando(false) : abrirPainel("ideias"))} rotulo="Ideias de design">
+              <Wand2 />
+            </BotaoDeStatus>
+          ) : null}
           <BotaoDeStatus ativo={notasAbertas} onClick={() => setNotasAbertas(!notasAbertas)} disabled={!slideAtual} rotulo="Anotações" marca={!!slideAtual && !!notaDoSlide(indiceAtual).trim() && !notasAbertas}>
             <NotebookPen />
           </BotaoDeStatus>
@@ -2312,7 +2374,15 @@ export default function ReuniaoResultadosPage() {
       </Modal>
       <Modal open={janela === "revisar"} onClose={() => setJanela(null)} title="Antes de apresentar" description="O que pode sair errado no telão." size="md" mobileSheet footer={<Button onClick={() => setJanela(null)}>Fechar</Button>}>
         <div className="flex flex-col gap-3">
-          {verificacoes ? <AntesDeApresentar itens={verificacoes} /> : null}
+          {verificacoes ? (
+            <AntesDeApresentar
+              itens={verificacoes}
+              onIrAoSlide={(id) => {
+                setJanela(null);
+                selecionarSecao(id);
+              }}
+            />
+          ) : null}
           {rascunho ? numerosDaReuniao : null}
           <CopiaDeSeguranca gerando={exportando !== null && formato === "pdf" ? exportando : null} total={total} onBaixar={() => void baixarPdf()} />
         </div>
@@ -2367,7 +2437,15 @@ export default function ReuniaoResultadosPage() {
         }
       >
         <div className="flex flex-col gap-3">
-          {verificacoes ? <ListaDeVerificacoes itens={verificacoes.filter((v) => v.nivel === "atencao")} /> : null}
+          {verificacoes ? (
+            <ListaDeVerificacoes
+              itens={verificacoes.filter((v) => v.nivel === "atencao")}
+              onIrAoSlide={(id) => {
+                setJanela(null);
+                selecionarSecao(id);
+              }}
+            />
+          ) : null}
           <CopiaDeSeguranca gerando={exportando !== null && formato === "pdf" ? exportando : null} total={total} onBaixar={() => void baixarPdf()} />
         </div>
       </Modal>

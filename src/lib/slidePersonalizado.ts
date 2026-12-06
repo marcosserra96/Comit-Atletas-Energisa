@@ -789,3 +789,17 @@ export function distribuirElementos<T extends ElementoSlide>(elementos: readonly
 export function noLaco(elementos: readonly ElementoSlide[], laco: Retangulo): string[] {
   return elementos.filter((e) => !e.oculto && e.x < laco.x + laco.l && e.x + e.l > laco.x && e.y < laco.y + laco.a && e.y + e.a > laco.y).map((e) => e.id);
 }
+
+/** Estilos de texto do tema: um clique deixa o texto no padrão da apresentação. */
+export const ESTILOS_DE_TEXTO = [
+  { id: "titulo", nome: "Título", campos: { fonte: "titulo", tamanho: 120, negrito: true, italico: false, caixaAlta: true } },
+  { id: "subtitulo", nome: "Subtítulo", campos: { fonte: "texto", tamanho: 60, negrito: true, italico: false, caixaAlta: false } },
+  { id: "destaque", nome: "Destaque", campos: { fonte: "titulo", tamanho: 88, negrito: true, italico: false, caixaAlta: true } },
+  { id: "corpo", nome: "Corpo", campos: { fonte: "texto", tamanho: 44, negrito: false, italico: false, caixaAlta: false } },
+  { id: "legenda", nome: "Legenda", campos: { fonte: "texto", tamanho: 30, negrito: false, italico: false, caixaAlta: false } },
+] as const satisfies readonly { id: string; nome: string; campos: Partial<ElementoTexto> }[];
+
+/** O estilo em que o texto está (ou null, se foi mexido à mão). */
+export function estiloDoTexto(el: ElementoTexto): (typeof ESTILOS_DE_TEXTO)[number]["id"] | null {
+  return ESTILOS_DE_TEXTO.find((e) => Object.entries(e.campos).every(([k, v]) => el[k as keyof ElementoTexto] === v))?.id ?? null;
+}
