@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, Timestamp, updateDoc } from "firebase/firestore";
-import { LayoutGrid, Square, Wand2, ImagePlus, BringToFront, ClipboardPaste, CopyPlus, Layers, Scissors, SendToBack, Sparkles, AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
+import { LayoutGrid, Square, Table2, Wand2, ImagePlus, BringToFront, ClipboardPaste, CopyPlus, Layers, Scissors, SendToBack, Sparkles, AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
 import { useMediaQuery, TELA_BAIXA } from "@/lib/layout/useMediaQuery";
 import { usePedirMenuRecolhido } from "@/lib/layout/menuRecolhido";
 import { db } from "@/lib/firebase";
@@ -93,6 +93,7 @@ import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReunia
 import { MenuDeContexto, type ItemDoMenu, type MenuAberto } from "@/components/reuniao/MenuDeContexto";
 import { CamadaDeEdicao, colarNoSlide, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PainelDeSelecao, ParteSelecionada, PropriedadesDoElemento, parteNoPonto, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
 import { PainelDeIdeias } from "@/components/reuniao/IdeiasDeDesign";
+import { EditorDeTabela } from "@/components/reuniao/EditorDeTabela";
 import { ideiaDaProposta, ideiasDeDesign, type Ideia } from "@/lib/ideiasDeDesign";
 import { AbaAnimacoes, AbaDaParte, BarraFlutuante, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar, GrupoTamanhoDaParte } from "@/components/reuniao/FaixaDoElemento";
 import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
@@ -1498,12 +1499,14 @@ export default function ReuniaoResultadosPage() {
     });
     return () => window.cancelAnimationFrame(id);
   }, [editando, alvoDoPainel]);
+  // Duplo clique, Enter ou F2: o texto vira editável no slide; a tabela abre os dados.
+  const editarNoSlide = (id: string) => (elementosNoEditor.find((x) => x.id === id)?.tipo === "tabela" ? ferramentas.editarTabela(id) : escreverNoSlide(id));
   useAtalhosDoPersonalizado({
     ativo: editavel && !escondendoAqui && apresentando === null,
     elementos: elementosNoEditor,
     selecionado: elementoSel,
     onSelecionar: escolherElemento,
-    onEditarTexto: escreverNoSlide,
+    onEditarTexto: editarNoSlide,
     onMudar: mudarElementos,
     outros: outrosSel,
     onSelecionarVarios: selecionarVarios,
@@ -1545,6 +1548,7 @@ export default function ReuniaoResultadosPage() {
           { rotulo: "Duplicar", icone: <CopyPlus />, atalho: "Ctrl+D", onClick: ferramentas.duplicar },
           "separador",
           ...(el.tipo === "texto" ? [{ rotulo: "Editar o texto", icone: <Type />, atalho: "F2", onClick: () => escreverNoSlide(el.id) }, "separador" as const] : []),
+          ...(el.tipo === "tabela" ? [{ rotulo: "Editar os dados", icone: <Table2 />, atalho: "F2", onClick: () => ferramentas.editarTabela(el.id) }, "separador" as const] : []),
           { rotulo: "Trazer para a frente", icone: <BringToFront />, onClick: () => ferramentas.organizar("frente") },
           { rotulo: "Enviar para trás", icone: <SendToBack />, onClick: () => ferramentas.organizar("tras") },
           { rotulo: "Esconder", icone: <EyeOff />, onClick: () => ferramentas.alternarOculto(el.id) },
@@ -2141,7 +2145,7 @@ export default function ReuniaoResultadosPage() {
                         selecionado={elementoSel}
                         onSelecionar={escolherElemento}
                         editandoTexto={textoEmEdicao}
-                        onEditarTexto={escreverNoSlide}
+                        onEditarTexto={editarNoSlide}
                         onMudar={mudarElementos}
                         transparente={!!chaveCamada}
                         outros={outrosSel}
@@ -2341,6 +2345,19 @@ export default function ReuniaoResultadosPage() {
       {ferramentas.campoDeImagem}
       {editavel && !escondendoAqui && apresentando === null && ferramentas.sel ? <BarraFlutuante acoes={ferramentas} onMaisOpcoes={() => abrirPainel("elemento")} /> : null}
       <MenuDeContexto menu={menu ? { x: menu.x, y: menu.y, itens: menu.doSlide ? itensDoSlide() : (menu.itens ?? []) } : null} onFechar={fecharMenu} />
+      <Modal open={!!ferramentas.editandoTabela} onClose={() => ferramentas.setEditandoTabela(null)} title={ferramentas.editandoTabela?.id ? "Dados da tabela" : "Nova tabela"} size="xl" mobileSheet>
+        {ferramentas.editandoTabela ? (
+          <EditorDeTabela
+            key={ferramentas.editandoTabela.id ?? "nova"}
+            inicial={ferramentas.editandoTabela.dados}
+            imagens={imagens}
+            enviarImagem={ferramentas.enviarLogo}
+            rotuloAplicar={ferramentas.editandoTabela.id ? "Aplicar" : "Inserir no slide"}
+            onAplicar={ferramentas.aplicarTabela}
+            onCancelar={() => ferramentas.setEditandoTabela(null)}
+          />
+        ) : null}
+      </Modal>
       <Modal open={!!ferramentas.escolhendoAnalise} onClose={() => ferramentas.setEscolhendoAnalise(null)} title="Inserir uma análise" size="md" mobileSheet>
         <EscolherAnalise onCancelar={() => ferramentas.setEscolhendoAnalise(null)} onEscolher={ferramentas.escolherAnalise} />
       </Modal>

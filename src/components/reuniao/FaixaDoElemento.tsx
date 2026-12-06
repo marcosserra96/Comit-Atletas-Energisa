@@ -18,6 +18,7 @@ import {
   AlignVerticalJustifyCenter,
   Bold,
   Highlighter,
+  Table2,
   Play,
   Square,
   BringToFront,
@@ -249,7 +250,7 @@ export function AbaInserir({ acoes, disponivel, onNovoSlide }: { acoes: AcoesDos
       <SeparadorDaFaixa />
       <GrupoDaFaixa nome="Texto">{["Título", "Texto", "Lista"].map(botao)}</GrupoDaFaixa>
       <SeparadorDaFaixa />
-      <GrupoDaFaixa nome="Ilustrações">{["Imagem", "Forma"].map(botao)}</GrupoDaFaixa>
+      <GrupoDaFaixa nome="Ilustrações">{["Imagem", "Forma", "Tabela"].map(botao)}</GrupoDaFaixa>
       <SeparadorDaFaixa />
       <GrupoDaFaixa nome="Números do portal (se atualizam sozinhos)">{["Atleta", "Número", "Ranking", "Fotos", "Análise"].map(botao)}</GrupoDaFaixa>
     </div>
@@ -434,6 +435,7 @@ const NOME_DO_TIPO: Record<ElementoSlide["tipo"], string> = {
   ranking: "Ranking",
   fotos: "Fotos",
   analise: "Análise",
+  tabela: "Tabela",
 };
 
 /**
@@ -564,6 +566,42 @@ export function AbaFormatar({ acoes, onMaisOpcoes }: { acoes: AcoesDosElementos;
           <GrupoDaFaixa nome="Imagem">
             <BotaoDaFaixa icone={<ImagePlus />} rotulo={acoes.enviando ? "Enviando…" : "Trocar"} onClick={() => acoes.pedirImagem("trocar")} disabled={acoes.enviando} />
             <BotaoDaFaixa icone={<PanelRight />} rotulo={el.ajuste === "cobrir" ? "Imagem inteira" : "Preencher"} onClick={() => mudar({ ajuste: el.ajuste === "cobrir" ? "conter" : "cobrir" })} title="Encaixe da imagem na caixa" />
+          </GrupoDaFaixa>
+          <SeparadorDaFaixa />
+        </>
+      ) : null}
+      {el.tipo === "tabela" ? (
+        <>
+          <GrupoDaFaixa nome="Tabela">
+            <BotaoDaFaixa icone={<Table2 />} rotulo="Editar dados" onClick={() => acoes.editarTabela(el.id)} title="Linhas, colunas, logos e situação (duplo clique na tabela)" />
+            <Linhas>
+              <Linha>
+                <select
+                  aria-label="Visual da tabela"
+                  value={el.visual}
+                  onChange={(e) => mudar({ visual: e.target.value })}
+                  className="h-8 rounded-[var(--radius-sm)] border border-border bg-bg-card px-2 text-sm text-text outline-none focus:border-primary"
+                >
+                  <option value="cartoes">Cartões</option>
+                  <option value="linhas">Linhas finas</option>
+                </select>
+                <TamanhoNaFaixa rotulo="Tamanho da letra" valor={el.tamanho} min={10} max={80} onChange={(v) => mudar({ tamanho: v })} />
+              </Linha>
+              <Linha>
+                {el.grupos.length > 1 ? (
+                  <select
+                    aria-label="Grupos"
+                    value={el.disposicao}
+                    onChange={(e) => mudar({ disposicao: e.target.value })}
+                    className="h-8 rounded-[var(--radius-sm)] border border-border bg-bg-card px-2 text-sm text-text outline-none focus:border-primary"
+                  >
+                    <option value="lado">Grupos lado a lado</option>
+                    <option value="abaixo">Um embaixo do outro</option>
+                  </select>
+                ) : null}
+                <CorNaFaixa rotulo="Cor das datas e dos títulos" valor={el.cor} onChange={(c) => mudar({ cor: c })} icone={<PaintBucket />} />
+              </Linha>
+            </Linhas>
           </GrupoDaFaixa>
           <SeparadorDaFaixa />
         </>

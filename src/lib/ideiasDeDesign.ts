@@ -38,6 +38,7 @@ export function papelDe(el: ElementoSlide, tituloId: string | null): Papel {
       return "destaque";
     case "analise":
     case "ranking":
+    case "tabela":
       return "dados";
     case "imagem":
     case "fotos":
@@ -333,7 +334,7 @@ export function ideiaDaProposta(elementos: readonly ElementoSlide[], proposta: P
 
 export type ProblemaDeDesign = "fora" | "cortado" | "pequeno" | "sobreposto";
 
-const CONTEUDO = new Set<ElementoSlide["tipo"]>(["texto", "lista", "numero", "analise", "ranking", "atleta", "fotos"]);
+const CONTEUDO = new Set<ElementoSlide["tipo"]>(["texto", "lista", "numero", "analise", "ranking", "atleta", "fotos", "tabela"]);
 
 /** Linhas que o texto ocupa na fonte dele (estimativa, a mesma das ideias). */
 function alturaDoTexto(texto: string, tamanho: number, largura: number) {

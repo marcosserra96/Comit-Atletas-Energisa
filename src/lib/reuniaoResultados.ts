@@ -18,6 +18,7 @@ import { novoPremio, pesosNormalizados, rotuloDoCriterio, textoDoValor, validarD
 import type { AtletaDoc, EventoDoc, HistoricoMensalDoc, HistoricoPontoDoc, Modalidade, RegraPontuacaoDoc } from "@/lib/types";
 import {
   FUNDO_PADRAO,
+  imagensDoElemento,
   novoElemento,
   resolverElementos,
   validarElementos,
@@ -124,7 +125,7 @@ export interface SlideLivre {
 
 /** Imagens que um slide escrito usa (a do slide, as do personalizado e o fundo). */
 export function imagensDoLivre(l: Pick<SlideLivre, "imagemId" | "elementos" | "fundo">): string[] {
-  const ids = [l.imagemId, l.fundo?.tipo === "imagem" ? l.fundo.imagemId : null, ...(l.elementos ?? []).map((e) => (e.tipo === "imagem" ? e.imagemId : null))];
+  const ids = [l.imagemId, l.fundo?.tipo === "imagem" ? l.fundo.imagemId : null, ...(l.elementos ?? []).flatMap(imagensDoElemento)];
   return [...new Set(ids.filter((x): x is string => !!x))];
 }
 
@@ -1248,7 +1249,7 @@ export function validarCamadas(v: unknown): Record<string, CamadaDoSlide> {
 
 /** Imagens usadas nas camadas (para carregar e para apagar junto com a reunião). */
 export function imagensDasCamadas(camadas: Record<string, CamadaDoSlide> | undefined): string[] {
-  return [...new Set(Object.values(camadas ?? {}).flatMap((c) => c.elementos.map((e) => (e.tipo === "imagem" ? e.imagemId : null)).filter((x): x is string => !!x)))];
+  return [...new Set(Object.values(camadas ?? {}).flatMap((c) => c.elementos.flatMap(imagensDoElemento)))];
 }
 
 export const NOVOS_POR_SLIDE = 10;
