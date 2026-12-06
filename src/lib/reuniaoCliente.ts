@@ -72,6 +72,13 @@ export const apagarReuniao = (id: string) =>
 export const enviarImagemSlide = (dataUrl: string) =>
   api<{ id: string }>("/api/reunioes-resultados/imagens", { method: "POST", body: JSON.stringify({ dataUrl }) }).then((r) => r.id);
 
+/** As ideias com IA estão ligadas (há chave da API na Vercel)? */
+export const iaDasIdeiasLigada = () => api<{ ia: boolean }>("/api/reunioes-resultados/ideias").then((r) => r.ia);
+
+/** Versões do slide propostas pela IA (só a estrutura vai para ela). */
+export const pedirIdeiasDaIA = (elementos: readonly unknown[]) =>
+  api<{ propostas: { nome?: unknown; caixas?: unknown }[] }>("/api/reunioes-resultados/ideias", { method: "POST", body: JSON.stringify({ elementos }) }).then((r) => r.propostas);
+
 const cacheImagens = new Map<string, string>();
 
 /** Imagens dos slides livres (id → data URL), com cache da sessão. */

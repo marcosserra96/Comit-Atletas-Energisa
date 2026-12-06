@@ -29,6 +29,7 @@ import {
 } from "@/lib/slidePersonalizado";
 import type { AnaliseNoSlide } from "@/lib/analises/noSlide";
 import { desafiosParaOSlide, type DesafioNoSlide } from "@/lib/desafiosNoSlide";
+import { problemasDeDesign, type ProblemaDeDesign } from "@/lib/ideiasDeDesign";
 import type { DesafioDoc } from "@/lib/desafios";
 
 // ---------- configuração salva da reunião ----------
@@ -1948,6 +1949,8 @@ export interface Verificacao {
   texto: string;
   detalhe?: string;
   acao?: { rotulo: string; href: string };
+  /** Seção do primeiro slide com o problema (botão "Ver o slide"). */
+  slide?: string;
 }
 
 /**
@@ -1955,7 +1958,7 @@ export interface Verificacao {
  * QR sem reunião, slide escrito vazio. Lista vazia = pronto para apresentar.
  */
 export function verificarAntesDeApresentar(params: {
-  reuniao: Pick<ReuniaoResultadosDoc, "periodo" | "secoes" | "livres" | "eventoId">;
+  reuniao: Pick<ReuniaoResultadosDoc, "periodo" | "secoes" | "livres" | "eventoId"> & { camadas?: Record<string, CamadaDoSlide> };
   eventos: readonly Pick<EventoDoc, "id" | "titulo" | "data" | "tipo">[];
   lancamentos: readonly Pick<HistoricoPontoDoc, "eventoId" | "estornado">[];
   /** Quem aparece com foto nos slides (pódio e novos). */
@@ -2055,6 +2058,28 @@ export function verificarAntesDeApresentar(params: {
       detalhe: `Escolha o atleta, a imagem ou as fotos (ou apague o bloco): ${incompletos.map((l) => nomeDaSecao({ tipo: "livre" }, l)).join(", ")}.`,
     });
   }
+  // Revisão de design: o que um designer apontaria nos slides com elementos.
+  const comElementos: { secao: string; nome: string; elementos: ElementoSlide[] }[] = [
+    ...reuniao.livres.filter((l) => ligados.has(l.id) && l.layout === "personalizado").map((l) => ({ secao: l.id, nome: nomeDaSecao({ tipo: "livre" }, l), elementos: l.elementos ?? [] })),
+    ...Object.entries(reuniao.camadas ?? {}).flatMap(([chave, c]) => {
+      // A chave da camada é a do slide: começa com o id da seção.
+      const s = reuniao.secoes.filter((x) => x.ativo && (chave === x.id || chave.startsWith(x.id))).sort((a, b) => b.id.length - a.id.length)[0];
+      return s && c.elementos.length ? [{ secao: s.id, nome: nomeDaSecao(s, reuniao.livres.find((l) => l.id === s.id)), elementos: c.elementos }] : [];
+    }),
+  ];
+  const AVISOS_DE_DESIGN: Record<ProblemaDeDesign, { nivel: Verificacao["nivel"]; texto: string; detalhe: string }> = {
+    cortado: { nivel: "atencao", texto: "Texto que não cabe na caixa", detalhe: "Aumente a caixa ou diminua a fonte" },
+    sobreposto: { nivel: "atencao", texto: "Blocos um em cima do outro", detalhe: "Afaste-os ou use as Ideias de design" },
+    fora: { nivel: "atencao", texto: "Elemento saindo da borda do slide", detalhe: "Traga-o para dentro do slide" },
+    pequeno: { nivel: "info", texto: "Letra pequena para o telão", detalhe: "Quem está no fundo da sala pode não conseguir ler" },
+  };
+  const porProblema = new Map<ProblemaDeDesign, { secao: string; nome: string }[]>();
+  for (const s of comElementos) for (const p of problemasDeDesign(s.elementos)) porProblema.set(p, [...(porProblema.get(p) ?? []), s]);
+  for (const [p, onde] of porProblema) {
+    const a = AVISOS_DE_DESIGN[p];
+    out.push({ id: `design-${p}`, nivel: a.nivel, texto: a.texto, detalhe: `${a.detalhe}: ${[...new Set(onde.map((o) => o.nome))].join(", ")}.`, slide: onde[0].secao });
+  }
+
   const falasSemNome = reuniao.livres.filter((l) => ligados.has(l.id) && l.layout === "fala" && !l.titulo.trim());
   if (falasSemNome.length > 0) {
     out.push({ id: "fala", nivel: "atencao", texto: "Slide \"Com a palavra\" sem o nome da pessoa", detalhe: "Escreva o nome (e, se quiser, a foto e uma linha de apoio) no roteiro." });

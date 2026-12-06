@@ -36,7 +36,7 @@ import {
   Type,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { EFEITOS, QUANDO, temEntrada, type ElementoSlide } from "@/lib/slidePersonalizado";
+import { EFEITOS, ESTILOS_DE_TEXTO, QUANDO, estiloDoTexto, temEntrada, type ElementoSlide, type ElementoTexto } from "@/lib/slidePersonalizado";
 import { SeletorCor } from "@/components/reuniao/FormatacaoLivre";
 import { BotaoDaFaixa, GrupoDaFaixa, SeparadorDaFaixa } from "@/components/reuniao/FaixaDeOpcoes";
 import { INSERIR, type AcoesDosElementos } from "@/components/reuniao/EditorPersonalizado";
@@ -219,6 +219,57 @@ export function AbaInserir({ acoes, disponivel, onNovoSlide }: { acoes: AcoesDos
 
 type Mudar = (campos: Record<string, unknown>) => void;
 
+/** Estilos do tema (como os de Word e PowerPoint): cada um aparece com a cara dele. */
+function GrupoEstilos({ el, mudar }: { el: ElementoTexto; mudar: Mudar }) {
+  const [ancora, setAncora] = useState<HTMLButtonElement | null>(null);
+  const [aberto, setAberto] = useState(false);
+  const atual = estiloDoTexto(el);
+  return (
+    <GrupoDaFaixa nome="Estilos">
+      <button
+        ref={setAncora}
+        type="button"
+        onClick={() => setAberto((v) => !v)}
+        aria-expanded={aberto}
+        title="Estilos de texto da apresentação"
+        className="flex h-full min-h-9 min-w-24 shrink-0 flex-col items-start justify-center gap-0.5 rounded-[var(--radius-sm)] border border-border bg-bg-card px-2.5 text-left hover:border-primary [@media(max-height:1000px)]:flex-row [@media(max-height:1000px)]:items-center [@media(max-height:1000px)]:gap-1.5"
+      >
+        <span className="text-[11px] text-text-light">Estilo</span>
+        <span className="inline-flex items-center gap-1 text-sm font-semibold text-text">
+          {ESTILOS_DE_TEXTO.find((e) => e.id === atual)?.nome ?? "Personalizado"}
+          <ChevronDown className="size-3 text-text-muted" aria-hidden="true" />
+        </span>
+      </button>
+      <Balao ancora={ancora} aberto={aberto} onFechar={() => setAberto(false)}>
+        <ul className="flex flex-col gap-0.5" role="listbox" aria-label="Estilos de texto">
+          {ESTILOS_DE_TEXTO.map((e) => (
+            <li key={e.id}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={atual === e.id}
+                onClick={() => {
+                  mudar(e.campos);
+                  setAberto(false);
+                }}
+                className={cn("flex w-full items-baseline justify-between gap-3 rounded-[var(--radius-sm)] px-2.5 py-2 text-left hover:bg-bg-inset", atual === e.id && "bg-primary-subtle")}
+              >
+                <span
+                  className={cn("min-w-0 truncate text-text", e.campos.negrito ? "font-extrabold" : "font-normal", e.campos.caixaAlta && "uppercase tracking-tight")}
+                  style={{ fontSize: Math.round(12 + e.campos.tamanho / 9) }}
+                >
+                  {e.nome}
+                </span>
+                <span className="shrink-0 text-xs tabular-nums text-text-muted">{e.campos.tamanho}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Balao>
+    </GrupoDaFaixa>
+  );
+}
+
 /** Fonte e parágrafo de um texto ou lista: o que fica no Início e no Formatar. */
 export function GrupoFonte({ el, mudar, disponivel = true }: { el: ElementoSlide | null; mudar: Mudar; disponivel?: boolean }) {
   const texto = el?.tipo === "texto" ? el : null;
@@ -234,7 +285,7 @@ export function GrupoFonte({ el, mudar, disponivel = true }: { el: ElementoSlide
               value={texto?.fonte ?? "texto"}
               disabled={!texto}
               onChange={(e) => mudar({ fonte: e.target.value })}
-              className="h-8 w-[9.5rem] rounded-[var(--radius-sm)] border border-border bg-bg-card px-2 text-sm text-text outline-none focus:border-primary disabled:opacity-60"
+              className="h-8 w-[9.5rem] rounded-[var(--radius-sm)] border border-border bg-bg-card px-2 text-sm text-text outline-none focus:border-primary disabled:opacity-60 [@media(max-height:1000px)]:w-32"
             >
               <option value="titulo">Fonte de título</option>
               <option value="texto">Fonte de texto</option>
@@ -294,9 +345,9 @@ export function GrupoFonte({ el, mudar, disponivel = true }: { el: ElementoSlide
                 onChange={(e) => mudar({ vertical: e.target.value })}
                 className="h-8 rounded-[var(--radius-sm)] border border-border bg-bg-card px-2 text-sm text-text outline-none focus:border-primary disabled:opacity-60"
               >
-                <option value="topo">Texto em cima</option>
-                <option value="meio">Texto no meio</option>
-                <option value="base">Texto embaixo</option>
+                <option value="topo">Em cima</option>
+                <option value="meio">No meio</option>
+                <option value="base">Embaixo</option>
               </select>
             )}
           </Linha>
@@ -442,6 +493,7 @@ export function AbaFormatar({ acoes, onMaisOpcoes }: { acoes: AcoesDosElementos;
   const mudar: Mudar = (c) => acoes.mudar(el.id, c as Partial<ElementoSlide>);
   return (
     <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1 [@media(max-height:1000px)]:gap-x-2.5">
+      {el.tipo === "texto" ? <GrupoEstilos el={el} mudar={mudar} /> : null}
       {el.tipo === "texto" || el.tipo === "lista" ? (
         <>
           <GrupoFonte el={el} mudar={mudar} />
