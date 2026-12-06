@@ -17,6 +17,9 @@ import {
   AlignRight,
   AlignVerticalJustifyCenter,
   Bold,
+  Highlighter,
+  Play,
+  Square,
   BringToFront,
   ChevronDown,
   Copy,
@@ -40,13 +43,14 @@ import { EFEITOS, ESTILOS_DE_TEXTO, QUANDO, estiloDoTexto, temEntrada, type Elem
 import { SeletorCor } from "@/components/reuniao/FormatacaoLivre";
 import { BotaoDaFaixa, GrupoDaFaixa, SeparadorDaFaixa } from "@/components/reuniao/FaixaDeOpcoes";
 import { INSERIR, type AcoesDosElementos } from "@/components/reuniao/EditorPersonalizado";
+import { useTextoEmEdicao } from "@/components/reuniao/marcasDoTexto";
 
 /* ------------------------------------------------------------------ */
 /* Peças pequenas da faixa                                              */
 /* ------------------------------------------------------------------ */
 
 /** Botão só de ícone (negrito, alinhar…), com estado ligado/desligado. */
-function BotaoPequeno({ rotulo, ativo, onClick, children, disabled, perigo }: { rotulo: string; ativo?: boolean; onClick: () => void; children: ReactNode; disabled?: boolean; perigo?: boolean }) {
+function BotaoPequeno({ rotulo, ativo, onClick, children, disabled, perigo, segurarFoco }: { rotulo: string; ativo?: boolean; onClick: () => void; children: ReactNode; disabled?: boolean; perigo?: boolean; segurarFoco?: boolean }) {
   return (
     <button
       type="button"
@@ -54,6 +58,8 @@ function BotaoPequeno({ rotulo, ativo, onClick, children, disabled, perigo }: { 
       aria-label={rotulo}
       aria-pressed={ativo}
       onClick={onClick}
+      // Com um texto sendo escrito no slide, o clique não pode tirar o foco dele.
+      onPointerDown={segurarFoco ? (e) => e.preventDefault() : undefined}
       disabled={disabled}
       className={cn(
         "flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:pointer-events-none disabled:opacity-40 [&>svg]:size-4",
@@ -62,6 +68,39 @@ function BotaoPequeno({ rotulo, ativo, onClick, children, disabled, perigo }: { 
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * Negrito e Destaque. Escrevendo no slide, valem para as palavras
+ * selecionadas (ou a do cursor); senão, Negrito vale para a caixa inteira.
+ */
+function BotoesDeMarca({ texto, mudar }: { texto: ElementoTexto | null; mudar: (c: Record<string, unknown>) => void }) {
+  const escrevendo = useTextoEmEdicao();
+  const emTexto = !!texto && !!escrevendo;
+  return (
+    <>
+      <BotaoPequeno
+        rotulo={emTexto ? "Negrito nas palavras selecionadas (Ctrl+B)" : "Negrito"}
+        ativo={emTexto ? escrevendo.ativo("negrito") : !!texto?.negrito}
+        disabled={!texto}
+        segurarFoco
+        onClick={() => (emTexto ? escrevendo.alternar("negrito") : mudar({ negrito: !texto?.negrito }))}
+      >
+        <Bold />
+      </BotaoPequeno>
+      {texto ? (
+        <BotaoPequeno
+          rotulo={emTexto ? "Destacar as palavras selecionadas com a cor do tema (Ctrl+Shift+H)" : "Destaque: clique duas vezes no texto e selecione as palavras"}
+          ativo={emTexto && escrevendo.ativo("destaque")}
+          disabled={!emTexto}
+          segurarFoco
+          onClick={() => escrevendo?.alternar("destaque")}
+        >
+          <Highlighter />
+        </BotaoPequeno>
+      ) : null}
+    </>
   );
 }
 
@@ -293,9 +332,7 @@ export function GrupoFonte({ el, mudar, disponivel = true }: { el: ElementoSlide
             <TamanhoNaFaixa rotulo="Tamanho da fonte" valor={texto?.tamanho ?? lista?.tamanho ?? 48} min={texto ? 12 : 16} max={texto ? 320 : 120} onChange={(v) => mudar({ tamanho: v })} />
           </Linha>
           <Linha>
-            <BotaoPequeno rotulo="Negrito" ativo={!!texto?.negrito} disabled={!texto} onClick={() => mudar({ negrito: !texto?.negrito })}>
-              <Bold />
-            </BotaoPequeno>
+            <BotoesDeMarca texto={texto} mudar={mudar} />
             <BotaoPequeno rotulo="Itálico" ativo={!!texto?.italico} disabled={!texto} onClick={() => mudar({ italico: !texto?.italico })}>
               <Italic />
             </BotaoPequeno>
@@ -560,12 +597,24 @@ export function AbaFormatar({ acoes, onMaisOpcoes }: { acoes: AcoesDosElementos;
 }
 
 /** Aba Animações: efeito e momento do elemento selecionado, e o painel com a ordem. */
-export function AbaAnimacoes({ acoes, onPainel }: { acoes: AcoesDosElementos | null; onPainel: () => void }) {
+export type Visualizar = { disponivel: true; tocando: boolean; onClick: () => void } | { disponivel: false; motivo: string };
+
+export function AbaAnimacoes({ acoes, onPainel, visualizar }: { acoes: AcoesDosElementos | null; onPainel: () => void; visualizar: Visualizar }) {
   const el = acoes?.sel ?? null;
   const entrada = el?.entrada ?? { efeito: "nenhum" as const, quando: "abrir" as const };
   const passo = el ? (acoes?.entradas.porId.get(el.id)?.passo ?? 0) : 0;
   return (
     <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1 [@media(max-height:1000px)]:gap-x-2.5">
+      <GrupoDaFaixa nome="Visualizar">
+        <BotaoDaFaixa
+          icone={visualizar.disponivel && visualizar.tocando ? <Square /> : <Play />}
+          rotulo={visualizar.disponivel && visualizar.tocando ? "Parar" : "Visualizar"}
+          onClick={visualizar.disponivel ? visualizar.onClick : () => undefined}
+          disabled={!visualizar.disponivel}
+          title={visualizar.disponivel ? "Ver as animações deste slide aqui, clique a clique, como na apresentação" : visualizar.motivo}
+        />
+      </GrupoDaFaixa>
+      <SeparadorDaFaixa />
       <GrupoDaFaixa nome="Animação" className={cn(!el && "opacity-60")}>
         <Linhas>
           <Linha>
@@ -757,9 +806,7 @@ export function BarraFlutuante({ acoes, onMaisOpcoes }: { acoes: AcoesDosElement
         <>
           <TamanhoNaFaixa rotulo="Tamanho da fonte" valor={texto?.tamanho ?? lista!.tamanho} min={texto ? 12 : 16} max={texto ? 320 : 120} onChange={(v) => mudar({ tamanho: v })} />
           {texto ? (
-            <BotaoPequeno rotulo="Negrito" ativo={texto.negrito} onClick={() => mudar({ negrito: !texto.negrito })}>
-              <Bold />
-            </BotaoPequeno>
+            <BotoesDeMarca texto={texto} mudar={mudar} />
           ) : null}
           <CorNaFaixa rotulo="Cor do texto" valor={texto?.cor ?? lista?.cor ?? null} onChange={(c) => mudar({ cor: c })} icone={<Type />} />
           {texto ? (

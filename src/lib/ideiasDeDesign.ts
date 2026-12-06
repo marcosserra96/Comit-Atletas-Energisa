@@ -9,6 +9,7 @@
  * As propostas da IA (rota /api/reunioes-resultados/ideias) passam por
  * `ideiaDaProposta`, que aplica os mesmos limites.
  */
+import { textoSemMarcas } from "@/lib/textoRico";
 import { ALTURA_SLIDE, LARGURA_SLIDE, TAMANHO_BASE, escalaDoConteudo, limitarCaixa, type ElementoSlide, type Retangulo } from "./slidePersonalizado";
 
 export type Papel = "titulo" | "destaque" | "dados" | "midia" | "texto" | "decoracao";
@@ -182,8 +183,8 @@ const arredondar = (r: Retangulo): Retangulo => ({ x: Math.round(r.x), y: Math.r
 function encaixar(el: ElementoSlide, r: Retangulo, papel: Papel): ElementoSlide {
   const caixa = arredondar(r);
   if (el.tipo === "texto") {
-    if (papel === "titulo") return limitarCaixa({ ...el, ...caixa, tamanho: tamanhoDoTituloNaLinha(el.texto, caixa.l), vertical: "meio" });
-    return limitarCaixa({ ...el, ...caixa, tamanho: fonteQueCabe(el.texto, caixa.l, caixa.a), vertical: "meio" });
+    if (papel === "titulo") return limitarCaixa({ ...el, ...caixa, tamanho: tamanhoDoTituloNaLinha(textoSemMarcas(el.texto), caixa.l), vertical: "meio" });
+    return limitarCaixa({ ...el, ...caixa, tamanho: fonteQueCabe(textoSemMarcas(el.texto), caixa.l, caixa.a), vertical: "meio" });
   }
   if (el.tipo === "lista") return limitarCaixa({ ...el, ...caixa, tamanho: fonteDaLista(el.itens, caixa.l, caixa.a) });
   if (el.tipo === "imagem") return limitarCaixa({ ...el, ...caixa, ajuste: "cobrir" });
@@ -298,7 +299,7 @@ export function descricaoParaIA(elementos: readonly ElementoSlide[]) {
       id: e.id,
       tipo: e.tipo,
       papel: papelDe(e, tituloId),
-      ...(e.tipo === "texto" ? { letras: e.texto.length } : {}),
+      ...(e.tipo === "texto" ? { letras: textoSemMarcas(e.texto).length } : {}),
       ...(e.tipo === "lista" ? { itens: e.itens.length } : {}),
       ...(TAMANHO_BASE[e.tipo] ? { formaIdeal: Math.round((TAMANHO_BASE[e.tipo]!.l / TAMANHO_BASE[e.tipo]!.a) * 100) / 100 } : {}),
       caixa: { x: e.x, y: e.y, l: e.l, a: e.a },
@@ -351,7 +352,7 @@ export function problemasDeDesign(elementos: readonly ElementoSlide[]): Problema
   for (const e of visiveis) {
     // Imagem e forma podem sangrar de propósito.
     if (e.tipo !== "imagem" && e.tipo !== "forma" && (e.x < -8 || e.y < -8 || e.x + e.l > LARGURA_SLIDE + 8 || e.y + e.a > ALTURA_SLIDE + 8)) achados.add("fora");
-    if (e.tipo === "texto" && e.texto.trim() && alturaDoTexto(e.caixaAlta ? e.texto.toUpperCase() : e.texto, e.tamanho, e.l) > e.a * 1.2) achados.add("cortado");
+    if (e.tipo === "texto" && e.texto.trim() && alturaDoTexto(e.caixaAlta ? textoSemMarcas(e.texto).toUpperCase() : textoSemMarcas(e.texto), e.tamanho, e.l) > e.a * 1.2) achados.add("cortado");
     if ((e.tipo === "texto" && e.tamanho < 24) || (e.tipo === "lista" && e.tamanho < 22) || (TAMANHO_BASE[e.tipo] && escalaDoConteudo(e) < 0.4)) achados.add("pequeno");
   }
   const blocos = visiveis.filter((e) => CONTEUDO.has(e.tipo));

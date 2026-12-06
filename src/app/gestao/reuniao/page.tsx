@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, Timestamp, updateDoc } from "firebase/firestore";
-import { Wand2, ImagePlus, BringToFront, ClipboardPaste, CopyPlus, Layers, Scissors, SendToBack, Sparkles, AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
+import { LayoutGrid, Square, Wand2, ImagePlus, BringToFront, ClipboardPaste, CopyPlus, Layers, Scissors, SendToBack, Sparkles, AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
 import { useMediaQuery, TELA_BAIXA } from "@/lib/layout/useMediaQuery";
 import { usePedirMenuRecolhido } from "@/lib/layout/menuRecolhido";
 import { db } from "@/lib/firebase";
@@ -22,7 +22,7 @@ import { SlideReuniao } from "@/components/reuniao/SlidesReuniao";
 import { Apresentador, SlideAjustado, SlideEscalado, gerarPdfDosSlides, type AcaoDoSlide } from "@/components/reuniao/Apresentador";
 import { EditorDoSlide, GaleriaDeSlides, useAcoesDoRoteiro } from "@/components/reuniao/EditorRoteiro";
 import { BotaoDaFaixa, FaixaDeOpcoes, GrupoDaFaixa, SeparadorDaFaixa } from "@/components/reuniao/FaixaDeOpcoes";
-import { PainelDeSlides, QuemEsta } from "@/components/reuniao/PainelDeSlides";
+import { GradeDeSlides, PainelDeSlides, QuemEsta } from "@/components/reuniao/PainelDeSlides";
 import { useSorteio } from "@/components/reuniao/useSorteio";
 import { useEnquetes } from "@/components/reuniao/useEnquetes";
 import { DURACAO_ENQUETE_MS, pesquisaDaEnquete } from "@/lib/enquete";
@@ -383,6 +383,10 @@ export default function ReuniaoResultadosPage() {
   const [outrosEscolhidos, setOutrosEscolhidos] = useState<{ secao: string | null; ids: string[] }>({ secao: null, ids: [] });
   const [textoNoSlide, setTextoNoSlide] = useState<{ secao: string | null; id: string | null }>({ secao: null, id: null });
   // Slide pronto: a parte escolhida com um clique (para mudar o tamanho), pela chave do slide.
+  // Modo de exibição, como no PowerPoint: Normal ou Classificação de slides (grade).
+  const [vista, setVista] = useState<"normal" | "grade">("normal");
+  // Animação tocando no próprio editor (Animações › Visualizar): o clique em que está.
+  const [visualizacao, setVisualizando] = useState<{ passo: number; vez: number; indice: number } | null>(null);
   const [parteEscolhida, setParteEscolhida] = useState<{ chave: string | null; caminho: string | null }>({ chave: null, caminho: null });
   // Escolhendo partes para esconder (chave do slide), num slide pronto.
   const [escondendo, setEscondendo] = useState<string | null>(null);
@@ -1350,6 +1354,41 @@ export default function ReuniaoResultadosPage() {
     if (id && aba !== "animacoes") setFormatarAberto(true);
   };
   const escreverNoSlide = (id: string | null) => setTextoNoSlide({ secao: secaoSelecionada, id });
+
+  // Animações › Visualizar: toca o slide no próprio editor, clique a clique.
+  // Trocar de slide para a animação.
+  const visualizando = visualizacao?.indice === indiceAtual ? visualizacao : null;
+  const passosDoVisualizar = visualizando && calculo ? passosDoSlide(calculo.slides[indiceAtual], tema) : 0;
+  function visualizarAnimacao() {
+    escolherElemento(null);
+    escreverNoSlide(null);
+    setParteEscolhida({ chave: null, caminho: null });
+    setVisualizando({ passo: 0, vez: Date.now(), indice: indiceAtual });
+  }
+  function abrirGrade() {
+    escolherElemento(null);
+    escreverNoSlide(null);
+    setParteEscolhida({ chave: null, caminho: null });
+    setVisualizando(null);
+    setVista("grade");
+  }
+  useEffect(() => {
+    if (!visualizando) return;
+    // Cada clique espera a entrada anterior terminar; no fim, volta a editar.
+    const fim = visualizando.passo >= passosDoVisualizar;
+    const t = window.setTimeout(() => setVisualizando(fim ? null : { ...visualizando, passo: visualizando.passo + 1 }), fim ? 2200 : visualizando.passo === 0 ? 1800 : 1400);
+    return () => window.clearTimeout(t);
+  }, [visualizando, passosDoVisualizar]);
+  useEffect(() => {
+    if (!visualizando && vista === "normal") return;
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (visualizando) setVisualizando(null);
+      else if (!(e.target as HTMLElement | null)?.closest?.("[role=dialog], [role=menu], [role=listbox]")) setVista("normal");
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [visualizando, vista]);
   function mudarLivre(l: SlideLivre) {
     if (!rascunho) return;
     atualizar({ livres: rascunho.livres.map((x) => (x.id === l.id ? l : x)) });
@@ -1784,7 +1823,17 @@ export default function ReuniaoResultadosPage() {
         ) : abaVisivel === "inserir" ? (
           <AbaInserir acoes={editavel && !escondendoAqui ? ferramentas : null} disponivel={editavel && !escondendoAqui} onNovoSlide={() => setGaleria(true)} />
         ) : abaVisivel === "animacoes" ? (
-          <AbaAnimacoes acoes={editavel ? ferramentas : null} onPainel={() => abrirPainel("animacoes")} />
+          <AbaAnimacoes
+            acoes={editavel ? ferramentas : null}
+            onPainel={() => abrirPainel("animacoes")}
+            visualizar={
+              !slideAtual || vista === "grade" || (secaoAtual && !secaoAtual.ativo)
+                ? { disponivel: false, motivo: "Escolha um slide que entra na apresentação." }
+                : !tema.animacoes
+                  ? { disponivel: false, motivo: "As animações estão desligadas (Design › Animar a entrada)." }
+                  : { disponivel: true, tocando: !!visualizando, onClick: () => (visualizando ? setVisualizando(null) : visualizarAnimacao()) }
+            }
+          />
         ) : abaVisivel === "apresentacao" ? (
           <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1">
             <GrupoDaFaixa nome="Iniciar">
@@ -1963,6 +2012,20 @@ export default function ReuniaoResultadosPage() {
         )}
       </FaixaDeOpcoes>
 
+      {vista === "grade" && calculo && rascunho ? (
+        <GradeDeSlides
+          secoes={secoesDoPainel}
+          secaoSelecionada={secaoSelecionada}
+          miniatura={(i) => <SlideEscalado>{renderSlide(i)}</SlideEscalado>}
+          onSelecionarSecao={selecionarSecao}
+          onAbrir={(id) => {
+            selecionarSecao(id);
+            setVista("normal");
+          }}
+          onMostrar={acoes.mostrar}
+          onMover={acoes.mover}
+        />
+      ) : (
       <div
         className={cn(
           "grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1",
@@ -2052,7 +2115,10 @@ export default function ReuniaoResultadosPage() {
               className="group relative flex flex-col rounded-[var(--radius-lg)] lg:min-h-0 lg:flex-1"
             >
               <SlideAjustado className="aspect-video lg:aspect-auto lg:min-h-0 lg:flex-1">
-                {editavel ? (
+                {visualizando ? (
+                  // A chave recomeça as animações a cada "Visualizar".
+                  <Fragment key={visualizando.vez}>{renderSlide(indiceAtual, false, { passo: visualizando.passo, aoVivo: true })}</Fragment>
+                ) : editavel ? (
                   <ContextoEdicaoLivre.Provider
                     value={{
                       editor: true,
@@ -2087,6 +2153,20 @@ export default function ReuniaoResultadosPage() {
                   renderSlide(indiceAtual, false, undefined, editarTextoNoSlide)
                 )}
               </SlideAjustado>
+              {visualizando ? (
+                <button
+                  type="button"
+                  onClick={() => setVisualizando(null)}
+                  aria-label="Parar a animação"
+                  className="absolute inset-0 z-20 flex cursor-default items-end justify-center rounded-[var(--radius-lg)] pb-4 focus-visible:outline-none"
+                >
+                  <span className="inline-flex items-center gap-2 rounded-full bg-navy/90 px-4 py-2 text-sm font-semibold text-white shadow-lg">
+                    <Play className="size-4" aria-hidden="true" />
+                    {passosDoVisualizar > 0 ? `Visualizando · clique ${visualizando.passo} de ${passosDoVisualizar}` : "Visualizando a animação"}
+                    <span className="font-normal text-white/70">· clique ou Esc para parar</span>
+                  </span>
+                </button>
+              ) : null}
               {soltando ? (
                 <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[var(--radius-lg)] border-4 border-dashed border-primary bg-primary/10">
                   <span className="inline-flex items-center gap-2 rounded-full bg-navy/90 px-4 py-2 text-sm font-semibold text-white shadow-lg">
@@ -2213,6 +2293,7 @@ export default function ReuniaoResultadosPage() {
           </section>
         ) : null}
       </div>
+      )}
 
       {/* Barra de status, como a do PowerPoint: onde estou, anotações, opções e navegação. */}
       {rascunho ? (
@@ -2240,6 +2321,13 @@ export default function ReuniaoResultadosPage() {
           </BotaoDeStatus>
           <BotaoDeStatus ativo={editando} onClick={() => (editando ? setEditando(false) : abrirPainel())} disabled={!secaoAtual} rotulo="Opções do slide">
             <PanelRight />
+          </BotaoDeStatus>
+          <span className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
+          <BotaoDeStatus ativo={vista === "normal"} onClick={() => setVista("normal")} rotulo="Normal" soIcone>
+            <Square />
+          </BotaoDeStatus>
+          <BotaoDeStatus ativo={vista === "grade"} onClick={() => abrirGrade()} disabled={!calculo} rotulo="Classificação de slides: todos numa grade, para reordenar" soIcone>
+            <LayoutGrid />
           </BotaoDeStatus>
           <span className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
           <BotaoDeStatus onClick={() => irPorSeta(-1)} disabled={!calculo || indiceAtual <= 0} rotulo="Slide anterior" soIcone>

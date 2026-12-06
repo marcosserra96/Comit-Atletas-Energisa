@@ -1426,6 +1426,9 @@ function Propriedades({
               onChange={(e) => m({ texto: e.target.value })}
               className="w-full resize-y rounded-[var(--radius)] border border-border bg-bg px-3 py-2 text-sm text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
             />
+            <p className="mt-1 text-xs text-text-muted">
+              No slide, selecione palavras e use <kbd className="font-sans font-semibold">Ctrl+B</kbd> ou os botões Negrito e Destaque. Aqui aparecem como **negrito** e ==destaque==.
+            </p>
           </Campo>
           <Opcoes rotulo="Fonte" valor={el.fonte} opcoes={[{ v: "titulo", nome: "Fonte de título" }, { v: "texto", nome: "Fonte de texto" }]} onChange={(v) => m({ fonte: v })} />
           <Intervalo rotulo="Tamanho" valor={el.tamanho} min={12} max={320} sufixo=" px" onChange={(v) => m({ tamanho: v })} />
@@ -1463,6 +1466,7 @@ function Propriedades({
               onBlur={(e) => m({ itens: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, MAX_ITENS_LISTA) })}
               className="w-full resize-y rounded-[var(--radius)] border border-border bg-bg px-3 py-2 text-sm text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
             />
+            <p className="mt-1 text-xs text-text-muted">Para destacar uma palavra: **negrito** ou ==cor de destaque==.</p>
           </Campo>
           <Campo rotulo="Aparecer">
             <Opcoes
