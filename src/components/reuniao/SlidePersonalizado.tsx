@@ -7,6 +7,8 @@ import { ENQUADRAMENTO_PADRAO, fundoEscuro } from "@/lib/reuniaoResultados";
 import { TAMANHO_BASE, escalaDoConteudo, type EfeitoEntrada, type ElementoResolvido } from "@/lib/slidePersonalizado";
 import type { AnaliseNoSlide } from "@/lib/analises/noSlide";
 import { ContextoSlide, Linha, nomeCurto, type EfeitoPptx } from "@/components/reuniao/slideComum";
+import { alternarMarca, lerTrechos, escreverTrechos, temMarca, type Marca, type Trecho } from "@/lib/textoRico";
+import { avisarSelecaoDoTexto, registrarTextoEmEdicao } from "@/components/reuniao/marcasDoTexto";
 
 /**
  * Elementos do slide personalizado, desenhados no lugar e no tamanho que o
@@ -184,11 +186,16 @@ function Texto({ el, paleta }: { el: Extract<ElementoResolvido, { tipo: "texto" 
     minHeight: editando ? "1em" : undefined,
   };
   const pad = el.fundo ? Math.round(Math.min(48, el.tamanho * 0.45)) : 0;
+  const marcas: EstiloDasMarcas = { pesoNegrito: el.negrito ? 900 : 700, corDestaque: paleta.destaque };
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
       {el.fundo ? <div data-pptx-forma="retangulo" style={{ position: "absolute", inset: 0, background: el.fundo, borderRadius: 18 }} /> : null}
       <div style={{ position: "absolute", inset: 0, padding: pad, display: "flex", flexDirection: "column", justifyContent: el.vertical === "meio" ? "center" : el.vertical === "base" ? "flex-end" : "flex-start" }}>
-        {editando ? <TextoEditavel texto={el.texto} estilo={estilo} onFim={(t) => edicao!.aoEditarTexto(el.id, t)} /> : <p style={estilo}>{el.texto || (edicao?.editor ? " " : "")}</p>}
+        {editando ? (
+          <TextoEditavel texto={el.texto} estilo={estilo} marcas={marcas} onFim={(t) => edicao!.aoEditarTexto(el.id, t)} />
+        ) : (
+          <p style={estilo}>{el.texto ? <TextoComMarcas texto={el.texto} marcas={marcas} /> : edicao?.editor ? " " : ""}</p>
+        )}
       </div>
     </div>
   );
@@ -244,7 +251,9 @@ function Lista({ el, paleta, passo }: { el: Extract<ElementoResolvido, { tipo: "
                 {el.marcador === "numero" ? i + 1 : MARCA[el.marcador]}
               </span>
             )}
-            <span style={{ flex: 1, minWidth: 0, fontSize: el.tamanho, fontWeight: 600, lineHeight: 1.3, color: cor, whiteSpace: "pre-wrap", overflowWrap: "break-word" }}>{t}</span>
+            <span style={{ flex: 1, minWidth: 0, fontSize: el.tamanho, fontWeight: 600, lineHeight: 1.3, color: cor, whiteSpace: "pre-wrap", overflowWrap: "break-word" }}>
+              <TextoComMarcas texto={t} marcas={{ pesoNegrito: 800, corDestaque: corMarca }} />
+            </span>
           </div>
         );
       })}
@@ -253,41 +262,245 @@ function Lista({ el, paleta, passo }: { el: Extract<ElementoResolvido, { tipo: "
 }
 
 /** Texto do elemento editado no próprio slide: Esc desfaz; clicar fora salva. */
-function TextoEditavel({ texto, estilo, onFim }: { texto: string; estilo: CSSProperties; onFim: (t: string | null) => void }) {
+interface EstiloDasMarcas {
+  /** Peso das palavras em negrito (num texto já negrito, mais forte ainda). */
+  pesoNegrito: number;
+  corDestaque: string;
+}
+
+function estiloDoTrecho(t: Trecho, m: EstiloDasMarcas): CSSProperties | undefined {
+  if (!t.negrito && !t.destaque) return undefined;
+  return { ...(t.negrito ? { fontWeight: m.pesoNegrito } : {}), ...(t.destaque ? { color: m.corDestaque } : {}) };
+}
+
+/** Texto com **negrito** e ==destaque== em parte das palavras. */
+export function TextoComMarcas({ texto, marcas }: { texto: string; marcas: EstiloDasMarcas }) {
+  return (
+    <>
+      {lerTrechos(texto).map((t, i) => {
+        const estilo = estiloDoTrecho(t, marcas);
+        return estilo ? (
+          <span key={i} style={estilo}>
+            {t.texto}
+          </span>
+        ) : (
+          t.texto
+        );
+      })}
+    </>
+  );
+}
+
+/* Editor no próprio slide ------------------------------------------------ */
+
+/** Lê o que está no editor como trechos (spans marcados, <b> do navegador, quebras). */
+function lerDoEditor(raiz: Node): Trecho[] {
+  const saida: Trecho[] = [];
+  const andar = (no: Node, negrito: boolean, destaque: boolean) => {
+    if (no.nodeType === Node.TEXT_NODE) {
+      saida.push({ texto: (no as Text).data.replace(/\u00a0/g, " "), negrito, destaque });
+      return;
+    }
+    if (!(no instanceof HTMLElement)) {
+      no.childNodes.forEach((f) => andar(f, negrito, destaque));
+      return;
+    }
+    if (no.tagName === "BR") {
+      if (!no.dataset.fim) saida.push({ texto: "\n" });
+      return;
+    }
+    const bloco = no.tagName === "DIV" || no.tagName === "P";
+    if (bloco && saida.length && !saida[saida.length - 1].texto.endsWith("\n")) saida.push({ texto: "\n" });
+    const n = negrito || no.dataset.negrito === "1" || no.tagName === "B" || no.tagName === "STRONG";
+    const d = destaque || no.dataset.destaque === "1";
+    no.childNodes.forEach((f) => andar(f, n, d));
+  };
+  raiz.childNodes.forEach((f) => andar(f, false, false));
+  return saida;
+}
+
+const tamanhoDe = (t: Trecho[]) => t.reduce((n, x) => n + [...x.texto].length, 0);
+
+/** Posição (em letras do texto) de um ponto do editor. */
+function posicaoNoEditor(raiz: HTMLElement, no: Node, deslocamento: number): number {
+  const r = document.createRange();
+  r.setStart(raiz, 0);
+  r.setEnd(no, deslocamento);
+  return tamanhoDe(lerDoEditor(r.cloneContents()));
+}
+
+/** Desenha os trechos no editor (spans com a formatação, quebras como texto). */
+function pintarEditor(raiz: HTMLElement, trechos: Trecho[], m: EstiloDasMarcas) {
+  const nos: Node[] = trechos.map((t) => {
+    if (!t.negrito && !t.destaque) return document.createTextNode(t.texto);
+    const s = document.createElement("span");
+    if (t.negrito) {
+      s.dataset.negrito = "1";
+      s.style.fontWeight = String(m.pesoNegrito);
+    }
+    if (t.destaque) {
+      s.dataset.destaque = "1";
+      s.style.color = m.corDestaque;
+    }
+    s.textContent = t.texto;
+    return s;
+  });
+  // Quebra no fim: o navegador só mostra a linha nova com algo depois.
+  if (!trechos.length || trechos[trechos.length - 1].texto.endsWith("\n")) {
+    const br = document.createElement("br");
+    br.dataset.fim = "1";
+    nos.push(br);
+  }
+  raiz.replaceChildren(...nos);
+}
+
+/** Põe o cursor (ou a seleção) nas posições dadas, em letras do texto. */
+function selecionarNoEditor(raiz: HTMLElement, ini: number, fim: number) {
+  const textos: Text[] = [];
+  const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) textos.push(n as Text);
+  const ponto = (pos: number): [Node, number] => {
+    let resta = pos;
+    for (const t of textos) {
+      const n = [...t.data].length;
+      if (resta <= n) return [t, [...t.data].slice(0, resta).join("").length];
+      resta -= n;
+    }
+    return [raiz, raiz.childNodes.length - (raiz.lastChild instanceof HTMLBRElement ? 1 : 0)];
+  };
+  const r = document.createRange();
+  r.setStart(...ponto(ini));
+  r.setEnd(...ponto(fim));
+  const sel = window.getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(r);
+}
+
+/** A seleção atual no editor, em letras do texto (null se o cursor está fora). */
+function selecaoNoEditor(raiz: HTMLElement): { ini: number; fim: number } | null {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return null;
+  const r = sel.getRangeAt(0);
+  if (!raiz.contains(r.startContainer) || !raiz.contains(r.endContainer)) return null;
+  return { ini: posicaoNoEditor(raiz, r.startContainer, r.startOffset), fim: posicaoNoEditor(raiz, r.endContainer, r.endOffset) };
+}
+
+/** Sem seleção, a marca vale para a palavra do cursor (como no PowerPoint). */
+function palavraEm(texto: string, pos: number): { ini: number; fim: number } {
+  const letras = [...texto];
+  const ehLetra = (c: string | undefined) => !!c && /[\p{L}\p{N}%,.\-]/u.test(c);
+  let ini = pos;
+  let fim = pos;
+  while (ini > 0 && ehLetra(letras[ini - 1])) ini--;
+  while (fim < letras.length && ehLetra(letras[fim])) fim++;
+  return { ini, fim };
+}
+
+function TextoEditavel({ texto, estilo, marcas, onFim }: { texto: string; estilo: CSSProperties; marcas: EstiloDasMarcas; onFim: (t: string | null) => void }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const cancelado = useRef(false);
+  const marcasRef = useRef(marcas);
+  useEffect(() => {
+    marcasRef.current = marcas;
+  });
+
+  // Trocar o texto inteiro (marca, colar, Enter) e devolver a seleção.
+  const trocar = (fn: (t: Trecho[], ini: number, fim: number) => { trechos: Trecho[]; ini: number; fim: number }) => {
+    const raiz = ref.current;
+    if (!raiz) return;
+    const atual = lerDoEditor(raiz);
+    const sel = selecaoNoEditor(raiz) ?? { ini: tamanhoDe(atual), fim: tamanhoDe(atual) };
+    const r = fn(atual, Math.min(sel.ini, sel.fim), Math.max(sel.ini, sel.fim));
+    pintarEditor(raiz, r.trechos, marcasRef.current);
+    selecionarNoEditor(raiz, r.ini, r.fim);
+    avisarSelecaoDoTexto();
+  };
+  const inserir = (novo: string) =>
+    trocar((t, ini, fim) => {
+      const letras = t.flatMap((x) => [...x.texto].map((c) => ({ ...x, texto: c })));
+      // O texto colado pega a formatação de onde entra.
+      const base = letras[ini - 1] ?? letras[fim] ?? { texto: "" };
+      const meio = [...novo].map((c) => ({ ...base, texto: c }));
+      const p = ini + meio.length;
+      return { trechos: [...letras.slice(0, ini), ...meio, ...letras.slice(fim)], ini: p, fim: p };
+    });
+  const alternar = (marca: Marca) =>
+    trocar((t, ini, fim) => {
+      const alvo = ini === fim ? palavraEm(t.map((x) => x.texto).join(""), ini) : { ini, fim };
+      return { trechos: alternarMarca(t, alvo.ini, alvo.fim, marca), ini, fim };
+    });
+  const ativo = (marca: Marca) => {
+    const raiz = ref.current;
+    if (!raiz) return false;
+    const t = lerDoEditor(raiz);
+    const s = selecaoNoEditor(raiz);
+    if (!s) return false;
+    const alvo = s.ini === s.fim ? palavraEm(t.map((x) => x.texto).join(""), s.ini) : { ini: Math.min(s.ini, s.fim), fim: Math.max(s.ini, s.fim) };
+    return temMarca(t, alvo.ini, alvo.fim, marca);
+  };
+  const controle = useRef({ alternar, ativo });
+  useEffect(() => {
+    controle.current = { alternar, ativo };
+  });
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    pintarEditor(el, lerTrechos(texto), marcasRef.current);
     el.focus();
     const sel = window.getSelection();
     const r = document.createRange();
     r.selectNodeContents(el);
     sel?.removeAllRanges();
     sel?.addRange(r);
+    registrarTextoEmEdicao({ alternar: (m) => controle.current.alternar(m), ativo: (m) => controle.current.ativo(m) });
+    const aoMudarSelecao = () => avisarSelecaoDoTexto();
+    document.addEventListener("selectionchange", aoMudarSelecao);
+    return () => {
+      document.removeEventListener("selectionchange", aoMudarSelecao);
+      registrarTextoEmEdicao(null);
+    };
+    // Só ao abrir: depois o texto é do navegador até sair.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
     <p
       ref={ref}
-      contentEditable="plaintext-only"
+      contentEditable
       suppressContentEditableWarning
       role="textbox"
       aria-multiline="true"
-      aria-label="Texto do slide"
+      aria-label="Texto do slide. Ctrl+B põe em negrito a palavra ou a seleção."
       spellCheck
       style={{ ...estilo, cursor: "text", caretColor: "currentColor" }}
       onPointerDown={(e) => e.stopPropagation()}
+      onPaste={(e) => {
+        e.preventDefault();
+        inserir(e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n"));
+      }}
+      onDrop={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         e.stopPropagation();
+        const ctrl = e.ctrlKey || e.metaKey;
         if (e.key === "Escape") {
           cancelado.current = true;
           ref.current?.blur();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          inserir("\n");
+        } else if (ctrl && !e.shiftKey && e.key.toLowerCase() === "b") {
+          e.preventDefault();
+          alternar("negrito");
+        } else if (ctrl && e.shiftKey && e.key.toLowerCase() === "h") {
+          e.preventDefault();
+          alternar("destaque");
+        } else if (ctrl && ["i", "u"].includes(e.key.toLowerCase())) {
+          // Itálico e sublinhado do navegador não ficam guardados: melhor não aparecerem.
+          e.preventDefault();
         }
       }}
-      onBlur={() => onFim(cancelado.current ? null : (ref.current?.innerText ?? "").replace(/\n$/, "").slice(0, 600))}
-    >
-      {texto}
-    </p>
+      onBlur={() => onFim(cancelado.current || !ref.current ? null : escreverTrechos(lerDoEditor(ref.current)).replace(/\n$/, "").slice(0, 600))}
+    />
   );
 }
 

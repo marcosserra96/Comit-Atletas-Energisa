@@ -5,6 +5,7 @@
  *
  * Tudo aqui é puro: a tela carrega os dados e chama estas funções.
  */
+import { textoSemMarcas } from "@/lib/textoRico";
 import { calcularResultadosRanking } from "@/lib/rankingPeriods";
 import { idDoAtleta, valeNoPeriodo, type AtletaNaModalidade } from "@/lib/modalidade";
 import { calcularPosicoesRanking, montarPodio, type DegrauDoPodio } from "@/lib/rankingPosition";
@@ -1880,7 +1881,7 @@ export function nomeDaSecao(
     if (livre?.layout === "retrospectiva") return livre.titulo || "Retrospectiva";
     if (livre?.layout === "personalizado") {
       const titulo = livre.elementos?.find((e) => e.tipo === "texto" && e.texto.trim());
-      return titulo && titulo.tipo === "texto" ? titulo.texto.replace(/\s+/g, " ").trim().slice(0, 60) : "Slide personalizado";
+      return titulo && titulo.tipo === "texto" ? textoSemMarcas(titulo.texto).replace(/\s+/g, " ").trim().slice(0, 60) : "Slide personalizado";
     }
     return [livre?.sobretitulo, livre?.titulo].filter(Boolean).join(" ") || "Slide livre";
   }

@@ -6,6 +6,7 @@
  * Posições e tamanhos em px do slide (1920 × 1080). Os números dos blocos são
  * calculados na hora, como nos outros slides. Tudo aqui é puro.
  */
+import { textoSemMarcas } from "@/lib/textoRico";
 import { idDoAtleta } from "@/lib/modalidade";
 import { formatNumero, formatPontos, plural } from "@/lib/format";
 import type { Modalidade } from "@/lib/types";
@@ -667,7 +668,7 @@ export const usaNumerosDoAno = (elementos: readonly ElementoSlide[]) => elemento
 /** Nome do elemento na lista de camadas ("Texto · Bem-vindos"). */
 export function nomeDoElemento(el: ElementoSlide, nomeDoAtleta?: (id: string) => string | undefined) {
   const base = NOMES_ELEMENTO[el.tipo];
-  if (el.tipo === "texto") return `${el.fonte === "titulo" ? "Título" : "Texto"} · ${el.texto.replace(/\s+/g, " ").trim().slice(0, 28) || "vazio"}`;
+  if (el.tipo === "texto") return `${el.fonte === "titulo" ? "Título" : "Texto"} · ${textoSemMarcas(el.texto).replace(/\s+/g, " ").trim().slice(0, 28) || "vazio"}`;
   if (el.tipo === "lista") return `${base} · ${el.itens.length} ${el.itens.length === 1 ? "item" : "itens"}`;
   if (el.tipo === "atleta") return `${base} · ${(el.atletaId && nomeDoAtleta?.(el.atletaId)) || "escolher"}`;
   if (el.tipo === "numero") return `${base} · ${el.rotulo.trim() || rotuloDoNumero(el.dado, el.equipe)}`;
