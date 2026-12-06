@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, Timestamp, updateDoc } from "firebase/firestore";
-import { BringToFront, ClipboardPaste, CopyPlus, Layers, Scissors, SendToBack, Sparkles, AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
+import { ImagePlus, BringToFront, ClipboardPaste, CopyPlus, Layers, Scissors, SendToBack, Sparkles, AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
 import { useMediaQuery, TELA_BAIXA } from "@/lib/layout/useMediaQuery";
 import { usePedirMenuRecolhido } from "@/lib/layout/menuRecolhido";
 import { db } from "@/lib/firebase";
@@ -90,8 +90,8 @@ import {
 } from "@/lib/reuniaoResultados";
 import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReuniao";
 import { MenuDeContexto, type ItemDoMenu, type MenuAberto } from "@/components/reuniao/MenuDeContexto";
-import { CamadaDeEdicao, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PainelDeSelecao, ParteSelecionada, PropriedadesDoElemento, parteNoPonto, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
-import { AbaAnimacoes, AbaDaParte, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar, GrupoTamanhoDaParte } from "@/components/reuniao/FaixaDoElemento";
+import { CamadaDeEdicao, colarNoSlide, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PainelDeSelecao, ParteSelecionada, PropriedadesDoElemento, parteNoPonto, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
+import { AbaAnimacoes, AbaDaParte, BarraFlutuante, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar, GrupoTamanhoDaParte } from "@/components/reuniao/FaixaDoElemento";
 import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
 import { atletasDosElementos, usaNumerosDoAno, validarOrdem, type ElementoSlide } from "@/lib/slidePersonalizado";
 import { analiseParaSlide, type AnaliseNoSlide } from "@/lib/analises/noSlide";
@@ -369,6 +369,8 @@ export default function ReuniaoResultadosPage() {
   const abrirOpcoesNoNovo = useRef(false);
   // Slide personalizado: elemento escolhido e texto sendo escrito no slide (valem para a seção onde foram feitos).
   const [elementoEscolhido, setElementoEscolhido] = useState<{ secao: string | null; id: string | null }>({ secao: null, id: null });
+  // Seleção múltipla: os outros escolhidos junto com o principal (pela seção, como o principal).
+  const [outrosEscolhidos, setOutrosEscolhidos] = useState<{ secao: string | null; ids: string[] }>({ secao: null, ids: [] });
   const [textoNoSlide, setTextoNoSlide] = useState<{ secao: string | null; id: string | null }>({ secao: null, id: null });
   // Slide pronto: a parte escolhida com um clique (para mudar o tamanho), pela chave do slide.
   const [parteEscolhida, setParteEscolhida] = useState<{ chave: string | null; caminho: string | null }>({ chave: null, caminho: null });
@@ -1318,9 +1320,11 @@ export default function ReuniaoResultadosPage() {
   const parteSel = chaveCamada && !escondendoAqui && parteEscolhida.chave === chaveCamada ? parteEscolhida.caminho : null;
   const escalaDaParte = parteSel ? (camadaAtual.ajustes?.[parteSel] ?? 1) : 1;
   const elementoSel = editavel && elementoEscolhido.secao === secaoSelecionada ? elementoEscolhido.id : null;
+  const outrosSel = elementoSel && outrosEscolhidos.secao === secaoSelecionada ? outrosEscolhidos.ids : [];
   const textoEmEdicao = editavel && textoNoSlide.secao === secaoSelecionada ? textoNoSlide.id : null;
   const escolherElemento = (id: string | null) => {
     setElementoEscolhido({ secao: secaoSelecionada, id });
+    setOutrosEscolhidos({ secao: null, ids: [] });
     if (id) setParteEscolhida({ chave: null, caminho: null });
     // Selecionar mostra a aba "Formatar" (menos em Animações, onde se escolhe o efeito do selecionado).
     if (id && aba !== "animacoes") setFormatarAberto(true);
@@ -1361,8 +1365,19 @@ export default function ReuniaoResultadosPage() {
     if (!ocultos.includes(caminho) && ocultos.length >= MAX_OCULTOS) return;
     mudarCamada({ ...camadaAtual, ocultos: ocultos.includes(caminho) ? ocultos.filter((x) => x !== caminho) : [...ocultos, caminho] });
   }
+  /** Vários escolhidos (Shift + clique, laço, Ctrl+A): o primeiro é o principal. */
+  const selecionarVarios = (ids: string[]) => {
+    setElementoEscolhido({ secao: secaoSelecionada, id: ids[0] ?? null });
+    setOutrosEscolhidos({ secao: secaoSelecionada, ids: ids.slice(1) });
+    if (ids.length) {
+      setParteEscolhida({ chave: null, caminho: null });
+      if (aba !== "animacoes") setFormatarAberto(true);
+    }
+  };
   // As mesmas ações para a faixa de opções (Inserir, Formatar, Animações) e para o painel.
   const ferramentas = useAcoesDosElementos({
+    outros: outrosSel,
+    onSelecionarVarios: selecionarVarios,
     livre: livrePersonalizado ?? { id: chaveCamada ?? "-", elementos: elementosNoEditor, ordemEntrada: camadaAtual.ordemEntrada },
     selecionado: elementoSel,
     onSelecionar: escolherElemento,
@@ -1371,6 +1386,31 @@ export default function ReuniaoResultadosPage() {
       else if (chaveCamada) mudarCamada({ ...camadaAtual, elementos: l.elementos ?? [], ordemEntrada: l.ordemEntrada });
     },
   });
+  // Ctrl+V no slide: imagem (print), o elemento copiado aqui ou texto de fora.
+  const ferramentasAtuais = useRef(ferramentas);
+  useEffect(() => {
+    ferramentasAtuais.current = ferramentas;
+  });
+  const podeColarNoSlide = editavel && !escondendoAqui && apresentando === null;
+  useEffect(() => {
+    if (!podeColarNoSlide) return;
+    const aoColar = (e: ClipboardEvent) => {
+      const alvo = e.target instanceof HTMLElement ? e.target : null;
+      if (alvo && (alvo.closest("input, textarea, select, [role=dialog]") || alvo.isContentEditable)) return;
+      if (colarNoSlide(e, ferramentasAtuais.current)) e.preventDefault();
+    };
+    window.addEventListener("paste", aoColar);
+    return () => window.removeEventListener("paste", aoColar);
+  }, [podeColarNoSlide]);
+  // Arrastando um arquivo por cima do slide (mostra onde vai cair).
+  const [soltando, setSoltando] = useState(false);
+  /** Ponto do slide (1920 × 1080) sob o mouse. */
+  const pontoNoSlide = (dentro: HTMLElement, x: number, y: number) => {
+    const r = dentro.querySelector("[data-camada-edicao]")?.getBoundingClientRect();
+    if (!r || !r.width) return undefined;
+    const k = r.width / 1920;
+    return { x: (x - r.left) / k, y: (y - r.top) / k };
+  };
   const abaVisivel: AbaDoEditor = formatarAberto && (ferramentas.sel || parteSel) ? "formatar" : aba;
   // Rola o painel até a parte pedida ("Formatar fundo", "Painel de animação").
   useEffect(() => {
@@ -1388,6 +1428,8 @@ export default function ReuniaoResultadosPage() {
     onSelecionar: escolherElemento,
     onEditarTexto: escreverNoSlide,
     onMudar: mudarElementos,
+    outros: outrosSel,
+    onSelecionarVarios: selecionarVarios,
   });
 
   const fecharMenu = useCallback(() => setMenu(null), []);
@@ -1949,6 +1991,23 @@ export default function ReuniaoResultadosPage() {
                 }
               }}
               onContextMenu={menuDoSlide}
+              onDragOver={(e) => {
+                if (!podeColarNoSlide || !e.dataTransfer.types.includes("Files")) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+                if (!soltando) setSoltando(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSoltando(false);
+              }}
+              onDrop={(e) => {
+                setSoltando(false);
+                if (!podeColarNoSlide) return;
+                const arquivo = [...e.dataTransfer.files][0];
+                if (!arquivo) return;
+                e.preventDefault();
+                ferramentas.inserirArquivo(arquivo, pontoNoSlide(e.currentTarget, e.clientX, e.clientY));
+              }}
               className="group relative flex flex-col rounded-[var(--radius-lg)] lg:min-h-0 lg:flex-1"
             >
               <SlideAjustado className="aspect-video lg:aspect-auto lg:min-h-0 lg:flex-1">
@@ -1978,6 +2037,8 @@ export default function ReuniaoResultadosPage() {
                         onEditarTexto={escreverNoSlide}
                         onMudar={mudarElementos}
                         transparente={!!chaveCamada}
+                        outros={outrosSel}
+                        onSelecionarVarios={selecionarVarios}
                       />
                     )}
                   </ContextoEdicaoLivre.Provider>
@@ -1985,6 +2046,14 @@ export default function ReuniaoResultadosPage() {
                   renderSlide(indiceAtual, false, undefined, editarTextoNoSlide)
                 )}
               </SlideAjustado>
+              {soltando ? (
+                <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[var(--radius-lg)] border-4 border-dashed border-primary bg-primary/10">
+                  <span className="inline-flex items-center gap-2 rounded-full bg-navy/90 px-4 py-2 text-sm font-semibold text-white shadow-lg">
+                    <ImagePlus className="size-4" aria-hidden="true" />
+                    Solte para colocar a imagem aqui
+                  </span>
+                </div>
+              ) : null}
               {escondendoAqui ? (
                 <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-navy/85 px-3 py-1.5 text-xs font-semibold text-white shadow-lg">
                   <EyeOff className="size-3.5" aria-hidden="true" />
@@ -2120,6 +2189,7 @@ export default function ReuniaoResultadosPage() {
         </footer>
       ) : null}
       {ferramentas.campoDeImagem}
+      {editavel && !escondendoAqui && apresentando === null && ferramentas.sel ? <BarraFlutuante acoes={ferramentas} onMaisOpcoes={() => abrirPainel("elemento")} /> : null}
       <MenuDeContexto menu={menu ? { x: menu.x, y: menu.y, itens: menu.doSlide ? itensDoSlide() : (menu.itens ?? []) } : null} onFechar={fecharMenu} />
       <Modal open={!!ferramentas.escolhendoAnalise} onClose={() => ferramentas.setEscolhendoAnalise(null)} title="Inserir uma análise" size="md" mobileSheet>
         <EscolherAnalise onCancelar={() => ferramentas.setEscolhendoAnalise(null)} onEscolher={ferramentas.escolherAnalise} />

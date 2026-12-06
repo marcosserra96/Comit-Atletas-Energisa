@@ -3,6 +3,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceAround,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalSpaceAround,
   AlignCenter,
   AlignHorizontalJustifyCenter,
   AlignLeft,
@@ -17,6 +25,7 @@ import {
   Italic,
   ListOrdered,
   Minus,
+  MoreHorizontal,
   PaintBucket,
   PanelRight,
   Plus,
@@ -298,7 +307,7 @@ export function GrupoFonte({ el, mudar, disponivel = true }: { el: ElementoSlide
 }
 
 /** Organizar: frente, trás, centralizar. */
-export function GrupoOrganizar({ acoes, extra }: { acoes: AcoesDosElementos | null; extra?: ReactNode }) {
+export function GrupoOrganizar({ acoes, extra, semCentralizar }: { acoes: AcoesDosElementos | null; extra?: ReactNode; semCentralizar?: boolean }) {
   const ok = !!acoes?.sel;
   return (
     <GrupoDaFaixa nome="Organizar" className={cn(!ok && "pointer-events-none opacity-40")}>
@@ -312,14 +321,16 @@ export function GrupoOrganizar({ acoes, extra }: { acoes: AcoesDosElementos | nu
           </BotaoPequeno>
           {extra}
         </Linha>
-        <Linha>
-          <BotaoPequeno rotulo="Centralizar na horizontal" onClick={() => acoes?.organizar("centroH")}>
-            <AlignHorizontalJustifyCenter />
-          </BotaoPequeno>
-          <BotaoPequeno rotulo="Centralizar na vertical" onClick={() => acoes?.organizar("centroV")}>
-            <AlignVerticalJustifyCenter />
-          </BotaoPequeno>
-        </Linha>
+        {semCentralizar ? null : (
+          <Linha>
+            <BotaoPequeno rotulo="Centralizar na horizontal" onClick={() => acoes?.organizar("centroH")}>
+              <AlignHorizontalJustifyCenter />
+            </BotaoPequeno>
+            <BotaoPequeno rotulo="Centralizar na vertical" onClick={() => acoes?.organizar("centroV")}>
+              <AlignVerticalJustifyCenter />
+            </BotaoPequeno>
+          </Linha>
+        )}
       </Linhas>
     </GrupoDaFaixa>
   );
@@ -341,9 +352,93 @@ const NOME_DO_TIPO: Record<ElementoSlide["tipo"], string> = {
  * Aba de contexto "Formatar" (só com um elemento selecionado), como a
  * "Formatar Forma" do PowerPoint: o mais usado aqui; o resto em Mais opções.
  */
+/** Alinhar: entre os escolhidos (vários) ou no slide (um só); distribuir com três ou mais. */
+function GrupoAlinhar({ acoes }: { acoes: AcoesDosElementos }) {
+  const doSlide = !acoes.varios;
+  const [ancora, setAncora] = useState<HTMLButtonElement | null>(null);
+  const [aberto, setAberto] = useState(false);
+  const b = (como: Parameters<AcoesDosElementos["alinhar"]>[0], nome: string, I: typeof AlignLeft) => (
+    <BotaoPequeno key={como} rotulo={doSlide ? `${nome} no slide` : nome} onClick={() => acoes.alinhar(como)}>
+      <I />
+    </BotaoPequeno>
+  );
+  const grade = (
+    <div className="flex flex-col gap-1">
+      <Linha>
+        {b("esquerda", "Alinhar à esquerda", AlignStartVertical)}
+        {b("centro", "Centralizar", AlignCenterVertical)}
+        {b("direita", "Alinhar à direita", AlignEndVertical)}
+      </Linha>
+      <Linha>
+        {b("topo", "Alinhar em cima", AlignStartHorizontal)}
+        {b("meio", "Alinhar no meio", AlignCenterHorizontal)}
+        {b("base", "Alinhar embaixo", AlignEndHorizontal)}
+      </Linha>
+    </div>
+  );
+  // Um só: um botão que abre as opções (a faixa já está cheia com a fonte).
+  if (doSlide)
+    return (
+      <GrupoDaFaixa nome="Organizar">
+        <button
+          ref={setAncora}
+          type="button"
+          onClick={() => setAberto((v) => !v)}
+          aria-expanded={aberto}
+          title="Alinhar no slide"
+          className="flex h-full min-h-9 shrink-0 flex-col items-center justify-center gap-1 rounded-[var(--radius-sm)] px-2 text-xs font-medium text-text hover:bg-bg-inset [@media(max-height:1000px)]:flex-row [@media(max-height:1000px)]:gap-1.5 [&_svg]:size-5 [@media(max-height:1000px)]:[&_svg]:size-4"
+        >
+          <AlignCenterVertical />
+          <span className="inline-flex items-center gap-0.5">
+            Alinhar <ChevronDown className="!size-3" aria-hidden="true" />
+          </span>
+        </button>
+        <Balao ancora={ancora} aberto={aberto} onFechar={() => setAberto(false)}>
+          <p className="mb-2 text-xs font-semibold text-text-light">Alinhar no slide</p>
+          {grade}
+        </Balao>
+      </GrupoDaFaixa>
+    );
+  return (
+    <GrupoDaFaixa nome={`Alinhar · ${acoes.escolhidos.length}`}>
+      <Linhas>
+        <Linha>
+          {b("esquerda", "Alinhar à esquerda", AlignStartVertical)}
+          {b("centro", "Centralizar", AlignCenterVertical)}
+          {b("direita", "Alinhar à direita", AlignEndVertical)}
+          <BotaoPequeno rotulo="Distribuir na horizontal (espaços iguais)" onClick={() => acoes.distribuir("h")} disabled={acoes.escolhidos.length < 3}>
+            <AlignHorizontalSpaceAround />
+          </BotaoPequeno>
+        </Linha>
+        <Linha>
+          {b("topo", "Alinhar em cima", AlignStartHorizontal)}
+          {b("meio", "Alinhar no meio", AlignCenterHorizontal)}
+          {b("base", "Alinhar embaixo", AlignEndHorizontal)}
+          <BotaoPequeno rotulo="Distribuir na vertical (espaços iguais)" onClick={() => acoes.distribuir("v")} disabled={acoes.escolhidos.length < 3}>
+            <AlignVerticalSpaceAround />
+          </BotaoPequeno>
+        </Linha>
+      </Linhas>
+    </GrupoDaFaixa>
+  );
+}
+
 export function AbaFormatar({ acoes, onMaisOpcoes }: { acoes: AcoesDosElementos; onMaisOpcoes: () => void }) {
   const el = acoes.sel;
   if (!el) return null;
+  // Vários escolhidos: o que vale para todos juntos.
+  if (acoes.varios)
+    return (
+      <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1 [@media(max-height:1000px)]:gap-x-2.5">
+        <GrupoAlinhar acoes={acoes} />
+        <SeparadorDaFaixa />
+        <GrupoDaFaixa nome="Seleção">
+          <BotaoDaFaixa icone={<Copy />} rotulo="Duplicar" onClick={acoes.duplicar} title="Duplicar todos (Ctrl+D)" />
+          <BotaoDaFaixa icone={<Trash2 />} rotulo="Excluir" onClick={acoes.excluir} title="Excluir todos (Delete)" />
+        </GrupoDaFaixa>
+        <p className="hidden max-w-80 self-center text-xs text-text-light [text-wrap:pretty] lg:block">Arraste um deles para mover todos. Shift + clique põe ou tira da seleção.</p>
+      </div>
+    );
   const mudar: Mudar = (c) => acoes.mudar(el.id, c as Partial<ElementoSlide>);
   return (
     <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1 [@media(max-height:1000px)]:gap-x-2.5">
@@ -392,7 +487,9 @@ export function AbaFormatar({ acoes, onMaisOpcoes }: { acoes: AcoesDosElementos;
           <SeparadorDaFaixa />
         </>
       ) : null}
-      <GrupoOrganizar acoes={acoes} extra={
+      <GrupoAlinhar acoes={acoes} />
+      <SeparadorDaFaixa />
+      <GrupoOrganizar acoes={acoes} semCentralizar extra={
         <>
           <BotaoPequeno rotulo="Duplicar (Ctrl+D)" onClick={acoes.duplicar}>
             <Copy />
@@ -517,5 +614,130 @@ export function AbaDaParte({ escala, onEscala, onEsconder }: { escala: number; o
       </GrupoDaFaixa>
       <p className="hidden max-w-96 self-center text-xs text-text-light [text-wrap:pretty] lg:block">Clique de novo dentro da parte para escolher um pedaço menor.</p>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Barrinha flutuante                                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * As ações mais usadas ao lado do elemento escolhido (como a minibarra do
+ * PowerPoint), para não ir e voltar até a faixa. Some enquanto arrasta.
+ */
+export function BarraFlutuante({ acoes, onMaisOpcoes }: { acoes: AcoesDosElementos; onMaisOpcoes: () => void }) {
+  const el = acoes.sel;
+  const caixa = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const id = el?.id ?? null;
+  const ids = acoes.escolhidos.join(",");
+
+  useEffect(() => {
+    if (!id) return;
+    let quadro = 0;
+    let apertado = false;
+    const baixo = (e: PointerEvent) => {
+      // Arrastando no slide: a barra sai da frente.
+      if ((e.target as HTMLElement).closest?.("[data-camada-edicao]")) apertado = true;
+    };
+    const cima = () => {
+      apertado = false;
+    };
+    const medir = () => {
+      quadro = requestAnimationFrame(medir);
+      const caixas = ids
+        .split(",")
+        .map((x) => document.querySelector(`[data-camada-edicao] [data-elemento="${CSS.escape(x)}"]`)?.getBoundingClientRect())
+        .filter((r): r is DOMRect => !!r && r.width > 0);
+      if (apertado || !caixas.length) return setPos((p) => (p ? null : p));
+      const topo = Math.min(...caixas.map((r) => r.top));
+      const fundo = Math.max(...caixas.map((r) => r.bottom));
+      const meio = (Math.min(...caixas.map((r) => r.left)) + Math.max(...caixas.map((r) => r.right))) / 2;
+      const l = caixa.current?.offsetWidth ?? 320;
+      const a = caixa.current?.offsetHeight ?? 44;
+      const acima = topo - a - 14;
+      const x = Math.round(Math.max(8, Math.min(window.innerWidth - l - 8, meio - l / 2)));
+      const y = Math.round(acima > 64 ? acima : Math.min(window.innerHeight - a - 8, fundo + 14));
+      setPos((p) => (p && p.x === x && p.y === y ? p : { x, y }));
+    };
+    medir();
+    window.addEventListener("pointerdown", baixo, true);
+    window.addEventListener("pointerup", cima, true);
+    return () => {
+      cancelAnimationFrame(quadro);
+      window.removeEventListener("pointerdown", baixo, true);
+      window.removeEventListener("pointerup", cima, true);
+    };
+  }, [id, ids]);
+
+  if (!el || typeof document === "undefined") return null;
+  const mudar: Mudar = (c) => acoes.mudar(el.id, c as Partial<ElementoSlide>);
+  const texto = el.tipo === "texto" ? el : null;
+  const lista = el.tipo === "lista" ? el : null;
+  const sep = <span className="mx-0.5 h-5 w-px shrink-0 bg-border" aria-hidden="true" />;
+  return createPortal(
+    <div
+      ref={caixa}
+      role="toolbar"
+      aria-label="Ações rápidas do elemento"
+      // Clicar aqui não pode tirar o foco do texto sendo escrito.
+      onPointerDown={(e) => {
+        if (!(e.target as HTMLElement).closest("input, select")) e.preventDefault();
+      }}
+      className="fixed z-[70] flex items-center gap-0.5 rounded-[var(--radius-lg)] border border-border bg-bg-card p-1 shadow-xl"
+      style={{ left: pos?.x ?? -9999, top: pos?.y ?? -9999, visibility: pos ? "visible" : "hidden" }}
+    >
+      {acoes.varios ? (
+        <>
+          <span className="px-2 text-xs font-semibold text-text-light">{acoes.escolhidos.length} escolhidos</span>
+          {sep}
+          <BotaoPequeno rotulo="Alinhar à esquerda" onClick={() => acoes.alinhar("esquerda")}>
+            <AlignStartVertical />
+          </BotaoPequeno>
+          <BotaoPequeno rotulo="Alinhar em cima" onClick={() => acoes.alinhar("topo")}>
+            <AlignStartHorizontal />
+          </BotaoPequeno>
+          <BotaoPequeno rotulo="Distribuir na horizontal" onClick={() => acoes.distribuir("h")} disabled={acoes.escolhidos.length < 3}>
+            <AlignHorizontalSpaceAround />
+          </BotaoPequeno>
+        </>
+      ) : texto || lista ? (
+        <>
+          <TamanhoNaFaixa rotulo="Tamanho da fonte" valor={texto?.tamanho ?? lista!.tamanho} min={texto ? 12 : 16} max={texto ? 320 : 120} onChange={(v) => mudar({ tamanho: v })} />
+          {texto ? (
+            <BotaoPequeno rotulo="Negrito" ativo={texto.negrito} onClick={() => mudar({ negrito: !texto.negrito })}>
+              <Bold />
+            </BotaoPequeno>
+          ) : null}
+          <CorNaFaixa rotulo="Cor do texto" valor={texto?.cor ?? lista?.cor ?? null} onChange={(c) => mudar({ cor: c })} icone={<Type />} />
+          {texto ? (
+            <BotaoPequeno rotulo={texto.alinhar === "centro" ? "Alinhar à esquerda" : "Centralizar o texto"} ativo={texto.alinhar === "centro"} onClick={() => mudar({ alinhar: texto.alinhar === "centro" ? "esquerda" : "centro" })}>
+              <AlignCenter />
+            </BotaoPequeno>
+          ) : null}
+        </>
+      ) : el.tipo === "forma" ? (
+        <CorNaFaixa rotulo="Cor da forma" valor={el.cor} onChange={(c) => c && mudar({ cor: c })} icone={<PaintBucket />} permitePadrao={false} />
+      ) : el.tipo === "imagem" ? (
+        <BotaoPequeno rotulo="Trocar a imagem" onClick={() => acoes.pedirImagem("trocar")}>
+          <ImagePlus />
+        </BotaoPequeno>
+      ) : el.tipo === "numero" || el.tipo === "analise" ? (
+        <CorNaFaixa rotulo={el.tipo === "numero" ? "Cor do número" : "Cor das barras"} valor={el.cor} onChange={(c) => mudar({ cor: c })} icone={el.tipo === "numero" ? <Type /> : <ListOrdered />} />
+      ) : null}
+      {sep}
+      <BotaoPequeno rotulo="Duplicar (Ctrl+D)" onClick={acoes.duplicar}>
+        <Copy />
+      </BotaoPequeno>
+      <BotaoPequeno rotulo="Excluir (Delete)" onClick={acoes.excluir} perigo>
+        <Trash2 />
+      </BotaoPequeno>
+      {acoes.varios ? null : (
+        <BotaoPequeno rotulo="Mais opções" onClick={onMaisOpcoes}>
+          <MoreHorizontal />
+        </BotaoPequeno>
+      )}
+    </div>,
+    document.body,
   );
 }
