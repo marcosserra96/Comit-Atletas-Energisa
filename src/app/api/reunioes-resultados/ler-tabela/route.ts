@@ -1,6 +1,7 @@
 import { ApiAuthError, apiErrorResponse, authenticatedPermissionRequest } from "@/lib/server/firebaseRequest";
 import { imagemSlideValida } from "@/lib/fotoRegras";
 import { lerRespostaDaLeitura } from "@/lib/tabelaNoSlide";
+import { chamarFerramentaDoClaude, MODELOS_PADRAO } from "@/lib/server/claude";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,6 @@ export const maxDuration = 60;
  * e liga com a mesma ANTHROPIC_API_KEY das ideias de design. A imagem vai
  * para a IA só para esta leitura; nada é guardado aqui.
  */
-const MODELO = process.env.ANTHROPIC_MODEL_VISAO || "claude-sonnet-5-5";
 const POR_HORA = 20;
 const pedidos = new Map<string, number[]>();
 
@@ -66,8 +66,7 @@ const FERRAMENTA = {
 export async function POST(request: Request) {
   try {
     const { decodedToken } = await authenticatedPermissionRequest(request, "informativo");
-    const chave = process.env.ANTHROPIC_API_KEY;
-    if (!chave) throw new ApiAuthError("A IA ainda não foi ligada.", 503);
+    if (!process.env.ANTHROPIC_API_KEY?.trim()) throw new ApiAuthError("A IA ainda não foi ligada.", 503);
 
     const agora = Date.now();
     const meus = (pedidos.get(decodedToken.uid) ?? []).filter((t) => agora - t < 3_600_000);
@@ -79,35 +78,19 @@ export async function POST(request: Request) {
     const [cabeca, base64] = corpo.imagem.split(",");
     const tipo = cabeca.slice(5, cabeca.indexOf(";"));
 
-    const resposta = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      signal: AbortSignal.timeout(50_000),
-      headers: { "content-type": "application/json", "x-api-key": chave, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({
-        model: MODELO,
-        max_tokens: 6000,
-        system: [{ type: "text", text: REGRAS, cache_control: { type: "ephemeral" } }],
-        tools: [FERRAMENTA],
-        tool_choice: { type: "tool", name: FERRAMENTA.name },
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "image", source: { type: "base64", media_type: tipo, data: base64 } },
-              { type: "text", text: "Leia a tabela desta imagem." },
-            ],
-          },
-        ],
-      }),
+    const entrada = await chamarFerramentaDoClaude({
+      modelos: [process.env.ANTHROPIC_MODEL_VISAO, MODELOS_PADRAO.preciso, MODELOS_PADRAO.rapido],
+      sistema: REGRAS,
+      ferramenta: FERRAMENTA,
+      conteudo: [
+        { type: "image", source: { type: "base64", media_type: tipo, data: base64 } },
+        { type: "text", text: "Leia a tabela desta imagem." },
+      ],
+      maxTokens: 6000,
+      tempo: 55_000,
+      rotulo: "ler-tabela",
     });
-    if (!resposta.ok) {
-      const detalhe = await resposta.text().catch(() => "");
-      console.error("ler-tabela: IA respondeu", resposta.status, detalhe.slice(0, 500));
-      throw new ApiAuthError(resposta.status === 401 ? "A chave da IA não foi aceita." : "A IA não respondeu agora. Tente de novo.", 502);
-    }
-    const dados = (await resposta.json()) as { content?: { type: string; input?: unknown }[] };
-    const uso = dados.content?.find((c) => c.type === "tool_use");
-    const lida = lerRespostaDaLeitura(uso?.input);
+    const lida = lerRespostaDaLeitura(entrada);
     if (!lida) throw new ApiAuthError("Não encontrei uma tabela nesta imagem.", 422);
     return Response.json(lida);
   } catch (error) {
