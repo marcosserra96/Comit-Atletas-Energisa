@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, type CSSProperties, type 
 import { iniciais } from "@/lib/fotoRegras";
 import { modalidadeLabel } from "@/lib/labels";
 import { ENQUADRAMENTO_PADRAO, fundoEscuro } from "@/lib/reuniaoResultados";
-import type { EfeitoEntrada, ElementoResolvido } from "@/lib/slidePersonalizado";
+import { TAMANHO_BASE, escalaDoConteudo, type EfeitoEntrada, type ElementoResolvido } from "@/lib/slidePersonalizado";
 import type { AnaliseNoSlide } from "@/lib/analises/noSlide";
 import { ContextoSlide, Linha, nomeCurto, type EfeitoPptx } from "@/components/reuniao/slideComum";
 
@@ -44,6 +44,16 @@ const NO_PPTX: Record<EfeitoEntrada, EfeitoPptx> = { nenhum: "aparece", aparece:
 /** Cor do texto sobre um preenchimento: clara no escuro, escura no claro. */
 const sobre = (fundo: string, paleta: PaletaLivre) => (fundoEscuro(fundo) ? "#ffffff" : paleta.escuro ? "#071b36" : paleta.texto);
 
+const ESCALADO: CSSProperties = {
+  position: "absolute",
+  left: 0,
+  top: 0,
+  width: "calc(100% / var(--escala-conteudo, 1))",
+  height: "calc(100% / var(--escala-conteudo, 1))",
+  transform: "scale(var(--escala-conteudo, 1))",
+  transformOrigin: "0 0",
+};
+
 export function ElementosDoSlide({ elementos, fotos, imagens, passo, paleta }: { elementos: readonly ElementoResolvido[]; fotos: Record<string, string>; imagens: Record<string, string>; passo?: number; paleta: PaletaLivre }) {
   const { animar } = useContext(ContextoSlide);
   return (
@@ -68,9 +78,17 @@ export function ElementosDoSlide({ elementos, fotos, imagens, passo, paleta }: {
             data-pptx-elemento={el.id}
             {...(e && !e.itens ? { "data-pptx-efeito": NO_PPTX[e.efeito], "data-pptx-atraso": e.atraso, ...(e.passo > 0 ? { "data-pptx-clique": e.passo } : {}) } : {})}
             className={anima ? `esp-anim ${CLASSE[e.efeito as Exclude<EfeitoEntrada, "nenhum">]}` : undefined}
-            style={estilo}
+            style={TAMANHO_BASE[el.tipo] ? ({ ...estilo, "--escala-conteudo": escalaDoConteudo(el) } as CSSProperties) : estilo}
           >
-            <Conteudo el={el} fotos={fotos} imagens={imagens} paleta={paleta} passo={passo} />
+            {TAMANHO_BASE[el.tipo] || el.tipo === "texto" || el.tipo === "lista" ? (
+              // O conteúdo acompanha a caixa: desenhado no tamanho de referência e aumentado junto.
+              // A escala vem de uma variável do CSS, que o editor também muda enquanto a caixa é puxada.
+              <div style={ESCALADO}>
+                <Conteudo el={TAMANHO_BASE[el.tipo] ? { ...el, l: el.l / escalaDoConteudo(el), a: el.a / escalaDoConteudo(el) } : el} fotos={fotos} imagens={imagens} paleta={paleta} passo={passo} />
+              </div>
+            ) : (
+              <Conteudo el={el} fotos={fotos} imagens={imagens} paleta={paleta} passo={passo} />
+            )}
           </div>
         );
       })}

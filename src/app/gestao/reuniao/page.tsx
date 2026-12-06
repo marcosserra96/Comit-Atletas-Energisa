@@ -1930,14 +1930,17 @@ export default function ReuniaoResultadosPage() {
             // O slide está sempre editável, como no PowerPoint: clicar fora dos elementos tira a seleção.
             <div
               aria-label={`Slide ${indiceAtual + 1}`}
-              onClick={() => {
+              onClick={(e) => {
+                // O clique que termina um arraste de alça não é "clicar fora".
+                if ((e.target as HTMLElement).closest("[data-camada-edicao]")) return;
                 if (editavel && elementoSel) escolherElemento(null);
               }}
               // Slide pronto: o clique escolhe a parte (título, bloco de números…) para mudar o tamanho.
               // Na captura, para valer também ao clicar num texto (que começa a edição dele).
               onPointerDownCapture={(e) => {
                 if (!chaveCamada || escondendoAqui || e.button !== 0) return;
-                if ((e.target as HTMLElement).closest("[data-elemento]")) return;
+                // Caixas e alças dos elementos inseridos ficam na camada de edição: lá é com eles.
+                if ((e.target as HTMLElement).closest("[data-elemento], [data-camada-edicao]")) return;
                 const caminho = parteNoPonto(e.currentTarget, e.clientX, e.clientY, parteSel);
                 setParteEscolhida({ chave: chaveCamada, caminho });
                 if (caminho) {
