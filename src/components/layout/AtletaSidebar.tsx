@@ -81,9 +81,8 @@ export function AtletaSidebar({
       >
         <div className="flex h-16 items-center justify-between px-4">
           {collapsed ? (
-            <span className="hidden size-9 items-center justify-center rounded-lg bg-white/10 text-sm font-bold text-white lg:flex">
-              AE
-            </span>
+            // Menu recolhido: o ícone do app no lugar do logo.
+            <Image src="/icons/icon-192.png" alt="Atletas Energisa" width={36} height={36} className="hidden size-9 rounded-lg lg:block" />
           ) : (
             <Image
               src="/logos/logo-comite-branca-trim.png"
