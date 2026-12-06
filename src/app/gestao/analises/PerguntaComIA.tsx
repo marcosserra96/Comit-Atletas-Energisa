@@ -15,7 +15,7 @@ const EXEMPLOS = [
 ];
 
 /**
- * A caixa "Pergunte em português": a IA monta a análise (nunca vê os dados
+ * A caixa de pergunta: a IA monta a análise (nunca vê os dados
  * dos atletas) e o portal calcula. Mostra como entendeu e deixa desfazer.
  */
 export function PerguntaComIA({
@@ -60,7 +60,7 @@ export function PerguntaComIA({
     <section aria-labelledby="pergunta-titulo" className="flex flex-col gap-2.5 rounded-[var(--radius-lg)] border border-primary/25 bg-primary-subtle/40 p-3.5 sm:p-4">
       <h2 id="pergunta-titulo" className="flex items-center gap-1.5 text-sm font-bold text-text">
         <Sparkles className="size-4 text-primary" aria-hidden="true" />
-        Pergunte em português
+        O que você quer saber?
       </h2>
       <form
         className="flex flex-col gap-2 sm:flex-row"

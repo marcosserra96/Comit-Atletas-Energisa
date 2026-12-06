@@ -127,7 +127,7 @@ function Analises() {
     return () => window.clearTimeout(id);
   }, [carregarSalvas]);
 
-  // A IA está ligada? (mostra a caixa "Pergunte em português")
+  // A IA está ligada? (mostra a caixa de pergunta)
   const [iaLigada, setIaLigada] = useState(false);
   useEffect(() => {
     let vivo = true;
