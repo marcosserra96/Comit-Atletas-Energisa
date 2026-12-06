@@ -94,7 +94,7 @@ import { MenuDeContexto, type ItemDoMenu, type MenuAberto } from "@/components/r
 import { CamadaDeEdicao, colarNoSlide, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PainelDeSelecao, ParteSelecionada, PropriedadesDoElemento, parteNoPonto, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
 import { PainelDeIdeias } from "@/components/reuniao/IdeiasDeDesign";
 import { EditorDeTabela } from "@/components/reuniao/EditorDeTabela";
-import { ideiaDaProposta, ideiasDeDesign, type Ideia } from "@/lib/ideiasDeDesign";
+import { ideiaDaProposta, ideiasDeDesign, problemasDeDesign, type Ideia } from "@/lib/ideiasDeDesign";
 import { AbaAnimacoes, AbaDaParte, BarraFlutuante, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar, GrupoTamanhoDaParte } from "@/components/reuniao/FaixaDoElemento";
 import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
 import { atletasDosElementos, limitarCaixa, novoElemento, usaNumerosDoAno, validarOrdem, type ElementoSlide } from "@/lib/slidePersonalizado";
@@ -1526,6 +1526,38 @@ export default function ReuniaoResultadosPage() {
   const vendoIdeias = editando && modoDoPainel === "ideias" && !!livrePersonalizado;
   const elementosDoLivre = livrePersonalizado?.elementos;
   const ideias = useMemo(() => (vendoIdeias && elementosDoLivre ? ideiasDeDesign(elementosDoLivre) : []), [vendoIdeias, elementosDoLivre]);
+
+  // Aviso discreto: o slide tem um problema de arrumação → sugere as ideias de design.
+  // Só depois de o problema ficar parado um pouco (não pisca enquanto se arrasta),
+  // uma vez por slide, e dá para desligar de vez.
+  const [avisoDeIdeias, setAvisoDeIdeias] = useState<{ chave: string | null; dispensados: string[]; desligado: boolean }>(() => ({
+    chave: null,
+    dispensados: [],
+    desligado: typeof window !== "undefined" && window.localStorage.getItem("reuniao.avisoDeIdeias") === "desligado",
+  }));
+  const problemaDoSlide = useMemo(() => {
+    if (!elementosDoLivre || elementosDoLivre.length < 2) return null;
+    const p = problemasDeDesign(elementosDoLivre).filter((x) => x !== "pequeno");
+    return p.includes("sobreposto") ? "sobreposto" : (p[0] ?? null);
+  }, [elementosDoLivre]);
+  const chaveDoAviso = problemaDoSlide && livrePersonalizado ? `${livrePersonalizado.id}:${problemaDoSlide}` : null;
+  const podeAvisar = !!chaveDoAviso && editavel && !avisoDeIdeias.desligado && !avisoDeIdeias.dispensados.includes(livrePersonalizado?.id ?? "") && !vendoIdeias && !elementoSel && !textoEmEdicao;
+  useEffect(() => {
+    if (!podeAvisar) return;
+    const t = window.setTimeout(() => setAvisoDeIdeias((a) => ({ ...a, chave: chaveDoAviso })), 1500);
+    return () => window.clearTimeout(t);
+  }, [podeAvisar, chaveDoAviso]);
+  const mostrarAvisoDeIdeias = podeAvisar && avisoDeIdeias.chave === chaveDoAviso;
+  const dispensarAvisoDeIdeias = (deVez: boolean) => {
+    const id = livrePersonalizado?.id ?? "";
+    if (deVez) window.localStorage.setItem("reuniao.avisoDeIdeias", "desligado");
+    setAvisoDeIdeias((a) => ({ chave: null, dispensados: [...a.dispensados, id], desligado: a.desligado || deVez }));
+  };
+  const TEXTO_DO_AVISO: Record<string, string> = {
+    sobreposto: "Há blocos um em cima do outro.",
+    cortado: "Um texto não cabe na caixa.",
+    fora: "Um elemento está saindo do slide.",
+  };
   const ideiasDaIAAqui = ideiasDaIA.secao === secaoSelecionada ? ideiasDaIA : { lista: [], carregando: false, erro: null };
   async function pedirIdeiasAIA() {
     if (!livrePersonalizado?.elementos?.length) return;
@@ -2222,6 +2254,28 @@ export default function ReuniaoResultadosPage() {
                     <span className="font-normal text-white/70">· clique ou Esc para parar</span>
                   </span>
                 </button>
+              ) : null}
+              {mostrarAvisoDeIdeias && !sugestaoDeTabela && !visualizando && problemaDoSlide ? (
+                <div role="status" className="absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-bg-card py-1 pl-3.5 pr-1 text-sm shadow-[var(--shadow-elevated)]">
+                  <Wand2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="truncate text-text-light">{TEXTO_DO_AVISO[problemaDoSlide]}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dispensarAvisoDeIdeias(false);
+                      abrirPainel("ideias");
+                    }}
+                    className="ml-1 min-h-8 shrink-0 whitespace-nowrap rounded-full bg-primary px-3 text-sm font-semibold text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  >
+                    Ver ideias de design
+                  </button>
+                  <button type="button" onClick={() => dispensarAvisoDeIdeias(true)} className="min-h-8 shrink-0 whitespace-nowrap rounded-full px-2.5 text-xs font-medium text-text-light hover:bg-bg-inset hover:text-text">
+                    Não mostrar mais
+                  </button>
+                  <button type="button" onClick={() => dispensarAvisoDeIdeias(false)} aria-label="Fechar o aviso" title="Fechar" className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-light hover:bg-bg-inset hover:text-text">
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
               ) : null}
               {sugestaoDeTabela && elementosNoEditor.some((x) => x.id === sugestaoDeTabela) && !visualizando ? (
                 <div role="status" className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-bg-card py-1 pl-3.5 pr-1 text-sm shadow-[var(--shadow-elevated)]">
