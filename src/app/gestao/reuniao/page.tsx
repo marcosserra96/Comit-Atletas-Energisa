@@ -1904,7 +1904,7 @@ export default function ReuniaoResultadosPage() {
           <div className="h-20 animate-pulse rounded-[var(--radius)] bg-bg-inset" />
         ) : abaVisivel === "formatar" ? (
           ferramentas.sel ? (
-            <AbaFormatar acoes={ferramentas} onMaisOpcoes={() => abrirPainel("elemento")} onVirarTabela={iaLigada && ferramentas.sel?.tipo === "imagem" ? () => ferramentas.sel && virarTabela(ferramentas.sel.id) : undefined} />
+            <AbaFormatar acoes={ferramentas} ia={!!iaLigada} onMaisOpcoes={() => abrirPainel("elemento")} onVirarTabela={iaLigada && ferramentas.sel?.tipo === "imagem" ? () => ferramentas.sel && virarTabela(ferramentas.sel.id) : undefined} />
           ) : (
             <AbaDaParte escala={escalaDaParte} onEscala={mudarEscalaDaParte} onEsconder={esconderParteEscolhida} />
           )

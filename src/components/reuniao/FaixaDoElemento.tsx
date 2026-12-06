@@ -36,6 +36,7 @@ import {
   RotateCcw,
   SendToBack,
   Sparkles,
+  Loader2,
   Trash2,
   Type,
 } from "lucide-react";
@@ -45,6 +46,10 @@ import { SeletorCor } from "@/components/reuniao/FormatacaoLivre";
 import { BotaoDaFaixa, GrupoDaFaixa, SeparadorDaFaixa } from "@/components/reuniao/FaixaDeOpcoes";
 import { INSERIR, type AcoesDosElementos } from "@/components/reuniao/EditorPersonalizado";
 import { useTextoEmEdicao } from "@/components/reuniao/marcasDoTexto";
+import { TextoComMarcas } from "@/components/reuniao/SlidePersonalizado";
+import { letrasQueCabem } from "@/lib/ideiasDeDesign";
+import { reescreverTexto } from "@/lib/reuniaoCliente";
+import { textoSemMarcas } from "@/lib/textoRico";
 
 /* ------------------------------------------------------------------ */
 /* Peças pequenas da faixa                                              */
@@ -106,7 +111,7 @@ function BotoesDeMarca({ texto, mudar }: { texto: ElementoTexto | null; mudar: (
 }
 
 /** Balão preso a um botão da faixa, fora dela (a faixa corta o que passa da altura). */
-function Balao({ ancora, aberto, onFechar, children }: { ancora: HTMLElement | null; aberto: boolean; onFechar: () => void; children: ReactNode }) {
+function Balao({ ancora, aberto, onFechar, children, larga }: { ancora: HTMLElement | null; aberto: boolean; onFechar: () => void; children: ReactNode; larga?: boolean }) {
   const caixa = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   useLayoutEffect(() => {
@@ -134,7 +139,7 @@ function Balao({ ancora, aberto, onFechar, children }: { ancora: HTMLElement | n
     <div
       ref={caixa}
       role="dialog"
-      className="fixed z-[80] w-72 rounded-[var(--radius-lg)] border border-border bg-bg-card p-3 shadow-xl"
+      className={cn("fixed z-[80] rounded-[var(--radius-lg)] border border-border bg-bg-card p-3 shadow-xl", larga ? "w-96 max-w-[calc(100vw-16px)]" : "w-72")}
       style={{ left: pos?.x ?? -9999, top: pos?.y ?? -9999 }}
     >
       {children}
@@ -260,6 +265,119 @@ export function AbaInserir({ acoes, disponivel, onNovoSlide }: { acoes: AcoesDos
 type Mudar = (campos: Record<string, unknown>) => void;
 
 /** Estilos do tema (como os de Word e PowerPoint): cada um aparece com a cara dele. */
+type AcaoDoTexto = "encurtar" | "corrigir" | "direto";
+const ACOES_DO_TEXTO: { id: AcaoDoTexto; nome: string; dica: string }[] = [
+  { id: "encurtar", nome: "Encurtar", dica: "Menos palavras, a mesma ideia" },
+  { id: "corrigir", nome: "Corrigir o português", dica: "Acentos, pontuação e concordância" },
+  { id: "direto", nome: "Deixar mais direto", dica: "Fácil de ler de longe, no telão" },
+];
+
+/**
+ * Reescrever com IA: encurtar (até caber, quando o texto passa da caixa),
+ * corrigir ou deixar mais direto. Mostra até três versões; só muda ao clicar.
+ */
+function GrupoReescrever({ el, mudar }: { el: ElementoTexto; mudar: Mudar }) {
+  const [ancora, setAncora] = useState<HTMLButtonElement | null>(null);
+  const [aberto, setAberto] = useState(false);
+  const [estado, setEstado] = useState<{ fase: "menu" } | { fase: "carregando"; acao: AcaoDoTexto } | { fase: "versoes"; acao: AcaoDoTexto; versoes: string[] } | { fase: "erro"; acao: AcaoDoTexto; mensagem: string }>({ fase: "menu" });
+  const cabe = letrasQueCabem(el);
+  const marcas = { pesoNegrito: 800, corDestaque: "var(--color-primary)" };
+  async function pedir(acao: AcaoDoTexto) {
+    setEstado({ fase: "carregando", acao });
+    try {
+      const versoes = await reescreverTexto(el.texto, acao, acao === "encurtar" ? (cabe ?? Math.max(8, Math.round(textoSemMarcas(el.texto).length * 0.7))) : null);
+      setEstado({ fase: "versoes", acao, versoes });
+    } catch (e) {
+      setEstado({ fase: "erro", acao, mensagem: e instanceof Error ? e.message : "Não foi possível reescrever agora." });
+    }
+  }
+  const fechar = () => {
+    setAberto(false);
+    setEstado({ fase: "menu" });
+  };
+  const nomeDa = (a: AcaoDoTexto) => ACOES_DO_TEXTO.find((x) => x.id === a)?.nome ?? "";
+  return (
+    <GrupoDaFaixa nome="IA">
+      <button
+        ref={setAncora}
+        type="button"
+        onClick={() => (aberto ? fechar() : setAberto(true))}
+        aria-expanded={aberto}
+        title="Encurtar, corrigir ou deixar o texto mais direto"
+        className="relative flex h-full min-h-9 shrink-0 flex-col items-center justify-center gap-1 rounded-[var(--radius-sm)] px-2 text-xs font-medium text-text hover:bg-bg-inset [@media(max-height:1000px)]:flex-row [@media(max-height:1000px)]:gap-1.5 [@media(max-height:1000px)]:text-sm"
+      >
+        <Sparkles className="size-5 text-primary [@media(max-height:1000px)]:size-4" aria-hidden="true" />
+        Reescrever
+        {cabe != null ? <span className="absolute right-1 top-1 size-2 rounded-full bg-warning" aria-label="O texto não cabe na caixa" /> : null}
+      </button>
+      <Balao ancora={ancora} aberto={aberto} onFechar={fechar} larga>
+        {estado.fase === "menu" ? (
+          <div className="flex flex-col gap-1">
+            {ACOES_DO_TEXTO.map((a) => (
+              <button key={a.id} type="button" onClick={() => void pedir(a.id)} className="flex flex-col items-start gap-0.5 rounded-[var(--radius-sm)] px-2.5 py-2 text-left hover:bg-bg-inset">
+                <span className="flex items-center gap-2 text-sm font-semibold text-text">
+                  {a.nome}
+                  {a.id === "encurtar" && cabe != null ? <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-semibold text-warning">O texto não cabe</span> : null}
+                </span>
+                <span className="text-xs text-text-light">{a.id === "encurtar" && cabe != null ? `Até ${cabe} letras, para caber na caixa` : a.dica}</span>
+              </button>
+            ))}
+            <p className="mt-1 border-t border-border-subtle px-2.5 pt-2 text-[11px] text-text-muted">O texto vai para a IA só para esta revisão. Nada muda antes de você escolher.</p>
+          </div>
+        ) : estado.fase === "carregando" ? (
+          <p role="status" className="flex items-center gap-2 px-1 py-3 text-sm text-text-light">
+            <Loader2 className="size-4 animate-spin text-primary" aria-hidden="true" />
+            {nomeDa(estado.acao)}…
+          </p>
+        ) : estado.fase === "erro" ? (
+          <div className="flex flex-col gap-2">
+            <p role="alert" className="text-sm text-text">
+              {estado.mensagem}
+            </p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => void pedir(estado.acao)} className="min-h-8 rounded-[var(--radius-sm)] bg-primary px-3 text-sm font-semibold text-on-primary hover:bg-primary-hover">
+                Tentar de novo
+              </button>
+              <button type="button" onClick={() => setEstado({ fase: "menu" })} className="min-h-8 rounded-[var(--radius-sm)] px-3 text-sm font-medium text-text-light hover:bg-bg-inset">
+                Voltar
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            <p className="px-1 text-xs font-semibold text-text-light">{nomeDa(estado.acao)}: escolha uma versão</p>
+            <ul className="flex flex-col gap-1.5">
+              {estado.versoes.map((v, i) => (
+                <li key={i}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      mudar({ texto: v });
+                      fechar();
+                    }}
+                    className="w-full whitespace-pre-wrap rounded-[var(--radius)] border border-border bg-bg px-3 py-2 text-left text-sm text-text hover:border-primary hover:bg-primary-subtle/40"
+                  >
+                    <TextoComMarcas texto={v} marcas={marcas} />
+                    <span className="mt-1 block text-[11px] tabular-nums text-text-muted">{textoSemMarcas(v).length} letras</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="flex gap-2 pt-1">
+              <button type="button" onClick={() => void pedir(estado.acao)} className="min-h-8 rounded-[var(--radius-sm)] px-2.5 text-sm font-medium text-primary hover:bg-primary-subtle">
+                Outras versões
+              </button>
+              <button type="button" onClick={() => setEstado({ fase: "menu" })} className="min-h-8 rounded-[var(--radius-sm)] px-2.5 text-sm font-medium text-text-light hover:bg-bg-inset">
+                Voltar
+              </button>
+            </div>
+          </div>
+        )}
+      </Balao>
+    </GrupoDaFaixa>
+  );
+}
+
 function GrupoEstilos({ el, mudar }: { el: ElementoTexto; mudar: Mudar }) {
   const [ancora, setAncora] = useState<HTMLButtonElement | null>(null);
   const [aberto, setAberto] = useState(false);
@@ -513,7 +631,19 @@ function GrupoAlinhar({ acoes }: { acoes: AcoesDosElementos }) {
   );
 }
 
-export function AbaFormatar({ acoes, onMaisOpcoes, onVirarTabela }: { acoes: AcoesDosElementos; onMaisOpcoes: () => void; /** IA ligada e uma imagem escolhida: ler a tabela dela. */ onVirarTabela?: () => void }) {
+export function AbaFormatar({
+  acoes,
+  onMaisOpcoes,
+  onVirarTabela,
+  ia,
+}: {
+  acoes: AcoesDosElementos;
+  onMaisOpcoes: () => void;
+  /** IA ligada e uma imagem escolhida: ler a tabela dela. */
+  onVirarTabela?: () => void;
+  /** IA ligada: reescrever textos. */
+  ia?: boolean;
+}) {
   const el = acoes.sel;
   if (!el) return null;
   // Vários escolhidos: o que vale para todos juntos.
@@ -533,6 +663,7 @@ export function AbaFormatar({ acoes, onMaisOpcoes, onVirarTabela }: { acoes: Aco
   return (
     <div className="flex items-stretch gap-x-4 gap-y-3 overflow-x-auto pb-1 [@media(max-height:1000px)]:gap-x-2.5">
       {el.tipo === "texto" ? <GrupoEstilos el={el} mudar={mudar} /> : null}
+      {el.tipo === "texto" && ia ? <GrupoReescrever el={el} mudar={mudar} /> : null}
       {el.tipo === "texto" || el.tipo === "lista" ? (
         <>
           <GrupoFonte el={el} mudar={mudar} />

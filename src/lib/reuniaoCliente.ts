@@ -80,6 +80,10 @@ export const iaDasIdeiasLigada = () => api<{ ia: boolean }>("/api/reunioes-resul
 /** Lê a tabela de um print com a IA (a imagem vai só para esta leitura). */
 export const lerTabelaDoPrint = (imagem: string) => api<LeituraDaTabela>("/api/reunioes-resultados/ler-tabela", { method: "POST", body: JSON.stringify({ imagem }) });
 
+/** Versões de um texto do slide reescritas pela IA (encurtar, corrigir, deixar direto). */
+export const reescreverTexto = (texto: string, acao: "encurtar" | "corrigir" | "direto", maxLetras?: number | null) =>
+  api<{ versoes: string[] }>("/api/reunioes-resultados/texto", { method: "POST", body: JSON.stringify({ texto, acao, maxLetras: maxLetras ?? undefined }) }).then((r) => r.versoes);
+
 export const pedirIdeiasDaIA = (elementos: readonly unknown[]) =>
   api<{ propostas: { nome?: unknown; caixas?: unknown }[] }>("/api/reunioes-resultados/ideias", { method: "POST", body: JSON.stringify({ elementos }) }).then((r) => r.propostas);
 
