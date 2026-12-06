@@ -1,3 +1,4 @@
+import { chamarFerramentaDoClaude, MODELOS_PADRAO } from "@/lib/server/claude";
 import { ApiAuthError, apiErrorResponse, authenticatedPermissionRequest } from "@/lib/server/firebaseRequest";
 import { descricaoParaIA } from "@/lib/ideiasDeDesign";
 import { validarElementos } from "@/lib/slidePersonalizado";
@@ -7,13 +8,12 @@ export const dynamic = "force-dynamic";
 
 /**
  * Ideias de design pela IA (Claude). Opcional: só liga com ANTHROPIC_API_KEY
- * nas variáveis da Vercel (modelo em ANTHROPIC_MODEL; padrão Haiku 5.5).
+ * nas variáveis da Vercel (modelo em ANTHROPIC_MODEL; padrão Haiku 4.5, com Sonnet 5 de reserva).
  *
  * A IA recebe só a estrutura do slide (tipo, papel, quantas letras, caixa),
  * nunca nomes ou números de atletas. As propostas voltam para o navegador,
  * que aplica os mesmos limites das ideias do portal (ideiaDaProposta).
  */
-const MODELO = process.env.ANTHROPIC_MODEL || "claude-haiku-5-5";
 const POR_HORA = 30;
 const pedidos = new Map<string, number[]>();
 
@@ -62,7 +62,7 @@ const FERRAMENTA = {
 export async function GET(request: Request) {
   try {
     await authenticatedPermissionRequest(request, "informativo");
-    return Response.json({ ia: !!process.env.ANTHROPIC_API_KEY });
+    return Response.json({ ia: !!process.env.ANTHROPIC_API_KEY?.trim() });
   } catch (error) {
     return apiErrorResponse(error, "Não foi possível conferir as ideias de design.");
   }
@@ -72,8 +72,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const { decodedToken } = await authenticatedPermissionRequest(request, "informativo");
-    const chave = process.env.ANTHROPIC_API_KEY;
-    if (!chave) throw new ApiAuthError("As ideias com IA ainda não foram ligadas.", 503);
+    if (!process.env.ANTHROPIC_API_KEY?.trim()) throw new ApiAuthError("As ideias com IA ainda não foram ligadas.", 503);
 
     // Limite simples por pessoa (por instância do servidor): evita cliques em série.
     const agora = Date.now();
@@ -85,28 +84,16 @@ export async function POST(request: Request) {
     const elementos = validarElementos(corpo.elementos);
     if (!elementos.length) throw new ApiAuthError("O slide não tem elementos para organizar.", 400);
 
-    const resposta = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      signal: AbortSignal.timeout(25_000),
-      headers: { "content-type": "application/json", "x-api-key": chave, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({
-        model: MODELO,
-        max_tokens: 2000,
-        // As regras se repetem em todo pedido: ficam em cache (mais barato).
-        system: [{ type: "text", text: REGRAS, cache_control: { type: "ephemeral" } }],
-        tools: [FERRAMENTA],
-        tool_choice: { type: "tool", name: FERRAMENTA.name },
-        messages: [{ role: "user", content: JSON.stringify({ slide: { largura: 1920, altura: 1080 }, elementos: descricaoParaIA(elementos) }) }],
-      }),
-    });
-    if (!resposta.ok) {
-      const detalhe = await resposta.text().catch(() => "");
-      console.error("ideias: IA respondeu", resposta.status, detalhe.slice(0, 500));
-      throw new ApiAuthError(resposta.status === 401 ? "A chave da IA não foi aceita." : "A IA não respondeu agora. Tente de novo.", 502);
-    }
-    const dados = (await resposta.json()) as { content?: { type: string; input?: { versoes?: unknown } }[] };
-    const uso = dados.content?.find((c) => c.type === "tool_use");
-    const versoes = Array.isArray(uso?.input?.versoes) ? uso.input.versoes.slice(0, 4) : [];
+    const entrada = (await chamarFerramentaDoClaude({
+      modelos: [process.env.ANTHROPIC_MODEL, MODELOS_PADRAO.rapido, MODELOS_PADRAO.preciso],
+      sistema: REGRAS,
+      ferramenta: FERRAMENTA,
+      conteudo: JSON.stringify({ slide: { largura: 1920, altura: 1080 }, elementos: descricaoParaIA(elementos) }),
+      maxTokens: 2000,
+      tempo: 25_000,
+      rotulo: "ideias",
+    })) as { versoes?: unknown } | null;
+    const versoes = Array.isArray(entrada?.versoes) ? entrada.versoes.slice(0, 4) : [];
     return Response.json({ propostas: versoes });
   } catch (error) {
     return apiErrorResponse(error, "Não foi possível pedir ideias à IA.");
