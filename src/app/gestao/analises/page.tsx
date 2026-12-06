@@ -45,6 +45,7 @@ import { PainelNumeros } from "@/components/ui/PainelNumeros";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { Construtor } from "./Construtor";
+import { PerguntaComIA } from "./PerguntaComIA";
 import { Grafico, TabelaCruzada, TabelaResultado, formatValor, formatVariacao } from "./Resultado";
 import type { AtletaDoc, HistoricoMensalDoc, HistoricoPontoDoc, RegraPontuacaoDoc } from "@/lib/types";
 
@@ -125,6 +126,18 @@ function Analises() {
     const id = window.setTimeout(carregarSalvas, 0);
     return () => window.clearTimeout(id);
   }, [carregarSalvas]);
+
+  // A IA está ligada? (mostra a caixa "Pergunte em português")
+  const [iaLigada, setIaLigada] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    apiAutenticada<{ ia: boolean }>("/api/analises/perguntar")
+      .then((r) => vivo && setIaLigada(r.ia))
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, []);
 
   const mudar = useCallback((parcial: Partial<EscolhaAnalise>) => {
     setEscolha((atual) => {
@@ -297,6 +310,8 @@ function Analises() {
         subtitle="Monte a pergunta e veja a resposta em gráfico e tabela: para premiações, reuniões e para olhar mais a fundo."
         icon={ChartColumnBig}
       />
+
+      {iaLigada ? <PerguntaComIA escolhaAtual={escolha} aplicar={(e) => mudar(e)} hoje={hoje} criterios={criterios} trimestres={trimestres} /> : null}
 
       <section aria-labelledby="prontas-titulo" className="flex flex-col gap-2.5">
         <h2 id="prontas-titulo" className="text-sm font-bold text-text">

@@ -344,6 +344,17 @@ function alturaDoTexto(texto: string, tamanho: number, largura: number) {
 }
 
 /**
+ * Quantas letras cabem num texto que hoje não cabe na caixa (para pedir à IA
+ * uma versão mais curta). Null se o texto já cabe.
+ */
+export function letrasQueCabem(el: { texto: string; tamanho: number; l: number; a: number; caixaAlta?: boolean }): number | null {
+  const limpo = textoSemMarcas(el.texto);
+  const altura = alturaDoTexto(el.caixaAlta ? limpo.toUpperCase() : limpo, el.tamanho, el.l);
+  if (altura <= el.a * 1.05) return null;
+  return Math.max(8, Math.floor(limpo.length * (el.a / altura) * 0.9));
+}
+
+/**
  * Problemas de um slide: elemento saindo da borda, texto que não cabe na
  * caixa, letra pequena demais para ler no telão, blocos um em cima do outro.
  */
