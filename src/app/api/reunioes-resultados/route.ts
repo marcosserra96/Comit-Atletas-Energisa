@@ -31,6 +31,7 @@ function paraApi(id: string, d: FirebaseFirestore.DocumentData): ReuniaoResultad
     // Sem estes dois, o enquadramento das fotos e as camadas sumiam ao reabrir.
     enquadramentos: d.enquadramentos ?? {},
     camadas: d.camadas ?? {},
+    ordemDosSlides: d.ordemDosSlides ?? [],
     atualizadoEm: em?.toDate ? em.toDate().toISOString() : null,
     atualizadoPorNome: d.atualizadoPorNome ?? null,
   };

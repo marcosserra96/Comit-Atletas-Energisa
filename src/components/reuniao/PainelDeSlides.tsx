@@ -1,14 +1,17 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ChevronDown, CircleDashed, Eye, EyeOff, GripVertical, Minus, Plus } from "lucide-react";
+import { ChevronDown, CircleDashed, Eye, EyeOff, GripVertical, Minus, Plus, RotateCcw } from "lucide-react";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type Modifier } from "@dnd-kit/core";
 import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/cn";
 
 export interface SecaoDoPainel {
+  /** Id do item na lista (a seção, ou "seção~2" para um trecho dela mais adiante). */
   id: string;
+  /** Seção do roteiro, quando o item é um trecho dela (ordem própria dos slides). */
+  secaoId?: string;
   nome: string;
   ativo: boolean;
   /** Slides que a seção gera agora (índices na apresentação). */
@@ -240,7 +243,7 @@ export function PainelDeSlides({
             <Secao
               key={s.id}
               secao={s}
-              selecionada={s.id === secaoSelecionada}
+              selecionada={(s.secaoId ?? s.id) === secaoSelecionada}
               indiceSelecionado={indiceSelecionado}
               recolhida={recolhidas.has(s.id)}
               onRecolher={() =>
@@ -251,10 +254,10 @@ export function PainelDeSlides({
                   return n;
                 })
               }
-              onSelecionarSecao={() => onSelecionarSecao(s.id)}
+              onSelecionarSecao={() => onSelecionarSecao(s.secaoId ?? s.id)}
               onSelecionarSlide={onSelecionarSlide}
               onAbrir={onAbrir}
-              onMostrar={(ativo) => onMostrar(s.id, ativo)}
+              onMostrar={(ativo) => onMostrar(s.secaoId ?? s.id, ativo)}
               miniatura={miniatura}
             />
           ))}
@@ -268,81 +271,45 @@ export function PainelDeSlides({
 /* Classificação de slides (grade)                                      */
 /* ------------------------------------------------------------------ */
 
-function CartaoDaGrade({
-  secao,
-  selecionada,
-  miniatura,
-  onSelecionar,
-  onAbrir,
-  onMostrar,
-}: {
-  secao: SecaoDoPainel;
-  selecionada: boolean;
-  miniatura: (indice: number) => ReactNode;
-  onSelecionar: () => void;
-  onAbrir: () => void;
-  onMostrar: (ativo: boolean) => void;
-}) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: secao.id });
-  const primeiro = secao.slides[0];
-  const varios = secao.slides.length > 1;
-  const numero = primeiro ? (varios ? `${primeiro.indice + 1}–${secao.slides[secao.slides.length - 1].indice + 1}` : String(primeiro.indice + 1)) : "—";
+export interface SlideDaGrade {
+  chave: string;
+  indice: number;
+  rotulo: string;
+  secaoId: string;
+}
+
+function CartaoDaGrade({ slide, selecionado, miniatura, onSelecionar, onAbrir }: { slide: SlideDaGrade; selecionado: boolean; miniatura: (indice: number) => ReactNode; onSelecionar: () => void; onAbrir: () => void }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: slide.chave });
   return (
-    <li ref={setNodeRef} data-secao={secao.id} style={{ transform: CSS.Translate.toString(transform), transition }} className={cn("group relative flex flex-col gap-1.5", isDragging && "z-10")}>
-      <div className="relative">
-        {/* Seção com vários slides: um "maço" atrás da miniatura. */}
-        {varios && secao.ativo ? <span aria-hidden="true" className="absolute inset-0 translate-x-1.5 translate-y-1.5 rounded-[8px] bg-bg-card ring-1 ring-border" /> : null}
-        <button
-          type="button"
-          {...attributes}
-          {...listeners}
-          onClick={onSelecionar}
-          onDoubleClick={onAbrir}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              onAbrir();
-            } else listeners?.onKeyDown?.(e);
-          }}
-          aria-roledescription="slide arrastável"
-          aria-current={selecionada ? "true" : undefined}
-          aria-label={`${numero === "—" ? "" : `Slide ${numero}: `}${secao.nome}${secao.ativo ? "" : " (oculto)"}. Enter abre; espaço pega para mudar de lugar.`}
-          className={cn(
-            "relative block w-full cursor-grab touch-none overflow-hidden rounded-[8px] bg-bg-card outline-offset-4 transition-shadow focus-visible:outline-2 focus-visible:outline-primary active:cursor-grabbing",
-            selecionada ? "ring-[3px] ring-primary" : "ring-1 ring-border hover:ring-border-strong",
-            isDragging && "shadow-[var(--shadow-elevated)]",
-          )}
-        >
-          {secao.ativo && primeiro ? (
-            <span className="pointer-events-none block">{miniatura(primeiro.indice)}</span>
-          ) : (
-            <span className="flex aspect-video flex-col items-center justify-center gap-1.5 border-2 border-dashed border-border bg-bg-inset/50 text-xs text-text-muted">
-              {secao.ativo ? <CircleDashed className="size-5" aria-hidden="true" /> : <EyeOff className="size-5" aria-hidden="true" />}
-              {secao.ativo ? "Sem slide agora" : "Oculto na apresentação"}
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => onMostrar(!secao.ativo)}
-          aria-label={secao.ativo ? `Ocultar ${secao.nome} na apresentação` : `Mostrar ${secao.nome} na apresentação`}
-          title={secao.ativo ? "Ocultar na apresentação" : "Mostrar na apresentação"}
-          className="absolute right-2 top-2 flex size-8 items-center justify-center rounded-[6px] bg-bg-card/95 text-text-light opacity-0 shadow-sm ring-1 ring-border transition-opacity hover:text-text focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary group-hover:opacity-100 pointer-coarse:opacity-100"
-        >
-          {secao.ativo ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
-        </button>
-        {secao.quem?.length ? (
-          <span className="pointer-events-none absolute bottom-2 left-2">
-            <QuemEsta quem={secao.quem} tamanho="md" />
-          </span>
-        ) : null}
-      </div>
-      <p className={cn("flex min-w-0 items-baseline gap-2 px-0.5 text-xs", secao.ativo ? "text-text" : "text-text-muted")}>
-        <span className={cn("shrink-0 font-bold tabular-nums", selecionada ? "text-primary" : "text-text-light")}>{numero}</span>
-        <span className="min-w-0 truncate font-medium" title={secao.nome}>
-          {secao.nome}
+    <li ref={setNodeRef} data-chave={slide.chave} style={{ transform: CSS.Translate.toString(transform), transition }} className={cn("group relative flex flex-col gap-1.5", isDragging && "z-10")}>
+      <button
+        type="button"
+        {...attributes}
+        {...listeners}
+        onClick={onSelecionar}
+        onDoubleClick={onAbrir}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            onAbrir();
+          } else listeners?.onKeyDown?.(e);
+        }}
+        aria-roledescription="slide arrastável"
+        aria-current={selecionado ? "true" : undefined}
+        aria-label={`Slide ${slide.indice + 1}: ${slide.rotulo}. Enter abre; espaço pega para mudar de lugar.`}
+        className={cn(
+          "relative block w-full cursor-grab touch-none overflow-hidden rounded-[8px] bg-bg-card outline-offset-4 transition-shadow focus-visible:outline-2 focus-visible:outline-primary active:cursor-grabbing",
+          selecionado ? "ring-[3px] ring-primary" : "ring-1 ring-border hover:ring-border-strong",
+          isDragging && "shadow-[var(--shadow-elevated)]",
+        )}
+      >
+        <span className="pointer-events-none block">{miniatura(slide.indice)}</span>
+      </button>
+      <p className="flex min-w-0 items-baseline gap-2 px-0.5 text-xs text-text">
+        <span className={cn("shrink-0 font-bold tabular-nums", selecionado ? "text-primary" : "text-text-light")}>{slide.indice + 1}</span>
+        <span className="min-w-0 truncate font-medium" title={slide.rotulo}>
+          {slide.rotulo}
         </span>
-        {varios ? <span className="ml-auto shrink-0 tabular-nums text-text-muted">{secao.slides.length} slides</span> : null}
       </p>
     </li>
   );
@@ -351,33 +318,41 @@ function CartaoDaGrade({
 const TAMANHOS_DA_GRADE = [160, 200, 240, 300, 380] as const;
 
 /**
- * Classificação de slides, como no PowerPoint: todas as seções numa grade
- * grande, para ver a apresentação inteira e mudar a ordem arrastando.
+ * Classificação de slides, como no PowerPoint: todos os slides numa grade
+ * grande, cada um arrastável sozinho (fora do bloco da seção). A ordem
+ * própria fica guardada e dá para voltar à ordem das seções.
  */
 export function GradeDeSlides({
-  secoes,
-  secaoSelecionada,
+  slides,
+  foraDaApresentacao,
+  chaveSelecionada,
+  ordemPropria,
   miniatura,
-  onSelecionarSecao,
+  onSelecionarSlide,
   onAbrir,
   onMostrar,
   onMover,
+  onVoltarOrdem,
 }: {
-  secoes: SecaoDoPainel[];
-  secaoSelecionada: string | null;
+  slides: SlideDaGrade[];
+  /** Seções ocultas ou sem slide agora. */
+  foraDaApresentacao: { id: string; nome: string; ativo: boolean }[];
+  chaveSelecionada: string | null;
+  /** Os slides seguem uma ordem própria (não a das seções). */
+  ordemPropria: boolean;
   miniatura: (indice: number) => ReactNode;
-  onSelecionarSecao: (id: string) => void;
+  onSelecionarSlide: (indice: number) => void;
   /** Duplo clique ou Enter: volta ao modo normal neste slide. */
-  onAbrir: (id: string) => void;
-  onMostrar: (id: string, ativo: boolean) => void;
+  onAbrir: (indice: number) => void;
+  onMostrar: (secaoId: string, ativo: boolean) => void;
   onMover: (de: number, para: number) => void;
+  onVoltarOrdem: () => void;
 }) {
   const [tamanho, setTamanho] = useState(2);
   const sensores = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
-  const ids = secoes.map((s) => s.id);
-  const nomeDe = (id: string | number) => secoes.find((s) => s.id === id)?.nome ?? "Slide";
+  const ids = slides.map((s) => s.chave);
+  const nomeDe = (id: string | number) => slides.find((s) => s.chave === id)?.rotulo ?? "Slide";
   const posicaoDe = (id: string | number) => ids.indexOf(String(id)) + 1;
-  const totalDeSlides = secoes.reduce((n, s) => n + (s.ativo ? s.slides.length : 0), 0);
   function soltar({ active, over }: DragEndEvent) {
     if (!over || active.id === over.id) return;
     onMover(ids.indexOf(String(active.id)), ids.indexOf(String(over.id)));
@@ -387,21 +362,19 @@ export function GradeDeSlides({
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2.5">
         <h2 className="text-sm font-semibold text-text">Classificação de slides</h2>
         <p className="min-w-0 flex-1 text-xs text-text-light">
-          {totalDeSlides} {totalDeSlides === 1 ? "slide" : "slides"} · arraste para mudar a ordem; clique duas vezes para abrir.
+          {slides.length} {slides.length === 1 ? "slide" : "slides"} · arraste um slide para mudar de lugar; clique duas vezes para abrir.
         </p>
+        {ordemPropria ? (
+          <button type="button" onClick={onVoltarOrdem} className="inline-flex min-h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-xs font-semibold text-primary hover:bg-primary-subtle" title="Os slides voltam a seguir a ordem das seções do roteiro">
+            <RotateCcw className="size-3.5" aria-hidden="true" />
+            Voltar à ordem das seções
+          </button>
+        ) : null}
         <div className="flex items-center gap-1" role="group" aria-label="Tamanho das miniaturas">
           <button type="button" onClick={() => setTamanho((t) => Math.max(0, t - 1))} disabled={tamanho === 0} aria-label="Miniaturas menores" title="Menores" className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] text-text-light hover:bg-bg-inset hover:text-text disabled:opacity-40">
             <Minus className="size-4" aria-hidden="true" />
           </button>
-          <input
-            type="range"
-            min={0}
-            max={TAMANHOS_DA_GRADE.length - 1}
-            value={tamanho}
-            onChange={(e) => setTamanho(Number(e.target.value))}
-            aria-label="Tamanho das miniaturas"
-            className="w-24 accent-[var(--color-primary)]"
-          />
+          <input type="range" min={0} max={TAMANHOS_DA_GRADE.length - 1} value={tamanho} onChange={(e) => setTamanho(Number(e.target.value))} aria-label="Tamanho das miniaturas" className="w-24 accent-[var(--color-primary)]" />
           <button type="button" onClick={() => setTamanho((t) => Math.min(TAMANHOS_DA_GRADE.length - 1, t + 1))} disabled={tamanho === TAMANHOS_DA_GRADE.length - 1} aria-label="Miniaturas maiores" title="Maiores" className="flex size-8 items-center justify-center rounded-[var(--radius-sm)] text-text-light hover:bg-bg-inset hover:text-text disabled:opacity-40">
             <Plus className="size-4" aria-hidden="true" />
           </button>
@@ -419,20 +392,31 @@ export function GradeDeSlides({
         >
           <SortableContext items={ids} strategy={rectSortingStrategy}>
             <ol className="grid gap-x-5 gap-y-6" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${TAMANHOS_DA_GRADE[tamanho]}px, 1fr))` }}>
-              {secoes.map((s) => (
-                <CartaoDaGrade
-                  key={s.id}
-                  secao={s}
-                  selecionada={s.id === secaoSelecionada}
-                  miniatura={miniatura}
-                  onSelecionar={() => onSelecionarSecao(s.id)}
-                  onAbrir={() => onAbrir(s.id)}
-                  onMostrar={(ativo) => onMostrar(s.id, ativo)}
-                />
+              {slides.map((s) => (
+                <CartaoDaGrade key={s.chave} slide={s} selecionado={s.chave === chaveSelecionada} miniatura={miniatura} onSelecionar={() => onSelecionarSlide(s.indice)} onAbrir={() => onAbrir(s.indice)} />
               ))}
             </ol>
           </SortableContext>
         </DndContext>
+        {foraDaApresentacao.length ? (
+          <div className="mt-8 flex flex-col gap-2 border-t border-border pt-4">
+            <h3 className="text-xs font-semibold text-text-light">Fora da apresentação agora</h3>
+            <ul className="flex flex-wrap gap-2">
+              {foraDaApresentacao.map((s) => (
+                <li key={s.id} className="flex items-center gap-1.5 rounded-full border border-dashed border-border bg-bg-card py-0.5 pl-3 pr-0.5 text-xs text-text-light">
+                  {s.ativo ? <CircleDashed className="size-3.5" aria-hidden="true" /> : <EyeOff className="size-3.5" aria-hidden="true" />}
+                  <span className="max-w-56 truncate">{s.nome}</span>
+                  <span className="text-text-muted">· {s.ativo ? "sem slide no período" : "oculto"}</span>
+                  {!s.ativo ? (
+                    <button type="button" onClick={() => onMostrar(s.id, true)} className="ml-1 min-h-7 rounded-full px-2.5 font-semibold text-primary hover:bg-primary-subtle">
+                      Mostrar
+                    </button>
+                  ) : <span className="w-2" />}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
     </section>
   );

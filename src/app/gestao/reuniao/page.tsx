@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, Timestamp, updateDoc } from "firebase/firestore";
-import { LayoutGrid, Square, Table2, Wand2, ImagePlus, BringToFront, ClipboardPaste, CopyPlus, Layers, Scissors, SendToBack, Sparkles, AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, RotateCcw, LayoutGrid, Square, Table2, Wand2, ImagePlus, BringToFront, ClipboardPaste, CopyPlus, Layers, Scissors, SendToBack, Sparkles, AlertTriangle, CalendarRange, FilePlus2, Redo2, Undo2, Check, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, Eye, EyeOff, Info, Loader2, Lock, LockOpen, MonitorPlay, NotebookPen, PaintBucket, PanelRight, Play, Plus, Presentation, Save, Copy, Send, Star, Trash2, Type, UserMinus, UserPlus, X } from "lucide-react";
 import { useMediaQuery, TELA_BAIXA } from "@/lib/layout/useMediaQuery";
 import { usePedirMenuRecolhido } from "@/lib/layout/menuRecolhido";
 import { db } from "@/lib/firebase";
@@ -22,7 +22,8 @@ import { SlideReuniao } from "@/components/reuniao/SlidesReuniao";
 import { Apresentador, SlideAjustado, SlideEscalado, gerarPdfDosSlides, type AcaoDoSlide } from "@/components/reuniao/Apresentador";
 import { EditorDoSlide, GaleriaDeSlides, useAcoesDoRoteiro } from "@/components/reuniao/EditorRoteiro";
 import { BotaoDaFaixa, FaixaDeOpcoes, GrupoDaFaixa, SeparadorDaFaixa } from "@/components/reuniao/FaixaDeOpcoes";
-import { GradeDeSlides, PainelDeSlides, QuemEsta } from "@/components/reuniao/PainelDeSlides";
+import { GradeDeSlides, PainelDeSlides, QuemEsta, type SecaoDoPainel } from "@/components/reuniao/PainelDeSlides";
+import { ehOrdemNatural, moverNaLista, secoesNaOrdem, trechosDaOrdem } from "@/lib/ordemDosSlides";
 import { useSorteio } from "@/components/reuniao/useSorteio";
 import { useEnquetes } from "@/components/reuniao/useEnquetes";
 import { DURACAO_ENQUETE_MS, pesquisaDaEnquete } from "@/lib/enquete";
@@ -1048,17 +1049,84 @@ export default function ReuniaoResultadosPage() {
   );
 
 
-  const secoesDoPainel = useMemo(
-    () =>
-      (rascunho?.secoes ?? []).map((sec) => ({
-        id: sec.id,
-        nome: nomeDaSecao(sec, rascunho?.livres.find((l) => l.id === sec.id), rascunho?.premios?.find((p) => p.id === sec.id)),
-        ativo: sec.ativo,
-        slides: (slides ?? []).flatMap((sl, i) => (sl.secaoId === sec.id ? [{ indice: i, chave: sl.chave, rotulo: sl.rotulo ?? "" }] : [])),
-        quem: quemMaisEsta.filter((p) => p.secao === sec.id),
-      })),
-    [rascunho, slides, quemMaisEsta],
-  );
+  // Os slides seguem uma ordem própria (algum slide mudou de lugar sozinho, fora do bloco da seção)?
+  const ordemPropria = !!rascunho?.ordemDosSlides?.length;
+  const secoesDoPainel = useMemo(() => {
+    const nomeDe = (sec: Rascunho["secoes"][number]) => nomeDaSecao(sec, rascunho?.livres.find((l) => l.id === sec.id), rascunho?.premios?.find((p) => p.id === sec.id));
+    const secoes = rascunho?.secoes ?? [];
+    const porSecao: SecaoDoPainel[] = secoes.map((sec) => ({
+      id: sec.id,
+      nome: nomeDe(sec),
+      ativo: sec.ativo,
+      slides: (slides ?? []).flatMap((sl, i) => (sl.secaoId === sec.id ? [{ indice: i, chave: sl.chave, rotulo: sl.rotulo ?? "" }] : [])),
+      quem: quemMaisEsta.filter((p) => p.secao === sec.id),
+    }));
+    if (!ordemPropria || !slides) return porSecao;
+    // Ordem própria: a lista segue os slides; uma seção que volta mais adiante aparece de novo ("continuação").
+    const itens: SecaoDoPainel[] = trechosDaOrdem(slides).map((t) => {
+      const sec = porSecao.find((x) => x.id === t.secaoId);
+      return {
+        id: t.parte ? `${t.secaoId}~${t.parte}` : t.secaoId,
+        secaoId: t.secaoId,
+        nome: `${sec?.nome ?? "Seção"}${t.parte ? " (continuação)" : ""}`,
+        ativo: true,
+        slides: t.chaves.map((k) => {
+          const i = slides.findIndex((x) => x.chave === k);
+          return { indice: i, chave: k, rotulo: slides[i]?.rotulo ?? "" };
+        }),
+        quem: t.parte ? [] : (sec?.quem ?? []),
+      };
+    });
+    // Seções sem slide agora (ocultas, vazias): logo depois da seção que vinha antes delas no roteiro.
+    porSecao.forEach((sec, i) => {
+      if (sec.slides.length) return;
+      let pos = 0;
+      for (let j = i - 1; j >= 0; j--) {
+        const k = itens.map((x) => x.secaoId ?? x.id).lastIndexOf(porSecao[j].id);
+        if (k >= 0) {
+          pos = k + 1;
+          break;
+        }
+      }
+      itens.splice(pos, 0, sec);
+    });
+    return itens;
+  }, [rascunho, slides, quemMaisEsta, ordemPropria]);
+
+  /** Arrastar no painel: sem ordem própria, muda a seção inteira; com ela, o trecho (e a ordem dos slides). */
+  function moverNoPainel(de: number, para: number) {
+    if (!rascunho) return;
+    if (!ordemPropria) return acoes.mover(de, para);
+    const itens = moverNaLista(secoesDoPainel, de, para);
+    const ordem = itens.flatMap((x) => x.slides.map((s) => s.chave));
+    const ids = [...new Set(itens.map((x) => x.secaoId ?? x.id))];
+    atualizar({ secoes: ids.flatMap((id) => rascunho.secoes.filter((s) => s.id === id)), ordemDosSlides: ordem });
+  }
+  /** Classificação de slides: um slide muda de lugar sozinho. */
+  function moverSlide(de: number, para: number) {
+    if (!rascunho || !slides) return;
+    const nova = moverNaLista(
+      slides.map((s) => s.chave),
+      de,
+      para,
+    );
+    const naturais = [...slides].sort((a, b) => (a.natural ?? 0) - (b.natural ?? 0)).map((s) => s.chave);
+    atualizar({ ordemDosSlides: ehOrdemNatural(nova, naturais) ? [] : nova });
+  }
+  /** Sobe ou desce o slide aberto uma posição (só ele). */
+  function moverSlideAtual(d: -1 | 1) {
+    if (!slides?.[indiceAtual]) return;
+    const para = indiceAtual + d;
+    if (para < 0 || para >= slides.length) return;
+    moverSlide(indiceAtual, para);
+  }
+  /** Volta a seguir a ordem das seções (do jeito que estão no roteiro). */
+  function voltarOrdemDasSecoes() {
+    if (!rascunho || !slides) return;
+    // As seções ficam na ordem em que aparecem agora, para nada pular de lugar sem necessidade.
+    atualizar({ secoes: secoesNaOrdem(rascunho.secoes, slides), ordemDosSlides: [] });
+    show("success", "Os slides voltaram a seguir as seções. Cada seção fica junta, onde ela aparecia primeiro.");
+  }
 
   function selecionarSlide(i: number) {
     const sl = slides?.[i];
@@ -1100,9 +1168,9 @@ export default function ReuniaoResultadosPage() {
   }
 
   // Atalhos do PowerPoint: F5 apresenta do início, Shift+F5 deste slide, setas trocam o slide, Ctrl+D duplica.
-  const atalhos = useRef({ irPorSeta, indiceAtual, secaoSelecionada, duplicar: acoes.duplicar, podeDuplicar: acoes.podeDuplicar, total: slides?.length ?? 0, desfazer, apresentar: (i: number) => setApresentando(i) });
+  const atalhos = useRef({ irPorSeta, indiceAtual, secaoSelecionada, duplicar: acoes.duplicar, podeDuplicar: acoes.podeDuplicar, total: slides?.length ?? 0, desfazer, apresentar: (i: number) => setApresentando(i), moverSlide: moverSlideAtual });
   useEffect(() => {
-    atalhos.current = { irPorSeta, indiceAtual, secaoSelecionada, duplicar: acoes.duplicar, podeDuplicar: acoes.podeDuplicar, total: slides?.length ?? 0, desfazer, apresentar: pedirApresentacao };
+    atalhos.current = { irPorSeta, indiceAtual, secaoSelecionada, duplicar: acoes.duplicar, podeDuplicar: acoes.podeDuplicar, total: slides?.length ?? 0, desfazer, apresentar: pedirApresentacao, moverSlide: moverSlideAtual };
   });
   useEffect(() => {
     if (apresentando !== null) return;
@@ -1117,6 +1185,10 @@ export default function ReuniaoResultadosPage() {
       } else if (e.key === "F5" && a.total > 0) {
         e.preventDefault();
         a.apresentar(e.shiftKey ? a.indiceAtual : 0);
+      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.altKey && !e.ctrlKey && !e.metaKey) {
+        // Alt+setas: o slide aberto muda de lugar sozinho.
+        e.preventDefault();
+        a.moverSlide(e.key === "ArrowDown" ? 1 : -1);
       } else if ((e.key === "ArrowDown" || e.key === "PageDown") && !e.altKey) {
         e.preventDefault();
         a.irPorSeta(1);
@@ -1628,6 +1700,11 @@ export default function ReuniaoResultadosPage() {
       { rotulo: s?.ativo === false ? "Mostrar slide" : "Ocultar slide", icone: s?.ativo === false ? <Eye /> : <EyeOff />, onClick: () => s && acoes.mostrar(s.id, !s.ativo), disabled: !s },
       { rotulo: "Excluir slide", icone: <Trash2 />, onClick: () => s && excluirSecao(s.id), disabled: !s || !acoes.podeRemover(s.id), perigo: true },
       "separador",
+      // Só este slide (fora do bloco da seção): a apresentação passa a ter ordem própria.
+      { rotulo: "Subir só este slide", icone: <ArrowUp />, atalho: "Alt+↑", onClick: () => moverSlideAtual(-1), disabled: !slideAtual || indiceAtual <= 0 },
+      { rotulo: "Descer só este slide", icone: <ArrowDown />, atalho: "Alt+↓", onClick: () => moverSlideAtual(1), disabled: !slideAtual || indiceAtual >= total - 1 },
+      ...(ordemPropria ? [{ rotulo: "Voltar à ordem das seções", icone: <RotateCcw />, onClick: voltarOrdemDasSecoes }] : []),
+      "separador",
       { rotulo: "Opções do slide", icone: <PanelRight />, onClick: () => abrirPainel(), disabled: !s },
       { rotulo: "Apresentar deste slide", icone: <Play />, atalho: "Shift+F5", onClick: () => pedirApresentacao(indiceAtual), disabled: !calculo || total === 0 || !slideAtual },
     ];
@@ -2124,16 +2201,19 @@ export default function ReuniaoResultadosPage() {
 
       {vista === "grade" && calculo && rascunho ? (
         <GradeDeSlides
-          secoes={secoesDoPainel}
-          secaoSelecionada={secaoSelecionada}
+          slides={calculo.slides.map((sl, i) => ({ chave: sl.chave, indice: i, rotulo: sl.rotulo ?? "", secaoId: sl.secaoId ?? sl.chave }))}
+          foraDaApresentacao={secoesDoPainel.filter((x) => x.slides.length === 0).map((x) => ({ id: x.secaoId ?? x.id, nome: x.nome, ativo: x.ativo }))}
+          chaveSelecionada={slideAtual?.chave ?? null}
+          ordemPropria={ordemPropria}
           miniatura={(i) => <SlideEscalado>{renderSlide(i)}</SlideEscalado>}
-          onSelecionarSecao={selecionarSecao}
-          onAbrir={(id) => {
-            selecionarSecao(id);
+          onSelecionarSlide={selecionarSlide}
+          onAbrir={(i) => {
+            selecionarSlide(i);
             setVista("normal");
           }}
           onMostrar={acoes.mostrar}
-          onMover={acoes.mover}
+          onMover={moverSlide}
+          onVoltarOrdem={voltarOrdemDasSecoes}
         />
       ) : (
       <div
@@ -2159,7 +2239,7 @@ export default function ReuniaoResultadosPage() {
                 abrirPainel();
               }}
               onMostrar={acoes.mostrar}
-              onMover={acoes.mover}
+              onMover={moverNoPainel}
             />
           ) : (
             <div className="flex flex-col gap-2">
