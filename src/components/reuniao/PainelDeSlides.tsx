@@ -15,7 +15,7 @@ export interface SecaoDoPainel {
   nome: string;
   ativo: boolean;
   /** Slides que a seção gera agora (índices na apresentação). */
-  slides: { indice: number; chave: string; rotulo: string }[];
+  slides: { indice: number; chave: string; rotulo: string; oculto?: boolean }[];
   /** Outras pessoas com este slide aberto agora (edição ao mesmo tempo). */
   quem?: { uid: string; nome: string; cor: string }[];
 }
@@ -148,14 +148,20 @@ function Secao({
                       onClick={() => onSelecionarSlide(s.indice)}
                       onDoubleClick={() => onAbrir(s.indice)}
                       aria-current={ativo ? "true" : undefined}
-                      aria-label={`Slide ${s.indice + 1}: ${s.rotulo}`}
-                      title={s.rotulo}
+                      aria-label={`Slide ${s.indice + 1}: ${s.rotulo}${s.oculto ? " (oculto na apresentação)" : ""}`}
+                      title={s.oculto ? `${s.rotulo} · oculto na apresentação` : s.rotulo}
                       className={cn(
-                        "block min-w-0 flex-1 overflow-hidden rounded-[6px] bg-bg-card outline-offset-2 transition-shadow focus-visible:outline-2 focus-visible:outline-primary",
+                        "relative block min-w-0 flex-1 overflow-hidden rounded-[6px] bg-bg-card outline-offset-2 transition-shadow focus-visible:outline-2 focus-visible:outline-primary",
                         ativo ? "ring-2 ring-primary" : "ring-1 ring-border hover:ring-border-strong",
                       )}
                     >
-                      {miniatura(s.indice)}
+                      <span className={cn("block", s.oculto && "opacity-35 grayscale")}>{miniatura(s.indice)}</span>
+                      {s.oculto ? (
+                        <span className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded-full bg-navy/85 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                          <EyeOff className="size-3" aria-hidden="true" />
+                          Oculto
+                        </span>
+                      ) : null}
                     </button>
                     {k === 0 ? (
                       <span className="absolute right-1 top-1 flex gap-1">
@@ -276,9 +282,10 @@ export interface SlideDaGrade {
   indice: number;
   rotulo: string;
   secaoId: string;
+  oculto?: boolean;
 }
 
-function CartaoDaGrade({ slide, selecionado, miniatura, onSelecionar, onAbrir }: { slide: SlideDaGrade; selecionado: boolean; miniatura: (indice: number) => ReactNode; onSelecionar: () => void; onAbrir: () => void }) {
+function CartaoDaGrade({ slide, selecionado, miniatura, onSelecionar, onAbrir, onOcultar }: { slide: SlideDaGrade; selecionado: boolean; miniatura: (indice: number) => ReactNode; onSelecionar: () => void; onAbrir: () => void; onOcultar: () => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: slide.chave });
   return (
     <li ref={setNodeRef} data-chave={slide.chave} style={{ transform: CSS.Translate.toString(transform), transition }} className={cn("group relative flex flex-col gap-1.5", isDragging && "z-10")}>
@@ -303,7 +310,22 @@ function CartaoDaGrade({ slide, selecionado, miniatura, onSelecionar, onAbrir }:
           isDragging && "shadow-[var(--shadow-elevated)]",
         )}
       >
-        <span className="pointer-events-none block">{miniatura(slide.indice)}</span>
+        <span className={cn("pointer-events-none block", slide.oculto && "opacity-35 grayscale")}>{miniatura(slide.indice)}</span>
+        {slide.oculto ? (
+          <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-navy/85 px-2 py-0.5 text-[11px] font-semibold text-white">
+            <EyeOff className="size-3.5" aria-hidden="true" />
+            Oculto
+          </span>
+        ) : null}
+      </button>
+      <button
+        type="button"
+        onClick={onOcultar}
+        aria-label={slide.oculto ? `Mostrar o slide ${slide.indice + 1} na apresentação` : `Ocultar só o slide ${slide.indice + 1}`}
+        title={slide.oculto ? "Mostrar na apresentação" : "Ocultar só este slide"}
+        className="absolute right-2 top-2 flex size-8 items-center justify-center rounded-[6px] bg-bg-card/95 text-text-light opacity-0 shadow-sm ring-1 ring-border transition-opacity hover:text-text focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary group-hover:opacity-100 pointer-coarse:opacity-100"
+      >
+        {slide.oculto ? <Eye className="size-4" aria-hidden="true" /> : <EyeOff className="size-4" aria-hidden="true" />}
       </button>
       <p className="flex min-w-0 items-baseline gap-2 px-0.5 text-xs text-text">
         <span className={cn("shrink-0 font-bold tabular-nums", selecionado ? "text-primary" : "text-text-light")}>{slide.indice + 1}</span>
@@ -333,8 +355,11 @@ export function GradeDeSlides({
   onMostrar,
   onMover,
   onVoltarOrdem,
+  onMostrarSlide,
 }: {
   slides: SlideDaGrade[];
+  /** Esconde ou mostra só um slide (chave). */
+  onMostrarSlide: (chave: string) => void;
   /** Seções ocultas ou sem slide agora. */
   foraDaApresentacao: { id: string; nome: string; ativo: boolean }[];
   chaveSelecionada: string | null;
@@ -362,7 +387,8 @@ export function GradeDeSlides({
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2.5">
         <h2 className="text-sm font-semibold text-text">Classificação de slides</h2>
         <p className="min-w-0 flex-1 text-xs text-text-light">
-          {slides.length} {slides.length === 1 ? "slide" : "slides"} · arraste um slide para mudar de lugar; clique duas vezes para abrir.
+          {slides.length} {slides.length === 1 ? "slide" : "slides"}
+          {slides.some((s) => s.oculto) ? ` (${slides.filter((s) => s.oculto).length} ${slides.filter((s) => s.oculto).length === 1 ? "oculto" : "ocultos"})` : ""} · arraste um slide para mudar de lugar; clique duas vezes para abrir.
         </p>
         {ordemPropria ? (
           <button type="button" onClick={onVoltarOrdem} className="inline-flex min-h-8 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-xs font-semibold text-primary hover:bg-primary-subtle" title="Os slides voltam a seguir a ordem das seções do roteiro">
@@ -393,7 +419,7 @@ export function GradeDeSlides({
           <SortableContext items={ids} strategy={rectSortingStrategy}>
             <ol className="grid gap-x-5 gap-y-6" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${TAMANHOS_DA_GRADE[tamanho]}px, 1fr))` }}>
               {slides.map((s) => (
-                <CartaoDaGrade key={s.chave} slide={s} selecionado={s.chave === chaveSelecionada} miniatura={miniatura} onSelecionar={() => onSelecionarSlide(s.indice)} onAbrir={() => onAbrir(s.indice)} />
+                <CartaoDaGrade key={s.chave} slide={s} selecionado={s.chave === chaveSelecionada} miniatura={miniatura} onSelecionar={() => onSelecionarSlide(s.indice)} onAbrir={() => onAbrir(s.indice)} onOcultar={() => onMostrarSlide(s.chave)} />
               ))}
             </ol>
           </SortableContext>

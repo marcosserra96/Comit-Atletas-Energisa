@@ -772,6 +772,8 @@ export default function ReuniaoResultadosPage() {
     [calculo, fotos, imagens, qrPresenca, semPermissao, qrApp, urlApp, presentes, sorteio.estado, tema, textos, enquetes, molduras, rascunho?.enquadramentos],
   );
   const renderNaApresentacao = useCallback((i: number, opcoes?: { passo?: number; aoVivo?: boolean; saindo?: boolean }) => renderSlide(i, false, opcoes ?? {}), [renderSlide]);
+  // Slides que vão ao telão, ao PDF e ao PowerPoint (os ocultos um a um ficam de fora).
+  const aVista = useMemo(() => calculo?.slides.flatMap((s, i) => (s.oculto ? [] : [i])) ?? [], [calculo]);
   const passosNaApresentacao = useCallback((i: number) => passosDoSlide(calculo?.slides[i], tema), [calculo, tema]);
 
   const rascunhoAtual = useRef(rascunho);
@@ -1058,7 +1060,7 @@ export default function ReuniaoResultadosPage() {
       id: sec.id,
       nome: nomeDe(sec),
       ativo: sec.ativo,
-      slides: (slides ?? []).flatMap((sl, i) => (sl.secaoId === sec.id ? [{ indice: i, chave: sl.chave, rotulo: sl.rotulo ?? "" }] : [])),
+      slides: (slides ?? []).flatMap((sl, i) => (sl.secaoId === sec.id ? [{ indice: i, chave: sl.chave, rotulo: sl.rotulo ?? "", oculto: sl.oculto }] : [])),
       quem: quemMaisEsta.filter((p) => p.secao === sec.id),
     }));
     if (!ordemPropria || !slides) return porSecao;
@@ -1072,7 +1074,7 @@ export default function ReuniaoResultadosPage() {
         ativo: true,
         slides: t.chaves.map((k) => {
           const i = slides.findIndex((x) => x.chave === k);
-          return { indice: i, chave: k, rotulo: slides[i]?.rotulo ?? "" };
+          return { indice: i, chave: k, rotulo: slides[i]?.rotulo ?? "", oculto: slides[i]?.oculto };
         }),
         quem: t.parte ? [] : (sec?.quem ?? []),
       };
@@ -1112,6 +1114,14 @@ export default function ReuniaoResultadosPage() {
     );
     const naturais = [...slides].sort((a, b) => (a.natural ?? 0) - (b.natural ?? 0)).map((s) => s.chave);
     atualizar({ ordemDosSlides: ehOrdemNatural(nova, naturais) ? [] : nova });
+  }
+  /** Esconde (ou mostra) só um slide: continua no editor, sai do telão, do PDF e do PowerPoint. */
+  function alternarSlideOculto(chave: string) {
+    if (!rascunho) return;
+    const atual = rascunho.slidesOcultos ?? [];
+    const oculto = atual.includes(chave);
+    atualizar({ slidesOcultos: oculto ? atual.filter((k) => k !== chave) : [...atual, chave] });
+    show("success", oculto ? "O slide voltou para a apresentação." : "Slide oculto: ele fica aqui no editor, mas não aparece no telão, no PDF nem no PowerPoint.");
   }
   /** Sobe ou desce o slide aberto uma posição (só ele). */
   function moverSlideAtual(d: -1 | 1) {
@@ -1309,16 +1319,16 @@ export default function ReuniaoResultadosPage() {
     setExportando(0);
     try {
       await new Promise((r) => setTimeout(r, 400));
-      // Um nó por slide, na mesma ordem (sem pular: o índice casa com o slide e as notas).
-      const nos = calculo.slides.map((_, i) => nosPdf.current[i]);
+      // Um nó por slide que vai à apresentação (os ocultos ficam de fora), na mesma ordem.
+      const nos = aVista.map((i) => nosPdf.current[i]);
       const { gerarPptxDosSlides } = await import("@/lib/pptxReuniao");
       await gerarPptxDosSlides({
-        slides: calculo.slides,
+        slides: aVista.map((i) => calculo.slides[i]),
         nos,
-        notas: notaDoSlide,
+        notas: (k) => notaDoSlide(aVista[k] ?? 0),
         animacoes: tema.animacoes,
         transicao: tema.transicao,
-        revelaNoClique: (i) => passosDoSlide(calculo.slides[i], tema) > 0,
+        revelaNoClique: (k) => passosDoSlide(calculo.slides[aVista[k] ?? 0], tema) > 0,
         titulo: rascunho.titulo,
         nomeArquivo: `reuniao-resultados-${slug(rascunho.periodo.nome)}-${rascunho.periodo.inicio.slice(0, 4)}.pptx`,
         onProgresso: setExportando,
@@ -1338,7 +1348,8 @@ export default function ReuniaoResultadosPage() {
     try {
       // Espera os slides fora da tela renderizarem (fotos e QR já em cache).
       await new Promise((r) => setTimeout(r, 400));
-      const nos = nosPdf.current.slice(0, calculo.slides.length).filter((n): n is HTMLDivElement => !!n);
+      // Os slides ocultos ficam de fora do PDF.
+      const nos = aVista.map((i) => nosPdf.current[i]).filter((n): n is HTMLDivElement => !!n);
       await gerarPdfDosSlides(nos, `reuniao-resultados-${slug(rascunho.periodo.nome)}-${rascunho.periodo.inicio.slice(0, 4)}.pdf`, setExportando);
       show("success", "PDF gerado.");
     } catch {
@@ -1697,7 +1708,13 @@ export default function ReuniaoResultadosPage() {
     return [
       { rotulo: "Novo slide", icone: <Plus />, onClick: () => setGaleria(true) },
       { rotulo: "Duplicar slide", icone: <Copy />, onClick: () => s && acoes.duplicar(s.id), disabled: !s || !acoes.podeDuplicar(s.id) },
-      { rotulo: s?.ativo === false ? "Mostrar slide" : "Ocultar slide", icone: s?.ativo === false ? <Eye /> : <EyeOff />, onClick: () => s && acoes.mostrar(s.id, !s.ativo), disabled: !s },
+      // Seção com vários slides: dá para esconder só este (os outros continuam).
+      ...(s?.ativo !== false && slideAtual && (slides ?? []).filter((x) => x.secaoId === slideAtual.secaoId).length > 1
+        ? [
+            { rotulo: slideAtual.oculto ? "Mostrar este slide" : "Ocultar só este slide", icone: slideAtual.oculto ? <Eye /> : <EyeOff />, onClick: () => alternarSlideOculto(slideAtual.chave) },
+            { rotulo: "Ocultar a seção inteira", icone: <EyeOff />, onClick: () => s && acoes.mostrar(s.id, false), disabled: !s },
+          ]
+        : [{ rotulo: s?.ativo === false ? "Mostrar slide" : slideAtual?.oculto ? "Mostrar este slide" : "Ocultar slide", icone: s?.ativo === false || slideAtual?.oculto ? <Eye /> : <EyeOff />, onClick: () => (slideAtual?.oculto ? alternarSlideOculto(slideAtual.chave) : s && acoes.mostrar(s.id, !s.ativo)), disabled: !s }]),
       { rotulo: "Excluir slide", icone: <Trash2 />, onClick: () => s && excluirSecao(s.id), disabled: !s || !acoes.podeRemover(s.id), perigo: true },
       "separador",
       // Só este slide (fora do bloco da seção): a apresentação passa a ter ordem própria.
@@ -2201,7 +2218,8 @@ export default function ReuniaoResultadosPage() {
 
       {vista === "grade" && calculo && rascunho ? (
         <GradeDeSlides
-          slides={calculo.slides.map((sl, i) => ({ chave: sl.chave, indice: i, rotulo: sl.rotulo ?? "", secaoId: sl.secaoId ?? sl.chave }))}
+          slides={calculo.slides.map((sl, i) => ({ chave: sl.chave, indice: i, rotulo: sl.rotulo ?? "", secaoId: sl.secaoId ?? sl.chave, oculto: sl.oculto }))}
+          onMostrarSlide={alternarSlideOculto}
           foraDaApresentacao={secoesDoPainel.filter((x) => x.slides.length === 0).map((x) => ({ id: x.secaoId ?? x.id, nome: x.nome, ativo: x.ativo }))}
           chaveSelecionada={slideAtual?.chave ?? null}
           ordemPropria={ordemPropria}
@@ -2356,6 +2374,15 @@ export default function ReuniaoResultadosPage() {
                     <span className="font-normal text-white/70">· clique ou Esc para parar</span>
                   </span>
                 </button>
+              ) : null}
+              {slideAtual?.oculto && !visualizando ? (
+                <div role="status" className="absolute bottom-3 left-3 z-20 flex items-center gap-1 rounded-full border border-border bg-bg-card py-1 pl-3 pr-1 text-sm shadow-[var(--shadow-elevated)]">
+                  <EyeOff className="size-4 shrink-0 text-text-light" aria-hidden="true" />
+                  <span className="whitespace-nowrap text-text-light">Oculto na apresentação</span>
+                  <button type="button" onClick={() => alternarSlideOculto(slideAtual.chave)} className="ml-1 min-h-8 whitespace-nowrap rounded-full px-3 text-sm font-semibold text-primary hover:bg-primary-subtle">
+                    Mostrar
+                  </button>
+                </div>
               ) : null}
               {mostrarAvisoDeIdeias && !sugestaoDeTabela && !visualizando && problemaDoSlide ? (
                 <div role="status" className="absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-bg-card py-1 pl-3.5 pr-1 text-sm shadow-[var(--shadow-elevated)]">
@@ -2643,19 +2670,20 @@ export default function ReuniaoResultadosPage() {
 
       {apresentando !== null && calculo ? (
         <Apresentador
-          total={total}
-          inicial={apresentando}
-          renderSlide={renderNaApresentacao}
-          passos={passosNaApresentacao}
+          total={aVista.length}
+          // Começando de um slide oculto: o próximo que aparece.
+          inicial={Math.max(0, aVista.findIndex((i) => i >= apresentando))}
+          renderSlide={(k, o) => renderNaApresentacao(aVista[k] ?? 0, o)}
+          passos={(k) => passosNaApresentacao(aVista[k] ?? 0)}
           transicao={tema.transicao}
           velocidade={FATOR_VELOCIDADE[tema.velocidade]}
-          secao={secaoDoSlide}
+          secao={(k) => secaoDoSlide(aVista[k] ?? 0)}
           minutosPlanejados={minutosPlanejados}
           onFechar={() => setApresentando(null)}
-          rotulo={(i) => calculo?.slides[i]?.rotulo ?? ""}
-          nota={notaDoSlide}
-          onNota={mudarNota}
-          acao={acaoDoSlide}
+          rotulo={(k) => calculo?.slides[aVista[k] ?? 0]?.rotulo ?? ""}
+          nota={(k) => notaDoSlide(aVista[k] ?? 0)}
+          onNota={(k, t) => mudarNota(aVista[k] ?? 0, t)}
+          acao={(k) => acaoDoSlide(aVista[k] ?? 0)}
         />
       ) : null}
 
