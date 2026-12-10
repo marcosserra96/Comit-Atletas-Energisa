@@ -5,6 +5,7 @@
  *
  * Tudo aqui é puro: a tela carrega os dados e chama estas funções.
  */
+import { aplicarOrdem } from "@/lib/ordemDosSlides";
 import { textoSemMarcas } from "@/lib/textoRico";
 import { calcularResultadosRanking } from "@/lib/rankingPeriods";
 import { idDoAtleta, valeNoPeriodo, type AtletaNaModalidade } from "@/lib/modalidade";
@@ -301,6 +302,11 @@ export interface ReuniaoResultadosDoc {
   contagem?: { minutos: number };
   /** Camada livre dos slides prontos (chave do slide → elementos e partes escondidas). */
   camadas?: Record<string, CamadaDoSlide>;
+  /**
+   * Ordem própria dos slides (chaves), quando o comitê muda um slide de lugar
+   * sozinho, fora do bloco da seção. Vazio: os slides seguem as seções.
+   */
+  ordemDosSlides?: string[];
   atualizadoEm?: string | null;
   atualizadoPorNome?: string | null;
 }
@@ -532,6 +538,11 @@ export function duplicarReuniao(
     notas: remapear(origem.notas),
     // A foto de cada atleta é a mesma na próxima reunião: o enquadramento vai junto.
     ...(origem.enquadramentos ? { enquadramentos: origem.enquadramentos } : {}),
+    // A ordem própria dos slides também usa as chaves (que começam pelo id da seção).
+    ordemDosSlides: (origem.ordemDosSlides ?? []).flatMap((chave) => {
+      const secao = origem.secoes.find((s) => chave === s.id || chave.startsWith(`${s.id}-`));
+      return secao ? [`${deParaSecao.get(secao.id)}${chave.slice(secao.id.length)}`] : [];
+    }),
     // Camadas: a chave do slide começa pelo id da seção, que mudou na cópia.
     camadas: Object.fromEntries(
       Object.entries(origem.camadas ?? {}).flatMap(([chave, c]) => {
@@ -866,6 +877,10 @@ export function validarReuniao(entrada: unknown): { erro: string } | { dados: Om
       excluidos: ids(e.excluidos),
       enquadramentos: enquadramentosValidos(e.enquadramentos),
       camadas: validarCamadas(e.camadas),
+      ordemDosSlides: (Array.isArray(e.ordemDosSlides) ? e.ordemDosSlides : [])
+        .filter((k: unknown): k is string => typeof k === "string" && k.length > 0 && k.length <= 160)
+        .filter((k: string, i: number, a: string[]) => a.indexOf(k) === i)
+        .slice(0, 500),
       ...(() => {
         const ate = typeof e.numerosAte === "string" && !Number.isNaN(Date.parse(e.numerosAte)) ? new Date(e.numerosAte).toISOString() : null;
         return { numerosAte: ate, numerosFechadosPorNome: ate && typeof e.numerosFechadosPorNome === "string" ? e.numerosFechadosPorNome.slice(0, 80) : null };
@@ -1190,6 +1205,8 @@ export type SlideDef = (
   extras?: ExtrasDoSlide;
   /** Nome curto do slide na lista de miniaturas ("Premiação · Corrida"). */
   rotulo?: string;
+  /** Posição que o slide teria seguindo só a ordem das seções. */
+  natural?: number;
 };
 
 /** O que o comitê acrescentou a um slide pronto, já com os números do dia. */
@@ -1601,7 +1618,7 @@ export function periodoDoAnoAte(trimestres: readonly { inicio: string; fim: stri
 
 /** Junta a configuração da reunião com os números e devolve os slides, em ordem. */
 export function montarRoteiro(params: {
-  reuniao: Pick<ReuniaoResultadosDoc, "periodo" | "secoes" | "livres"> & Partial<Pick<ReuniaoResultadosDoc, "textos" | "contagem" | "premios">>;
+  reuniao: Pick<ReuniaoResultadosDoc, "periodo" | "secoes" | "livres"> & Partial<Pick<ReuniaoResultadosDoc, "textos" | "contagem" | "premios" | "ordemDosSlides">>;
   corrida: ResultadoEquipe;
   bicicleta: ResultadoEquipe;
   novos: NovoAtletaSlide[];
@@ -1856,6 +1873,16 @@ export function montarRoteiro(params: {
     }
     const base = nomeDaSecao(secao, livres.get(secao.id), premios.get(secao.id));
     for (let j = inicio; j < slides.length; j++) slides[j] = { ...slides[j], secaoId: k, rotulo: rotuloDoSlide(slides[j], base) };
+  }
+  // Ordem própria do comitê (slide a slide), completada pelos slides novos.
+  slides.forEach((s, i) => (s.natural = i));
+  if (reuniao.ordemDosSlides?.length) {
+    const porChave = new Map(slides.map((s) => [s.chave, s]));
+    const ordem = aplicarOrdem(
+      slides.map((s) => s.chave),
+      reuniao.ordemDosSlides,
+    );
+    slides.splice(0, slides.length, ...ordem.map((k) => porChave.get(k)!));
   }
   if (params.camadas) {
     const numeros = (b: { corrida: ResultadoEquipe; bicicleta: ResultadoEquipe }) => ({ corrida: b.corrida, bicicleta: b.bicicleta });
