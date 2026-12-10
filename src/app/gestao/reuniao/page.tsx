@@ -39,6 +39,7 @@ import { calcularPremio, detalhesDosAtletas, type ResultadoPremio } from "@/lib/
 import { useFotosAtletas } from "@/lib/fotos";
 import { useQrDataUrl } from "@/lib/useQrDataUrl";
 import { itensCarregados, useRetrospectivasGuardadas } from "@/lib/retrospectivaFotos";
+import { useVideosLocaisQueFaltam } from "@/lib/videosLocais";
 import { buscaCombina } from "@/lib/semelhancaNome";
 import { horarioDoEvento } from "@/lib/eventos";
 import { formatShortDate, plural } from "@/lib/format";
@@ -1143,6 +1144,16 @@ export default function ReuniaoResultadosPage() {
     [rascunho?.livres, rascunho?.secoes],
   );
   const versaoRetro = useRetrospectivasGuardadas(useMemo(() => retrospectivas.map((x) => x.id), [retrospectivas]));
+  // Vídeos escolhidos no computador: só tocam no computador onde estão guardados.
+  const videosLocais = useMemo(() => {
+    const ativos = new Set((rascunho?.secoes ?? []).filter((x) => x.ativo).map((x) => x.id));
+    const todos = [
+      ...(rascunho?.livres ?? []).filter((l) => ativos.has(l.id)).flatMap((l) => l.elementos ?? []),
+      ...Object.values(rascunho?.camadas ?? {}).flatMap((c) => c.elementos ?? []),
+    ];
+    return todos.flatMap((e) => (e.tipo === "video" && e.fonte === "local" && e.videoId ? [{ id: e.videoId, nome: e.titulo }] : []));
+  }, [rascunho?.livres, rascunho?.secoes, rascunho?.camadas]);
+  const videosQueFaltam = useVideosLocaisQueFaltam(useMemo(() => videosLocais.map((v) => v.id), [videosLocais]));
 
   const verificacoes = useMemo(() => {
     if (!calculo || !rascunho || !dados.eventos || !dados.lancamentos) return null;
@@ -1172,11 +1183,20 @@ export default function ReuniaoResultadosPage() {
         detalhe: "As fotos não vão para o portal: escolha a pasta no slide, neste computador, antes de apresentar. Depois disso elas ficam guardadas aqui, mesmo recarregando a página.",
       });
     }
+    if (videosQueFaltam.length) {
+      const nomes = videosLocais.filter((v) => videosQueFaltam.includes(v.id)).map((v) => `“${v.nome || "sem nome"}”`);
+      lista.push({
+        id: "videos-locais",
+        nivel: "atencao",
+        texto: videosQueFaltam.length === 1 ? `O vídeo ${nomes[0]} não está neste computador` : `${videosQueFaltam.length} vídeos não estão neste computador`,
+        detalhe: `Vídeos escolhidos no computador ficam só no navegador onde foram escolhidos. Para tocar aqui, selecione o vídeo no slide e use Trocar vídeo › Escolher arquivo.${videosQueFaltam.length > 1 ? ` Faltam: ${nomes.join(", ")}.` : ""}`,
+      });
+    }
     // Números fechados não mudam até o comitê atualizar: o aviso de "período correndo" não vale.
     return rascunho.numerosAte ? lista.filter((v) => v.id !== "periodo") : lista;
     // versaoRetro: recalcula quando as fotos da retrospectiva chegam ou saem.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calculo, rascunho, dados.eventos, dados.lancamentos, hoje, podeEnquete, retrospectivas, versaoRetro]);
+  }, [calculo, rascunho, dados.eventos, dados.lancamentos, hoje, podeEnquete, retrospectivas, versaoRetro, videosQueFaltam, videosLocais]);
 
   /** O que entrou depois do fechamento dos números (null = números ao vivo). */
   const mudancas = useMemo(
@@ -2486,6 +2506,11 @@ export default function ReuniaoResultadosPage() {
             rotulo={ferramentas.pedindoVideo.id ? "Trocar o vídeo" : "Inserir vídeo"}
             onInserir={async (url) => {
               const problema = await ferramentas.inserirVideo(url, ferramentas.pedindoVideo?.id ?? undefined);
+              if (!problema) ferramentas.setPedindoVideo(null);
+              return problema;
+            }}
+            onArquivo={async (arquivo) => {
+              const problema = await ferramentas.inserirVideoLocal(arquivo, ferramentas.pedindoVideo?.id ?? undefined);
               if (!problema) ferramentas.setPedindoVideo(null);
               return problema;
             }}
