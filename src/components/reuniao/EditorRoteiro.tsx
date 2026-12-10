@@ -36,6 +36,7 @@ import { Modal } from "@/components/ui/Modal";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
+import { MAX_SORTEADOS, ehPadrao, validarConfigSorteio, type ConfigSorteio } from "@/lib/sorteio";
 import { TextField } from "@/components/ui/TextField";
 
 export type Roteiro = Pick<ReuniaoResultadosDoc, "secoes" | "livres"> & Partial<Pick<ReuniaoResultadosDoc, "textos" | "tempos" | "contagem" | "premios" | "tema">>;
@@ -115,6 +116,114 @@ const OPCOES_DETALHE: { rotulo: string; d: DetalheDoPodio }[] = [
 const mesmoDetalhe = (a: DetalheDoPodio, b: DetalheDoPodio) => a.medida === b.medida && a.exibir === b.exibir;
 
 /** Premiação: o que o pódio comum mostra além dos pontos (como no pódio com critérios). */
+/** Opções do sorteio: quem concorre, quantos saem e se separa por sexo ou equipe. */
+function ConfigDoSorteio({ valor, onChange }: { valor: ConfigSorteio; onChange: (c: ConfigSorteio) => void }) {
+  const m = (c: Partial<ConfigSorteio>) => onChange({ ...valor, ...c });
+  const campo = "h-9 rounded-[var(--radius-sm)] border border-border bg-bg px-2 text-sm text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/15";
+  const separado = valor.separar !== "nao";
+  return (
+    <fieldset className="col-span-full flex flex-col gap-4 rounded-[var(--radius)] border border-border p-3.5">
+      <legend className="px-1 text-sm font-semibold text-text">Como é o sorteio</legend>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-medium text-text">Quem concorre</span>
+        <SegmentedControl
+          value={valor.publico}
+          onChange={(v) => m({ publico: v as ConfigSorteio["publico"] })}
+          className="w-full [&>button]:flex-1"
+          options={[
+            { value: "presentes", label: "Quem registrou presença" },
+            { value: "ativos", label: "Todos os atletas ativos" },
+          ]}
+        />
+      </div>
+      <div className="grid gap-4">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-text">Equipe</span>
+          <SegmentedControl
+            value={valor.equipe}
+            onChange={(v) => m({ equipe: v as ConfigSorteio["equipe"] })}
+            className="w-full [&>button]:flex-1"
+            options={[
+              { value: "todas", label: "Todas" },
+              { value: "corrida", label: "Corrida" },
+              { value: "bicicleta", label: "Bike" },
+            ]}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-text">Sexo</span>
+          <SegmentedControl
+            value={valor.sexo}
+            onChange={(v) => m({ sexo: v as ConfigSorteio["sexo"] })}
+            className="w-full [&>button]:flex-1"
+            options={[
+              { value: "todos", label: "Todos" },
+              { value: "F", label: "Mulheres" },
+              { value: "M", label: "Homens" },
+            ]}
+          />
+        </div>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-medium text-text">Separar o sorteio</span>
+        <SegmentedControl
+          value={valor.separar}
+          onChange={(v) => m({ separar: v as ConfigSorteio["separar"], quantidade: v !== "nao" && valor.quantidade == null ? 1 : valor.quantidade })}
+          className="w-full [&>button]:flex-1"
+          options={[
+            { value: "nao", label: "Não separar" },
+            { value: "sexo", label: "Por sexo" },
+            { value: "equipe", label: "Por equipe" },
+          ]}
+        />
+        <p className="text-xs text-text-light">
+          {valor.separar === "sexo"
+            ? "Sorteia a mesma quantidade de mulheres e de homens, um de cada vez, alternando."
+            : valor.separar === "equipe"
+              ? "Sorteia a mesma quantidade na Corrida e na Bike, um de cada vez, alternando."
+              : "Todos concorrem juntos."}
+        </p>
+      </div>
+      <div className="grid gap-4">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="sorteio-quantidade" className="text-sm font-medium text-text">
+            {separado ? "Pessoas sorteadas em cada grupo" : "Pessoas sorteadas"}
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id="sorteio-quantidade"
+              type="number"
+              min={1}
+              max={MAX_SORTEADOS}
+              value={valor.quantidade ?? ""}
+              placeholder="Sem limite"
+              onChange={(e) => m({ quantidade: e.target.value ? Math.min(MAX_SORTEADOS, Math.max(1, Number(e.target.value) || 1)) : separado ? 1 : null })}
+              className={cn(campo, "w-28 tabular-nums")}
+            />
+            <span className="text-xs text-text-light">{valor.quantidade == null ? "Sorteia enquanto você quiser" : "Depois disso o botão encerra"}</span>
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="sorteio-minimo" className="text-sm font-medium text-text">
+            Mínimo de treinos no período
+          </label>
+          <div className="flex items-center gap-2">
+            <input id="sorteio-minimo" type="number" min={0} max={300} value={valor.minimoTreinos || ""} placeholder="Sem mínimo" onChange={(e) => m({ minimoTreinos: Math.max(0, Math.min(300, Number(e.target.value) || 0)) })} className={cn(campo, "w-28 tabular-nums")} />
+            <span className="text-xs text-text-light">Premia quem treinou</span>
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="sorteio-premio" className="text-sm font-medium text-text">
+          Prêmio <span className="font-normal text-text-light">(opcional, aparece no slide)</span>
+        </label>
+        <input id="sorteio-premio" value={valor.premio} maxLength={60} placeholder="Ex.: Kit de corrida" onChange={(e) => m({ premio: e.target.value })} className={cn(campo, "w-full")} />
+      </div>
+      {separado ? <p className="text-xs text-text-light">Quem não tem sexo cadastrado (ou marcou “Outro”) não entra no sorteio separado por sexo.</p> : null}
+    </fieldset>
+  );
+}
+
 function DetalhesDoPodioNoEditor({ secao, onChange }: { secao: SecaoReuniao; onChange: (d: NonNullable<SecaoReuniao["detalhesPodio"]>) => void }) {
   // Sem escolha ainda: o pódio mostra treinos e km.
   const atual = secao.detalhesPodio ?? { criterio: false, dados: [OPCOES_DETALHE[0].d, OPCOES_DETALHE[1].d] };
@@ -234,6 +343,7 @@ function EditorSecao({
         </div>
       ) : null}
       {secao.tipo === "premiacao" ? <DetalhesDoPodioNoEditor secao={secao} onChange={(detalhesPodio) => mudarSecao({ detalhesPodio })} /> : null}
+      {secao.tipo === "sorteio" ? <ConfigDoSorteio valor={validarConfigSorteio(secao.sorteio)} onChange={(c) => mudarSecao({ sorteio: ehPadrao(c) ? undefined : c })} /> : null}
       <CamposDeTextoDoSlide campos={campos} roteiro={roteiro} onChange={onChange} titulo="Textos do slide" />
       {secao.tipo === "destaques" ? (
         <CamposDeTextoDoSlide

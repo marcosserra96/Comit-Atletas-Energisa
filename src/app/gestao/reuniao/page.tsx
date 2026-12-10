@@ -25,6 +25,7 @@ import { BotaoDaFaixa, FaixaDeOpcoes, GrupoDaFaixa, SeparadorDaFaixa } from "@/c
 import { GradeDeSlides, PainelDeSlides, QuemEsta, type SecaoDoPainel } from "@/components/reuniao/PainelDeSlides";
 import { ehOrdemNatural, moverNaLista, secoesNaOrdem, trechosDaOrdem } from "@/lib/ordemDosSlides";
 import { useSorteio } from "@/components/reuniao/useSorteio";
+import { gruposDoSorteio, participantesDoSorteio, proximaRodada, resumoDoSorteio, validarConfigSorteio } from "@/lib/sorteio";
 import { useEnquetes } from "@/components/reuniao/useEnquetes";
 import { DURACAO_ENQUETE_MS, pesquisaDaEnquete } from "@/lib/enquete";
 import { TemaNaFaixa } from "@/components/reuniao/TemaApresentacao";
@@ -686,8 +687,44 @@ export default function ReuniaoResultadosPage() {
   }, [dados, rascunho, evento, hojeReal, desafios, diasTreino, analiseNoSlide]);
 
   const presentes = usePresentesNaReuniao(evento?.id ?? null);
-  const presentesSorteio = useMemo(() => presentes?.map((p) => ({ id: p.atletaId, nome: p.nome, equipe: p.equipe })) ?? null, [presentes]);
+  // Sorteio: quem concorre e como (configurado nas opções do slide de sorteio).
+  const configSorteio = useMemo(() => validarConfigSorteio(rascunho?.secoes.find((s) => s.tipo === "sorteio")?.sorteio), [rascunho?.secoes]);
+  const presentesSorteio = useMemo(() => {
+    const atletas = dados.atletas ?? [];
+    const porId = new Map(atletas.map((a) => [a.id, a]));
+    const base =
+      configSorteio.publico === "ativos"
+        ? atletas.filter((a) => a.ativo && a.visivelNasListas !== false).map((a) => ({ id: a.id, nome: a.nome, equipe: a.equipe, sexo: a.sexo }))
+        : presentes
+          ? presentes.map((p) => ({ id: p.atletaId, nome: p.nome, equipe: p.equipe, sexo: porId.get(p.atletaId)?.sexo }))
+          : null;
+    if (!base) return null;
+    const treinos = new Map([...(calculo?.corrida.ranking ?? []), ...(calculo?.bicicleta.ranking ?? [])].map((l) => [l.id, l.treinos]));
+    return participantesDoSorteio(configSorteio, base, treinos);
+  }, [configSorteio, presentes, dados.atletas, calculo]);
   const sorteio = useSorteio(presentesSorteio, evento?.id ?? null);
+  const rodadaDoSorteio = useMemo(() => proximaRodada(configSorteio, presentesSorteio ?? [], sorteio.estado.ganhadores), [configSorteio, presentesSorteio, sorteio.estado.ganhadores]);
+  // O que o slide mostra: quem concorre, prêmio, quantos já saíram, o grupo da vez e o grupo de cada ganhador.
+  const estadoDoSorteio = useMemo(() => {
+    const r = rodadaDoSorteio;
+    const separado = configSorteio.separar !== "nao";
+    const detalhe = [
+      configSorteio.premio ? `Prêmio: ${configSorteio.premio}` : "",
+      r.total != null ? `${r.sorteados.length} de ${r.total} ${r.total === 1 ? "sorteado" : "sorteados"}` : "",
+      separado && !r.encerrado && r.grupo ? `Agora: ${r.grupo.rotulo}` : "",
+      r.encerrado && r.sorteados.length ? "Sorteio encerrado" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const rotulos = Object.fromEntries(gruposDoSorteio(configSorteio).map((g) => [g.id, g.rotulo]));
+    return {
+      ...sorteio.estado,
+      resumo: resumoDoSorteio(configSorteio, presentesSorteio?.length ?? 0),
+      publico: configSorteio.publico,
+      detalhe: detalhe || null,
+      grupoDe: separado ? Object.fromEntries(r.sorteados.map((s) => [s.id, rotulos[s.grupo] ?? ""])) : {},
+    };
+  }, [sorteio.estado, rodadaDoSorteio, configSorteio, presentesSorteio]);
   const listaEnquetes = useMemo(
     () => (calculo?.slides ?? []).flatMap((sl) => (sl.tipo === "enquete" && sl.pesquisaId ? [{ pesquisaId: sl.pesquisaId, opcoes: sl.opcoes }] : [])),
     [calculo],
@@ -753,7 +790,7 @@ export default function ReuniaoResultadosPage() {
           qrApp={qrApp}
           urlApp={urlApp}
           presentes={paraPdf ? null : (presentes?.length ?? null)}
-          sorteio={paraPdf ? undefined : sorteio.estado}
+          sorteio={paraPdf ? undefined : estadoDoSorteio}
           tema={tema}
           moldura={molduras[i]}
           enquadramentos={rascunho?.enquadramentos}
@@ -769,7 +806,7 @@ export default function ReuniaoResultadosPage() {
           mostrarOcultos={mostrarOcultos}
         />
       ) : null,
-    [calculo, fotos, imagens, qrPresenca, semPermissao, qrApp, urlApp, presentes, sorteio.estado, tema, textos, enquetes, molduras, rascunho?.enquadramentos],
+    [calculo, fotos, imagens, qrPresenca, semPermissao, qrApp, urlApp, presentes, estadoDoSorteio, tema, textos, enquetes, molduras, rascunho?.enquadramentos],
   );
   const renderNaApresentacao = useCallback((i: number, opcoes?: { passo?: number; aoVivo?: boolean; saindo?: boolean }) => renderSlide(i, false, opcoes ?? {}), [renderSlide]);
   // Slides que vão ao telão, ao PDF e ao PowerPoint (os ocultos um a um ficam de fora).
@@ -1422,10 +1459,12 @@ export default function ReuniaoResultadosPage() {
       return { rotulo: "Reabrir votação", executar: () => void mudarFimDaEnquete(sl.pesquisaId!, new Date(Date.now() + DURACAO_ENQUETE_MS)) };
     }
     if (sl?.tipo !== "sorteio") return null;
+    const r = rodadaDoSorteio;
+    if (r.encerrado) return { rotulo: r.sorteados.length ? "Sorteio encerrado" : "Ninguém para sortear", executar: () => undefined, desabilitado: true };
     return {
-      rotulo: sorteio.estado.ganhadores.length ? "Sortear de novo" : "Sortear",
-      executar: sorteio.sortear,
-      desabilitado: sorteio.girando || sorteio.elegiveis === 0,
+      rotulo: configSorteio.separar !== "nao" && r.grupo ? `Sortear · ${r.grupo.rotulo}` : sorteio.estado.ganhadores.length ? "Sortear de novo" : "Sortear",
+      executar: () => sorteio.sortear(r.elegiveis),
+      desabilitado: sorteio.girando || r.elegiveis.length === 0,
     };
   }
 

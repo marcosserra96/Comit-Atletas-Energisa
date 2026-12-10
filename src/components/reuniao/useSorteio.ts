@@ -47,15 +47,17 @@ export function useSorteio(presentes: readonly PresenteSorteio[] | null, chave: 
   const lista = useMemo(() => presentes ?? [], [presentes]);
   const elegiveis = useMemo(() => lista.filter((p) => !atual.ganhadores.includes(p.id)), [lista, atual.ganhadores]);
 
-  const sortear = useCallback(() => {
-    if (atual.girando || elegiveis.length === 0) return;
-    const ganhador = sortearEntre(elegiveis, aleatorio);
+  /** Sorteia um entre `daVez` (o grupo da rodada, pela configuração) ou entre todos os que ainda não ganharam. */
+  const sortear = useCallback((daVez?: readonly PresenteSorteio[]) => {
+    const candidatos = daVez ? daVez.filter((p) => !atual.ganhadores.includes(p.id)) : elegiveis;
+    if (atual.girando || candidatos.length === 0) return;
+    const ganhador = sortearEntre(candidatos, aleatorio);
     if (!ganhador) return;
     limpar();
     const revelar = () =>
       setEstado((e) => (e.chave !== chave ? e : { ...e, ganhadores: [...e.ganhadores, ganhador.id], girando: null, revelado: ganhador.id }));
     const reduzir = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (reduzir || elegiveis.length === 1) {
+    if (reduzir || candidatos.length === 1) {
       revelar();
       return;
     }
@@ -64,13 +66,13 @@ export function useSorteio(presentes: readonly PresenteSorteio[] | null, chave: 
     const passos = 22;
     for (let i = 0; i < passos; i++) {
       decorrido += 60 + Math.round((i / passos) ** 2 * 320);
-      const nome = elegiveis[Math.floor(aleatorio() * elegiveis.length)].nome;
+      const nome = candidatos[Math.floor(aleatorio() * candidatos.length)].nome;
       timers.current.push(
         window.setTimeout(() => setEstado((e) => (e.chave !== chave ? e : { ...e, girando: nome })), decorrido),
       );
     }
     timers.current.push(window.setTimeout(revelar, decorrido + 420));
-  }, [atual.girando, elegiveis, chave, limpar]);
+  }, [atual.girando, atual.ganhadores, elegiveis, chave, limpar]);
 
   const recomecar = useCallback(() => {
     limpar();

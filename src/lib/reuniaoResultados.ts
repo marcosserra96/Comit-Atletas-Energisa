@@ -5,6 +5,7 @@
  *
  * Tudo aqui é puro: a tela carrega os dados e chama estas funções.
  */
+import { ehPadrao, validarConfigSorteio, type ConfigSorteio } from "@/lib/sorteio";
 import { aplicarOrdem } from "@/lib/ordemDosSlides";
 import { textoSemMarcas } from "@/lib/textoRico";
 import { calcularResultadosRanking } from "@/lib/rankingPeriods";
@@ -73,6 +74,8 @@ export interface SecaoReuniao {
   revelar?: RevelarDestaques;
   /** Premiação: o que aparece no pódio além dos pontos (sem valor, treinos e km). */
   detalhesPodio?: { criterio: boolean; dados: DetalheDoPodio[] };
+  /** Sorteio: quem concorre, quantos saem, separado por sexo ou equipe. Sem valor, o padrão. */
+  sorteio?: ConfigSorteio;
 }
 
 /**
@@ -874,6 +877,7 @@ export function validarReuniao(entrada: unknown): { erro: string } | { dados: Om
       ...(s.tipo === "premiacao" && s.detalhesPodio && typeof s.detalhesPodio === "object"
         ? { detalhesPodio: { criterio: s.detalhesPodio.criterio === true, dados: validarDetalhes(s.detalhesPodio.dados) } }
         : {}),
+      ...(s.tipo === "sorteio" && s.sorteio && !ehPadrao(validarConfigSorteio(s.sorteio)) ? { sorteio: validarConfigSorteio(s.sorteio) } : {}),
     }));
   if (secoes.length === 0) return { erro: "A reunião precisa de ao menos um slide." };
   const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length < 200).slice(0, 300) : []);
@@ -2071,7 +2075,9 @@ export function verificarAntesDeApresentar(params: {
     out.push({ id: "enquete", nivel: "atencao", texto: "Você não pode abrir a votação", detalhe: "A enquete usa as Pesquisas do portal: peça a um administrador a permissão Pesquisas ou apresente com quem tem." });
   }
 
-  if (ativa("sorteio") && !reuniao.eventoId) {
+  // Sorteio entre todos os atletas ativos não precisa do QR de presença.
+  const sorteioPorPresenca = reuniao.secoes.some((x) => x.tipo === "sorteio" && x.ativo && validarConfigSorteio(x.sorteio).publico === "presentes");
+  if (ativa("sorteio") && sorteioPorPresenca && !reuniao.eventoId) {
     out.push({
       id: "sorteio",
       nivel: "atencao",
