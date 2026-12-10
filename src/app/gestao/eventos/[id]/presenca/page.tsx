@@ -98,6 +98,7 @@ export default function PresencaReuniaoPage() {
   const [presencas, setPresencas] = useState<HistoricoPontoDoc[]>([]);
   const [config, setConfig] = useState<CheckinReuniao | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [salvandoPontos, setSalvandoPontos] = useState(false);
   const [telaCheia, setTelaCheia] = useState(false);
   const [trocandoCodigo, setTrocandoCodigo] = useState(false);
   const [removendo, setRemovendo] = useState<HistoricoPontoDoc | null>(null);
@@ -212,6 +213,46 @@ export default function PresencaReuniaoPage() {
       show("error", "Não foi possível salvar agora.");
     } finally {
       setSalvando(false);
+    }
+  }
+
+  /**
+   * Reunião sem pontos (ex.: depois do fechamento do ano): a presença continua
+   * valendo, mas não soma. Ao ligar, quem já registrou tem os pontos tirados
+   * (e o total do atleta volta ao que era).
+   */
+  async function definirSemPontos(valor: boolean) {
+    setSalvandoPontos(true);
+    try {
+      await updateDoc(doc(db, "agenda_eventos", id), { semPontos: valor, atualizadoEm: serverTimestamp() });
+      const comPontos = valor ? presencas.filter((p) => !p.estornado && p.pontos > 0) : [];
+      for (let i = 0; i < comPontos.length; i += 150) {
+        const batch = writeBatch(db);
+        for (const p of comPontos.slice(i, i + 150)) {
+          batch.update(doc(db, "historico_pontos", p.id), {
+            pontos: 0,
+            regraDesc: p.regraDesc.endsWith("(sem pontos)") ? p.regraDesc : `${p.regraDesc} (sem pontos)`,
+            editadoEm: serverTimestamp(),
+            editadoPor: uid,
+          });
+          batch.update(doc(db, "atletas", p.atletaId), { pontuacaoTotal: increment(-p.pontos), atualizadoEm: serverTimestamp() });
+          batch.set(atletaPublicoRef(p.atletaId), { pontuacaoTotal: increment(-p.pontos) }, { merge: true });
+        }
+        await batch.commit();
+      }
+      if (comPontos.length) await atualizarRankingAutomaticamente(comPontos.map((p) => p.atletaId), "presenca_sem_pontos");
+      show(
+        "success",
+        valor
+          ? comPontos.length
+            ? `Reunião sem pontos. ${plural(comPontos.length, "presença que já tinha pontos ficou", "presenças que já tinham pontos ficaram")} com 0.`
+            : "Reunião sem pontos: as presenças ficam registradas, sem somar."
+          : "As próximas presenças desta reunião voltam a somar pontos.",
+      );
+    } catch {
+      show("error", "Não foi possível mudar agora. Tente de novo.");
+    } finally {
+      setSalvandoPontos(false);
     }
   }
 
@@ -401,6 +442,28 @@ export default function PresencaReuniaoPage() {
               </Button>
             </div>
           </Card>
+
+          {reuniao ? (
+            <Card className="flex flex-col gap-3">
+              <h2 className="font-bold text-text">Pontos desta reunião</h2>
+              <label className="flex cursor-pointer items-start gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={!!evento.semPontos}
+                  disabled={salvandoPontos || !podeRegistrar}
+                  onChange={(e) => void definirSemPontos(e.target.checked)}
+                  className="mt-0.5 size-5 shrink-0 rounded border-border accent-primary"
+                />
+                <span>
+                  <span className="font-semibold text-text">Presença sem pontos</span>
+                  <span className="block text-xs text-text-light">
+                    A presença fica registrada (contador, sorteio, histórico), mas não soma no ranking. Use, por exemplo, numa reunião depois do fechamento do ano.
+                    {evento.semPontos ? " Quem registrar agora entra com 0 ponto." : " Ao ligar, quem já registrou fica com 0."}
+                  </span>
+                </span>
+              </label>
+            </Card>
+          ) : null}
 
           <Card className="flex flex-col gap-3 p-0">
             <div className="flex items-center justify-between gap-2 px-5 pt-5">

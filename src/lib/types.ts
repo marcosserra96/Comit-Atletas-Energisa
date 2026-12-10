@@ -248,6 +248,12 @@ export interface EventoDoc {
   coordenadas?: { lat: number; lng: number } | null;
   /** Reunião: confirmação de presença pelo app (QR code ou código). */
   checkin?: CheckinReuniao;
+  /**
+   * Reunião: a presença fica registrada (contador, sorteio, histórico), mas
+   * não soma pontos. Ex.: reunião depois do fechamento do ano, para não mudar
+   * o resultado.
+   */
+  semPontos?: boolean;
   criadoEm: unknown;
   criadoPor: string;
   atualizadoEm?: unknown;
