@@ -94,6 +94,7 @@ import { MenuDeContexto, type ItemDoMenu, type MenuAberto } from "@/components/r
 import { CamadaDeEdicao, colarNoSlide, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PainelDeSelecao, ParteSelecionada, PropriedadesDoElemento, parteNoPonto, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
 import { PainelDeIdeias } from "@/components/reuniao/IdeiasDeDesign";
 import { EditorDeTabela } from "@/components/reuniao/EditorDeTabela";
+import { InserirVideo } from "@/components/reuniao/InserirVideo";
 import { ideiaDaProposta, ideiasDeDesign, problemasDeDesign, type Ideia } from "@/lib/ideiasDeDesign";
 import { AbaAnimacoes, AbaDaParte, BarraFlutuante, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar, GrupoTamanhoDaParte } from "@/components/reuniao/FaixaDoElemento";
 import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
@@ -756,6 +757,7 @@ export default function ReuniaoResultadosPage() {
           enquadramentos={rascunho?.enquadramentos}
           passo={aoVivo && (tema.revelarPodio || calculo.slides[i].tipo === "destaques" || calculo.slides[i].tipo === "personalizado") ? aoVivo.passo : undefined}
           animar={!!aoVivo?.aoVivo && !aoVivo.saindo && tema.animacoes}
+          tocarVideos={!!aoVivo?.aoVivo && !aoVivo.saindo}
           aoVivo={!!aoVivo?.aoVivo}
           textos={textos}
           enquetes={enquetes}
@@ -2473,6 +2475,21 @@ export default function ReuniaoResultadosPage() {
             rotuloAplicar={ferramentas.editandoTabela.id ? "Aplicar" : "Inserir no slide"}
             onAplicar={ferramentas.aplicarTabela}
             onCancelar={() => ferramentas.setEditandoTabela(null)}
+          />
+        ) : null}
+      </Modal>
+      <Modal open={!!ferramentas.pedindoVideo} onClose={() => ferramentas.setPedindoVideo(null)} title={ferramentas.pedindoVideo?.id ? "Trocar o vídeo" : "Inserir vídeo"} size="md" mobileSheet>
+        {ferramentas.pedindoVideo ? (
+          <InserirVideo
+            key={ferramentas.pedindoVideo.id ?? "novo"}
+            inicial={ferramentas.pedindoVideo.url}
+            rotulo={ferramentas.pedindoVideo.id ? "Trocar o vídeo" : "Inserir vídeo"}
+            onInserir={async (url) => {
+              const problema = await ferramentas.inserirVideo(url, ferramentas.pedindoVideo?.id ?? undefined);
+              if (!problema) ferramentas.setPedindoVideo(null);
+              return problema;
+            }}
+            onCancelar={() => ferramentas.setPedindoVideo(null)}
           />
         ) : null}
       </Modal>

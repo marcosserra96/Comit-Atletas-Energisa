@@ -8,6 +8,7 @@ import { TAMANHO_BASE, escalaDoConteudo, type EfeitoEntrada, type ElementoResolv
 import type { AnaliseNoSlide } from "@/lib/analises/noSlide";
 import { ContextoSlide, Linha, nomeCurto, type EfeitoPptx } from "@/components/reuniao/slideComum";
 import { ALTURA_DA_LINHA, fonteDaTabela, gruposPorFileira, type CelulaTabela, type ColunaTabela, type Situacao } from "@/lib/tabelaNoSlide";
+import { NOME_DA_FONTE, enderecoDoPlayer, type LinkDeVideo } from "@/lib/videoNoSlide";
 import { alternarMarca, lerTrechos, escreverTrechos, temMarca, type Marca, type Trecho } from "@/lib/textoRico";
 import { avisarSelecaoDoTexto, registrarTextoEmEdicao } from "@/components/reuniao/marcasDoTexto";
 
@@ -109,6 +110,8 @@ function Conteudo({ el, fotos, imagens, paleta, passo }: { el: ElementoResolvido
       return <Lista el={el} paleta={paleta} passo={passo} />;
     case "tabela":
       return <Tabela el={el} paleta={paleta} imagens={imagens} />;
+    case "video":
+      return <Video el={el} imagens={imagens} />;
     case "imagem": {
       const src = el.imagemId ? imagens[el.imagemId] : undefined;
       const raio = Math.min(el.raio, Math.min(el.l, el.a) / 2);
@@ -139,6 +142,79 @@ function Conteudo({ el, fotos, imagens, paleta, passo }: { el: ElementoResolvido
         <Vazio texto="Escolha os atletas no painel" paleta={paleta} raio={24} />
       ) : null;
   }
+}
+
+/* Vídeo ------------------------------------------------------------------- */
+
+/**
+ * No telão: o player (YouTube, Vimeo, Drive ou o arquivo). No editor, nas
+ * miniaturas, no PDF e no PowerPoint: a capa com o botão de play.
+ */
+function Video({ el, imagens }: { el: Extract<ElementoResolvido, { tipo: "video" }>; imagens: Record<string, string> }) {
+  const { tocarVideos } = useContext(ContextoSlide);
+  const quadro = useRef<HTMLIFrameElement>(null);
+  const link: LinkDeVideo = { fonte: el.fonte, videoId: el.videoId, ...(el.hash ? { hash: el.hash } : {}), inicio: el.inicio };
+  const tocar = tocarVideos && !!el.videoId;
+
+  // Clicar no player leva o foco para dentro dele, e as setas do teclado
+  // (e o passador de slides) param de mudar de slide: o foco volta para a apresentação.
+  useEffect(() => {
+    if (!tocar) return;
+    const janela = quadro.current?.ownerDocument.defaultView;
+    if (!janela) return;
+    const aoSair = () =>
+      window.setTimeout(() => {
+        const q = quadro.current;
+        if (q && q.ownerDocument.activeElement === q) {
+          q.blur();
+          janela.focus();
+        }
+      }, 0);
+    janela.addEventListener("blur", aoSair);
+    return () => janela.removeEventListener("blur", aoSair);
+  }, [tocar]);
+
+  const caixa: CSSProperties = { width: "100%", height: "100%", borderRadius: el.raio, overflow: "hidden", position: "relative", background: "#000" };
+  if (tocar) {
+    const src = enderecoDoPlayer(link, { autoplay: el.autoplay, mudo: el.mudo });
+    return (
+      <div style={caixa}>
+        {el.fonte === "arquivo" ? (
+          <video src={src} controls autoPlay={el.autoplay} muted={el.mudo} playsInline poster={el.capaId ? imagens[el.capaId] : undefined} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+        ) : (
+          <iframe
+            ref={quadro}
+            src={src}
+            title={el.titulo || `Vídeo do ${NOME_DA_FONTE[el.fonte]}`}
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+            style={{ width: "100%", height: "100%", border: 0, display: "block" }}
+          />
+        )}
+      </div>
+    );
+  }
+  const capa = el.capaId ? imagens[el.capaId] : undefined;
+  const lado = Math.min(el.l, el.a);
+  const play = Math.max(48, Math.min(180, lado * 0.22));
+  const legenda = Math.max(16, Math.min(34, lado * 0.045));
+  return (
+    <div style={{ ...caixa, background: capa ? "#000" : "linear-gradient(135deg, #0b2346 0%, #14315f 55%, #1d4b86 100%)" }}>
+      {capa ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={capa} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+      ) : null}
+      <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0) 55%, rgba(0,0,0,.55) 100%)" }} />
+      <svg width={play} height={play} viewBox="0 0 100 100" aria-hidden="true" style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", filter: "drop-shadow(0 6px 18px rgba(0,0,0,.35))" }}>
+        <circle cx="50" cy="50" r="48" fill={el.fonte === "youtube" ? "#ff0033" : "#f37021"} />
+        <path d="M40 30 L72 50 L40 70 Z" fill="#fff" />
+      </svg>
+      <p style={{ position: "absolute", left: legenda * 0.9, right: legenda * 0.9, bottom: legenda * 0.7, margin: 0, color: "#fff", fontSize: legenda, fontWeight: 700, lineHeight: 1.2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textShadow: "0 2px 8px rgba(0,0,0,.5)" }}>
+        {el.videoId ? `${NOME_DA_FONTE[el.fonte]}${el.titulo ? ` · ${el.titulo}` : ""}` : "Link de vídeo inválido"}
+      </p>
+    </div>
+  );
 }
 
 /* Tabela ------------------------------------------------------------------ */

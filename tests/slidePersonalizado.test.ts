@@ -123,7 +123,7 @@ test("fotos: só quem ainda existe, na ordem escolhida", () => {
 
 test("validar: descarta tipos desconhecidos, limita tamanhos e textos, não repete id", () => {
   const lixo = [
-    { tipo: "video", x: 0, y: 0, l: 10, a: 10 },
+    { tipo: "audio", x: 0, y: 0, l: 10, a: 10 },
     { id: "x1", tipo: "texto", x: 99999, y: -99999, l: 5, a: 99999, texto: "a".repeat(900), tamanho: 9000, cor: "red", entrada: { efeito: "voar", quando: "clique" } },
     { id: "x1", tipo: "forma", x: 10, y: 10, l: 100, a: 2, cor: "#ABCDEF", opacidade: 5 },
     { id: "x3", tipo: "fotos", x: 0, y: 0, l: 100, a: 100, atletaIds: Array.from({ length: 40 }, (_, i) => `a${i % 30}`) },

@@ -7,6 +7,7 @@
  * calculados na hora, como nos outros slides. Tudo aqui é puro.
  */
 import { textoSemMarcas } from "@/lib/textoRico";
+import { lerLinkDeVideo, type FonteDeVideo, type LinkDeVideo } from "@/lib/videoNoSlide";
 import { caixaParaTabela, tabelaDeExemplo, totalDeLinhas, validarDadosDaTabela, type DadosDaTabela } from "@/lib/tabelaNoSlide";
 import { idDoAtleta } from "@/lib/modalidade";
 import { formatNumero, formatPontos, plural } from "@/lib/format";
@@ -19,7 +20,7 @@ export const MAX_ELEMENTOS = 40;
 export const MAX_FOTOS_GRUPO = 24;
 const TAMANHO_MINIMO = 24;
 
-export type TipoElemento = "texto" | "lista" | "imagem" | "forma" | "atleta" | "numero" | "ranking" | "fotos" | "analise" | "tabela";
+export type TipoElemento = "texto" | "lista" | "imagem" | "forma" | "atleta" | "numero" | "ranking" | "fotos" | "analise" | "tabela" | "video";
 export type EfeitoEntrada = "nenhum" | "aparece" | "subir" | "esquerda" | "direita" | "zoom";
 /** "abrir": entra quando o slide abre; "clique": no próximo clique; "junto": com o anterior. */
 export type QuandoEntra = "abrir" | "clique" | "junto";
@@ -163,7 +164,30 @@ export interface ElementoTabela extends Caixa, DadosDaTabela {
   cor: string | null;
 }
 
-export type ElementoSlide = ElementoTexto | ElementoLista | ElementoImagem | ElementoForma | ElementoAtleta | ElementoNumero | ElementoRanking | ElementoFotos | ElementoAnalise | ElementoTabela;
+/** Vídeo por link (YouTube, Vimeo, Drive, arquivo): player no telão, capa no resto. */
+export interface ElementoVideo extends Caixa {
+  tipo: "video";
+  /** O link como foi colado. */
+  url: string;
+  fonte: FonteDeVideo;
+  videoId: string;
+  /** Vimeo não listado. */
+  hash: string;
+  /** Começar em (segundos). */
+  inicio: number;
+  /** Título do vídeo (vem do YouTube/Vimeo; aparece na capa). */
+  titulo: string;
+  /** Capa guardada nas imagens da reunião (null = capa desenhada). */
+  capaId: string | null;
+  /** Começa a tocar sozinho quando o slide aparece. */
+  autoplay: boolean;
+  /** Começa sem som. */
+  mudo: boolean;
+  /** Cantos arredondados (px do slide). */
+  raio: number;
+}
+
+export type ElementoSlide = ElementoTexto | ElementoLista | ElementoImagem | ElementoForma | ElementoAtleta | ElementoNumero | ElementoRanking | ElementoFotos | ElementoAnalise | ElementoTabela | ElementoVideo;
 
 /** Mesma regra das análises salvas: só o "?…" da URL, curto e sem caracteres estranhos. */
 export const consultaValida = (v: unknown): v is string => typeof v === "string" && v.length <= 1000 && /^\?[\w%=&.,~+-]*$/.test(v);
@@ -190,6 +214,7 @@ export const NOMES_ELEMENTO: Record<TipoElemento, string> = {
   fotos: "Fotos de atletas",
   analise: "Análise",
   tabela: "Tabela",
+  video: "Vídeo",
 };
 
 export const EFEITOS: { id: EfeitoEntrada; nome: string }[] = [
@@ -214,7 +239,7 @@ function novoId() {
 }
 
 /** Elemento novo, no meio do slide, com um tamanho bom para o tipo. */
-export function novoElemento(tipo: TipoElemento, extra: { imagemId?: string; proporcao?: number; titulo?: boolean; consulta?: string; nome?: string; tabela?: DadosDaTabela } = {}): ElementoSlide {
+export function novoElemento(tipo: TipoElemento, extra: { imagemId?: string; proporcao?: number; titulo?: boolean; consulta?: string; nome?: string; tabela?: DadosDaTabela; video?: LinkDeVideo & { url: string; titulo?: string; capaId?: string | null } } = {}): ElementoSlide {
   const centro = (l: number, a: number) => ({ id: novoId(), x: Math.round((LARGURA_SLIDE - l) / 2), y: Math.round((ALTURA_SLIDE - a) / 2), l, a });
   switch (tipo) {
     case "texto":
@@ -241,6 +266,10 @@ export function novoElemento(tipo: TipoElemento, extra: { imagemId?: string; pro
       return { ...centro(1200, 420), tipo, atletaIds: [], nomes: true, forma: "circulo" };
     case "analise":
       return { ...centro(1400, 720), tipo, consulta: extra.consulta ?? "?", nome: extra.nome ?? "", titulo: "", mostrarTitulo: true, visual: "barras", linhas: 8, cor: null };
+    case "video": {
+      const v = extra.video;
+      return { ...centro(1280, 720), tipo, url: v?.url ?? "", fonte: v?.fonte ?? "youtube", videoId: v?.videoId ?? "", hash: v?.hash ?? "", inicio: v?.inicio ?? 0, titulo: v?.titulo ?? "", capaId: v?.capaId ?? null, autoplay: false, mudo: false, raio: 16 };
+    }
     case "tabela": {
       const dados = extra.tabela ?? tabelaDeExemplo();
       // Dois ou três grupos curtos ficam melhores lado a lado (como "Time Corrida" e "Time Bike").
@@ -319,7 +348,7 @@ function validarEntrada(v: unknown): EntradaElemento | undefined {
 export function validarElemento(v: unknown): ElementoSlide | null {
   if (!v || typeof v !== "object") return null;
   const e = v as Record<string, unknown>;
-  const tipo = um(e.tipo, ["texto", "lista", "imagem", "forma", "atleta", "numero", "ranking", "fotos", "analise", "tabela"] as const, "texto");
+  const tipo = um(e.tipo, ["texto", "lista", "imagem", "forma", "atleta", "numero", "ranking", "fotos", "analise", "tabela", "video"] as const, "texto");
   if (e.tipo !== tipo) return null;
   const entrada = validarEntrada(e.entrada);
   const base = limitarCaixa({
@@ -391,6 +420,25 @@ export function validarElemento(v: unknown): ElementoSlide | null {
         linhas: Math.round(num(e.linhas, 1, 20, 8)),
         cor: cor(e.cor),
       };
+    case "video": {
+      const url = texto(e.url, 500);
+      // O link manda: id e fonte saem dele de novo (não confia no que veio).
+      const link = lerLinkDeVideo(url);
+      return {
+        ...caixa,
+        tipo,
+        url,
+        fonte: link?.fonte ?? "arquivo",
+        videoId: link?.videoId ?? "",
+        hash: link?.hash ?? "",
+        inicio: Math.round(num(e.inicio, 0, 86_400, link?.inicio ?? 0)),
+        titulo: texto(e.titulo, 140),
+        capaId: typeof e.capaId === "string" && /^[\w-]{1,60}$/.test(e.capaId) ? e.capaId : null,
+        autoplay: e.autoplay === true,
+        mudo: e.mudo === true,
+        raio: Math.round(num(e.raio, 0, 200, 16)),
+      };
+    }
     case "tabela":
       return {
         ...caixa,
@@ -694,9 +742,41 @@ export function atletasDosElementos(elementos: readonly ElementoResolvido[]): { 
   });
 }
 
+/**
+ * Fotos escolhidas juntas: uma grade dentro da área útil do slide, todas do
+ * mesmo tamanho (cortadas para preencher), com espaço igual entre elas.
+ */
+export function gradeDeFotos(imagemIds: string[]): ElementoImagem[] {
+  const n = imagemIds.length;
+  const colunas = n <= 3 ? n : n === 4 ? 2 : n <= 6 ? 3 : 4;
+  const linhas = Math.ceil(n / colunas);
+  const area = { x: 112, y: 116, l: 1696, a: 848 };
+  const gap = 24;
+  // Células 3:2 quando cabem; senão, o que a altura deixar.
+  let l = (area.l - gap * (colunas - 1)) / colunas;
+  let a = l / 1.5;
+  if (a * linhas + gap * (linhas - 1) > area.a) {
+    a = (area.a - gap * (linhas - 1)) / linhas;
+    l = Math.min(l, a * 1.5);
+  }
+  const larguraTotal = l * colunas + gap * (colunas - 1);
+  const alturaTotal = a * linhas + gap * (linhas - 1);
+  const x0 = area.x + (area.l - larguraTotal) / 2;
+  const y0 = area.y + (area.a - alturaTotal) / 2;
+  return imagemIds.map((imagemId, i) => {
+    const linha = Math.floor(i / colunas);
+    // Última linha incompleta fica centralizada.
+    const naLinha = Math.min(colunas, n - linha * colunas);
+    const desloca = ((colunas - naLinha) * (l + gap)) / 2;
+    const base = novoElemento("imagem", { imagemId, proporcao: 1.5 }) as ElementoImagem;
+    return { ...base, x: Math.round(x0 + desloca + (i % colunas) * (l + gap)), y: Math.round(y0 + linha * (a + gap)), l: Math.round(l), a: Math.round(a), ajuste: "cobrir" };
+  });
+}
+
 /** Imagens que um elemento usa (a da imagem, as logos da tabela). */
 export function imagensDoElemento(e: ElementoSlide): string[] {
   if (e.tipo === "imagem") return e.imagemId ? [e.imagemId] : [];
+  if (e.tipo === "video") return e.capaId ? [e.capaId] : [];
   // As logos da Agenda ("logo-evento:…") são dos eventos, não da reunião.
   if (e.tipo === "tabela") return e.grupos.flatMap((g) => g.linhas.flatMap((l) => l.flatMap((c) => (c.img && !c.img.startsWith("logo-evento:") ? [c.img] : []))));
   return [];
