@@ -1222,6 +1222,9 @@ export function ContagemEsportiva({ relogio, acabou, evento, qr, moldura }: { re
 /** Sorteio entre os presentes (estado e giro vêm do Clássico). */
 export function SorteioEsportivo({
   presentes,
+  cabecalho,
+  detalhe,
+  semNinguem,
   girando,
   revelado,
   anteriores,
@@ -1229,16 +1232,21 @@ export function SorteioEsportivo({
   moldura,
 }: {
   presentes: number;
+  cabecalho?: string;
+  detalhe?: string | null;
+  /** Texto quando ninguém concorre (no lugar do "escaneie o QR"). */
+  semNinguem?: string;
   girando: string | null;
   revelado?: { id: string; nome: string; modalidade: string };
-  anteriores: { id: string; nome: string }[];
+  anteriores: { id: string; nome: string; grupo?: string }[];
   fotos: Record<string, string>;
   moldura?: MolduraSlide;
 }) {
   const { animar } = useContext(ContextoSlide);
   return (
     <Quadro tom="escuro" moldura={moldura}>
-      <Cabecalho tom="escuro" rotulo={presentes === 0 ? "Registre sua presença para participar" : `Entre os ${presentes} ${presentes === 1 ? "presente" : "presentes"}`} titulo={<T k="sorteio.titulo" />} />
+      <Cabecalho tom="escuro" rotulo={cabecalho ?? (presentes === 0 ? "Registre sua presença para participar" : `Entre os ${presentes} ${presentes === 1 ? "presente" : "presentes"}`)} titulo={<T k="sorteio.titulo" />} />
+      {detalhe ? <div style={{ position: "absolute", left: M, right: M, top: 250, textAlign: "center", fontSize: 32, fontWeight: 700, color: E.lime }}>{detalhe}</div> : null}
       <div style={{ position: "absolute", left: M, right: M, top: 290, bottom: anteriores.length ? 260 : 150, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
         {girando ? (
           <div key={girando} className="numero-sobe" style={{ fontFamily: DISPLAY, fontSize: 170, fontWeight: 900, lineHeight: 1, textTransform: "uppercase", color: "rgba(255,255,255,.9)" }}>
@@ -1259,7 +1267,7 @@ export function SorteioEsportivo({
         ) : (
           <div>
             <div style={{ fontFamily: DISPLAY, fontSize: 200, fontWeight: 900, lineHeight: 0.9, textTransform: "uppercase", color: E.lime }}><T k="sorteio.misterio" /></div>
-            <div style={{ marginTop: 24, fontSize: 34, fontWeight: 500, color: "rgba(255,255,255,.8)" }}>{presentes === 0 ? "Escaneie o QR code da reunião e confirme sua presença." : <T k="sorteio.regra" />}</div>
+            <div style={{ marginTop: 24, fontSize: 34, fontWeight: 500, color: "rgba(255,255,255,.8)" }}>{presentes === 0 ? (semNinguem ?? "Escaneie o QR code da reunião e confirme sua presença.") : semNinguem ? "Concorrem os atletas ativos do programa." : <T k="sorteio.regra" />}</div>
           </div>
         )}
       </div>
@@ -1268,6 +1276,7 @@ export function SorteioEsportivo({
           {anteriores.map((p, i) => (
             <span key={p.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 24px", borderRadius: 999, background: "rgba(255,255,255,.1)", fontSize: 28, fontWeight: 600 }}>
               <span style={{ fontFamily: DISPLAY, fontWeight: 800, color: E.lime }}>{i + 1}º</span>
+              {p.grupo ? <span style={{ color: "rgba(255,255,255,.65)" }}>{p.grupo}</span> : null}
               {nomeCurto(p.nome, 20)}
             </span>
           ))}

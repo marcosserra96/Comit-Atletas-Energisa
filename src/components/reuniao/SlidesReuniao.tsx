@@ -1206,24 +1206,56 @@ export interface EstadoSorteio {
   girando: string | null;
   /** Último sorteado, em destaque. */
   revelado: string | null;
+  /** Quem concorre, em palavras ("Entre os 18 presentes · mulheres"). */
+  resumo?: string;
+  publico?: "presentes" | "ativos";
+  /** Prêmio, quantos já saíram e o grupo da vez ("Prêmio: Kit · 1 de 4 sorteados · Agora: Masculino"). */
+  detalhe?: string | null;
+  /** Separado por sexo/equipe: o grupo de cada ganhador. */
+  grupoDe?: Record<string, string>;
+}
+
+/** Cabeçalho do sorteio: quem concorre (ou como participar, se ninguém ainda). */
+function cabecalhoDoSorteio(estado: EstadoSorteio | undefined) {
+  const n = estado?.presentes.length ?? 0;
+  if (n === 0) return estado?.publico === "ativos" ? "Nenhum atleta atende aos critérios do sorteio" : "Registre sua presença para participar";
+  return estado?.resumo ?? `Entre os ${n} ${n === 1 ? "presente" : "presentes"}`;
 }
 
 function Sorteio({ estado, fotos }: { estado?: EstadoSorteio; fotos: Record<string, string> }) {
   const presentes = estado?.presentes ?? [];
   const porId = new Map(presentes.map((p) => [p.id, p]));
   const revelado = estado?.revelado ? porId.get(estado.revelado) : undefined;
-  const anteriores = (estado?.ganhadores ?? []).filter((id) => id !== estado?.revelado).map((id) => porId.get(id)).filter((p): p is NonNullable<typeof p> => !!p);
+  const anteriores = (estado?.ganhadores ?? [])
+    .filter((id) => id !== estado?.revelado)
+    .map((id) => porId.get(id))
+    .filter((p): p is NonNullable<typeof p> => !!p)
+    .map((p) => ({ ...p, grupo: estado?.grupoDe?.[p.id] ?? "" }));
+  const cabecalho = cabecalhoDoSorteio(estado);
+  const detalhe = estado?.detalhe ?? null;
+  const grupoRevelado = revelado ? (estado?.grupoDe?.[revelado.id] ?? "") : "";
   const modalidade = (e: string) => (e === "bicicleta" ? "Bike" : e === "corrida" ? "Corrida" : "");
   const ctx = useContext(ContextoSlide);
   if (ctx.esportivo)
-    return <SorteioEsportivo presentes={presentes.length} girando={estado?.girando ?? null} revelado={revelado ? { ...revelado, modalidade: modalidade(revelado.equipe) } : undefined} anteriores={anteriores} fotos={fotos} moldura={ctx.moldura} />;
+    return (
+      <SorteioEsportivo
+        presentes={presentes.length}
+        cabecalho={cabecalho}
+        detalhe={detalhe}
+        semNinguem={estado?.publico === "ativos" ? "Ajuste quem concorre nas opções do slide." : undefined}
+        girando={estado?.girando ?? null}
+        revelado={revelado ? { ...revelado, modalidade: [grupoRevelado, modalidade(revelado.equipe)].filter((x, i, a) => x && a.indexOf(x) === i).join(" · ") } : undefined}
+        anteriores={anteriores}
+        fotos={fotos}
+        moldura={ctx.moldura}
+      />
+    );
   return (
     <Base fundo="premiacao">
       <div style={{ position: "absolute", left: 700, right: 60, top: 70, textAlign: "center" }}>
         <Linha style={{ fontSize: 120, fontWeight: 900, lineHeight: 1, ...laranja }}><T k="sorteio.titulo" /></Linha>
-        <div style={{ marginTop: 10, fontSize: 40, fontWeight: 800, color: COR.navy }}>
-          {presentes.length === 0 ? "Registre sua presença para participar" : `Entre os ${presentes.length} ${presentes.length === 1 ? "presente" : "presentes"}`}
-        </div>
+        <div style={{ marginTop: 10, fontSize: cabecalho.length > 44 ? 32 : 40, fontWeight: 800, color: COR.navy }}>{cabecalho}</div>
+        {detalhe ? <div style={{ marginTop: 8, fontSize: 30, fontWeight: 700, color: COR.laranja }}>{detalhe}</div> : null}
       </div>
       <div style={{ position: "absolute", left: 760, right: 120, top: 310, height: 520, borderRadius: 40, background: "rgba(255,255,255,.95)", boxShadow: "0 30px 70px rgba(7,29,64,.3)", border: `8px solid ${COR.ouro}`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", padding: 40 }}>
         {estado?.girando ? (
@@ -1235,14 +1267,15 @@ function Sorteio({ estado, fotos }: { estado?: EstadoSorteio; fotos: Record<stri
             </div>
             <Linha style={{ marginTop: 26, fontSize: 84, fontWeight: 900, color: COR.navy, lineHeight: 1 }}>{nomeCurto(revelado.nome, 24)}</Linha>
             <div style={{ marginTop: 10, fontSize: 34, fontWeight: 800, color: COR.laranja }}>
-              <T k="sorteio.parabens" />{modalidade(revelado.equipe) ? ` · ${modalidade(revelado.equipe)}` : ""}
+              <T k="sorteio.parabens" />
+              {[grupoRevelado, modalidade(revelado.equipe)].filter((x, i, a) => x && a.indexOf(x) === i).map((x) => ` · ${x}`).join("")}
             </div>
           </>
         ) : (
           <>
             <Linha style={{ fontSize: 96, fontWeight: 900, color: COR.navy }}><T k="sorteio.misterio" /></Linha>
             <div style={{ marginTop: 14, fontSize: 32, fontWeight: 700, color: COR.cinza }}>
-              {presentes.length === 0 ? "Escaneie o QR code da reunião e confirme sua presença." : <T k="sorteio.regra" />}
+              {presentes.length === 0 ? (estado?.publico === "ativos" ? "Ajuste quem concorre nas opções do slide." : "Escaneie o QR code da reunião e confirme sua presença.") : estado?.publico === "ativos" ? "Concorrem os atletas ativos do programa." : <T k="sorteio.regra" />}
             </div>
           </>
         )}
@@ -1251,7 +1284,7 @@ function Sorteio({ estado, fotos }: { estado?: EstadoSorteio; fotos: Record<stri
         <div style={{ position: "absolute", left: 760, right: 120, top: 860, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 14 }}>
           {anteriores.map((p, i) => (
             <span key={p.id} style={{ padding: "10px 24px", borderRadius: 999, background: "#fff", boxShadow: "0 8px 20px rgba(7,29,64,.15)", fontSize: 28, fontWeight: 800, color: COR.navy }}>
-              {i + 1}º · {nomeCurto(p.nome, 20)}
+              {i + 1}º · {p.grupo ? `${p.grupo}: ` : ""}{nomeCurto(p.nome, 20)}
             </span>
           ))}
         </div>
