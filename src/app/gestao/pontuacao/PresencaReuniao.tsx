@@ -128,6 +128,9 @@ export function PresencaReuniao() {
     [regras],
   );
   const regra = regrasReuniao.find((r) => r.id === regraEscolhida) ?? regrasReuniao[0];
+  // Reunião da agenda marcada "sem pontos": registra a presença com 0 ponto.
+  const semPontos = !!reunioes?.find((r) => r.id === reuniaoId)?.semPontos;
+  const pontosDaPresenca = semPontos ? 0 : (regra?.pontos ?? 0);
 
   const reunioesRecentes = useMemo(() => {
     const limite = new Date();
@@ -210,8 +213,8 @@ export function PresencaReuniao() {
             atletaNome: a.nome,
             equipe: a.equipe,
             regraId: regra.id,
-            regraDesc: regra.descricao,
-            pontos: regra.pontos,
+            regraDesc: semPontos ? `${regra.descricao} (sem pontos)` : regra.descricao,
+            pontos: pontosDaPresenca,
             tipoLancamento: "reuniao",
             dataTreino: data,
             loteId,
@@ -223,12 +226,12 @@ export function PresencaReuniao() {
             criadoEm: serverTimestamp(),
             estornado: false,
           });
-          if (regra.pontos > 0) {
+          if (pontosDaPresenca > 0) {
             batch.update(doc(db, "atletas", a.id), {
-              pontuacaoTotal: increment(regra.pontos),
+              pontuacaoTotal: increment(pontosDaPresenca),
               atualizadoEm: serverTimestamp(),
             });
-            batch.set(atletaPublicoRef(a.id), { pontuacaoTotal: increment(regra.pontos) }, { merge: true });
+            batch.set(atletaPublicoRef(a.id), { pontuacaoTotal: increment(pontosDaPresenca) }, { merge: true });
           }
         }
         await batch.commit();
@@ -333,7 +336,7 @@ export function PresencaReuniao() {
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-semibold text-text-light">Critério</span>
               <span className="flex h-10 items-center text-sm text-text">
-                {regra.descricao} · <strong className="ml-1">{formatPontos(regra.pontos)} pts</strong>
+                {regra.descricao} · <strong className="ml-1">{semPontos ? "sem pontos nesta reunião" : `${formatPontos(regra.pontos)} pts`}</strong>
               </span>
             </div>
           )}
@@ -409,7 +412,7 @@ export function PresencaReuniao() {
             ? registrados.size > 0
               ? `${plural(registrados.size, "presença já registrada", "presenças já registradas")} nesta reunião.`
               : "Marque quem esteve presente."
-            : `${plural(novos.length, "presença", "presenças")} · ${formatPontos(regra.pontos)} pts cada`}
+            : `${plural(novos.length, "presença", "presenças")} · ${semPontos ? "sem pontos" : `${formatPontos(regra.pontos)} pts cada`}`}
         </p>
         <Button onClick={salvar} loading={salvando} disabled={novos.length === 0} className="w-full sm:w-auto">
           Registrar presenças

@@ -110,6 +110,8 @@ export async function POST(request: Request) {
       .map((d) => ({ ...(d.data() as RegraPontuacaoDoc), id: d.id }))
       .find((r) => r.modalidade === "ambas" || r.modalidade === atleta.equipe);
     if (!regra) return resposta(409, { error: "O comitê ainda não cadastrou o critério de reunião. Avise o comitê." });
+    // Reunião marcada "sem pontos" (ex.: depois do fechamento do ano): só a presença.
+    const pontos = evento.semPontos ? 0 : regra.pontos;
 
     const autorNome = atleta.nome;
     let jaExistia = false;
@@ -125,8 +127,8 @@ export async function POST(request: Request) {
         atletaNome: atleta.nome,
         equipe: atleta.equipe,
         regraId: regra.id,
-        regraDesc: regra.descricao,
-        pontos: regra.pontos,
+        regraDesc: evento.semPontos ? `${regra.descricao} (sem pontos)` : regra.descricao,
+        pontos,
         tipoLancamento: "reuniao",
         dataTreino: evento.data,
         loteId: loteDaReuniao(eventoId),
@@ -138,14 +140,14 @@ export async function POST(request: Request) {
         criadoEm: FieldValue.serverTimestamp(),
         estornado: false,
       });
-      if (regra.pontos > 0) {
+      if (pontos > 0) {
         tx.update(db.collection("atletas").doc(atletaId), {
-          pontuacaoTotal: FieldValue.increment(regra.pontos),
+          pontuacaoTotal: FieldValue.increment(pontos),
           atualizadoEm: FieldValue.serverTimestamp(),
         });
         tx.set(
           db.collection("atletas_publicos").doc(atletaId),
-          { pontuacaoTotal: FieldValue.increment(regra.pontos) },
+          { pontuacaoTotal: FieldValue.increment(pontos) },
           { merge: true },
         );
       }
@@ -160,7 +162,7 @@ export async function POST(request: Request) {
       console.error("Presença registrada, mas o ranking não atualizou:", erro);
     }
 
-    return resposta(200, { status: "confirmada", titulo: evento.titulo, pontos: regra.pontos });
+    return resposta(200, { status: "confirmada", titulo: evento.titulo, pontos });
   } catch (error) {
     const { apiErrorResponse } = await import("@/lib/server/firebaseRequest");
     return apiErrorResponse(error, "Não foi possível confirmar a presença agora.");
