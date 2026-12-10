@@ -13,7 +13,9 @@ test("links do YouTube em todos os formatos", () => {
   assert.equal(lerTempo("1h2m3s"), 3723);
 });
 
-test("Vimeo, Drive, arquivo e o que não é vídeo", () => {
+test("Vimeo, Drive, arquivo, vídeo do computador e o que não é vídeo", () => {
+  assert.deepEqual(lerLinkDeVideo("local:vl-abc123xyz"), { fonte: "local", videoId: "vl-abc123xyz", inicio: 0 });
+  assert.equal(lerLinkDeVideo("local:../x"), null);
   assert.deepEqual(lerLinkDeVideo("https://vimeo.com/123456789"), { fonte: "vimeo", videoId: "123456789", inicio: 0 });
   assert.deepEqual(lerLinkDeVideo("https://vimeo.com/123456789/abcdef1234"), { fonte: "vimeo", videoId: "123456789", hash: "abcdef1234", inicio: 0 });
   assert.equal(lerLinkDeVideo("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing")?.videoId, "1AbCdEfGhIjKlMnOp");

@@ -52,7 +52,8 @@ import { IMAGEM_SLIDE_LADO, IMAGEM_SLIDE_TAMANHO_MAXIMO } from "@/lib/fotoRegras
 import { modalidadeLabel } from "@/lib/labels";
 import { buscaCombina } from "@/lib/semelhancaNome";
 import { capaDoVideo, enviarImagemSlide, guardarImagemNoCache } from "@/lib/reuniaoCliente";
-import { NOME_DA_FONTE, lerLinkDeVideo } from "@/lib/videoNoSlide";
+import { NOME_DA_FONTE, enderecoLocal, lerLinkDeVideo } from "@/lib/videoNoSlide";
+import { guardarVideoLocal } from "@/lib/videosLocais";
 import { matrizDoTexto, pareceTabela, tabelaDaMatriz, tabelaDeExemplo, type DadosDaTabela } from "@/lib/tabelaNoSlide";
 import {
   TAMANHO_BASE,
@@ -625,7 +626,7 @@ export function colarNoSlide(e: ClipboardEvent, acoes: AcoesDosElementos): boole
     acoes.inserirTabela(tabela);
     return true;
   }
-  const imagem = [...dados.files].find((f) => f.type.startsWith("image/"));
+  const imagem = [...dados.files].find((f) => f.type.startsWith("image/") || f.type.startsWith("video/"));
   if (imagem) {
     acoes.inserirArquivo(imagem);
     return true;
@@ -1097,8 +1098,13 @@ export function useAcoesDosElementos({
   }
   /** Imagem arrastada do computador ou colada (print): vira um elemento onde foi solta. */
   function inserirArquivo(arquivo: File, pos?: { x: number; y: number }) {
+    if (arquivo.type.startsWith("video/")) {
+      posicaoNova.current = pos ?? null;
+      void inserirVideoLocal(arquivo).then((erro) => erro && show("error", erro));
+      return;
+    }
     if (!arquivo.type.startsWith("image/")) {
-      show("info", "Só imagens podem ser soltas no slide.");
+      show("info", "Só imagens e vídeos podem ser soltos no slide.");
       return;
     }
     destinoImagem.current = "novo";
@@ -1131,6 +1137,28 @@ export function useAcoesDosElementos({
       if (id) mudar(id, dados as Partial<ElementoSlide>);
       else inserir(novoElemento("video", { video: { ...link, url, titulo, capaId } }));
       return null;
+    } finally {
+      setEnviando(false);
+    }
+  }
+  /**
+   * Vídeo do computador: fica guardado só neste navegador (como a
+   * retrospectiva) e a capa, um quadro do vídeo, vai para as imagens da
+   * reunião. Com `id`, troca o vídeo de um elemento. Devolve o erro, se houver.
+   */
+  async function inserirVideoLocal(arquivo: File, id?: string): Promise<string | null> {
+    if (!id && elementos.length >= MAX_ELEMENTOS) return "O slide já tem elementos demais.";
+    setEnviando(true);
+    try {
+      const v = await guardarVideoLocal(arquivo);
+      const capaId = v.capa ? await enviarDataUrl(v.capa).catch(() => null) : null;
+      const url = enderecoLocal(v.id);
+      const dados = { url, fonte: "local" as const, videoId: v.id, hash: "", inicio: 0, titulo: v.nome.slice(0, 140), capaId };
+      if (id) mudar(id, dados as Partial<ElementoSlide>);
+      else inserir(novoElemento("video", { video: { fonte: "local", videoId: v.id, inicio: 0, url, titulo: dados.titulo, capaId } }));
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : "Não foi possível usar esse vídeo.";
     } finally {
       setEnviando(false);
     }
@@ -1236,6 +1264,7 @@ export function useAcoesDosElementos({
     pedindoVideo,
     setPedindoVideo,
     inserirVideo,
+    inserirVideoLocal,
     editarTabela,
     aplicarTabela,
     inserirTabela,

@@ -4,7 +4,8 @@
  * PDF e no PowerPoint aparece a capa com o botão de play.
  */
 
-export type FonteDeVideo = "youtube" | "vimeo" | "drive" | "arquivo";
+/** "local": arquivo escolhido no computador, guardado só no navegador dele (nunca vai ao portal). */
+export type FonteDeVideo = "youtube" | "vimeo" | "drive" | "arquivo" | "local";
 
 export interface LinkDeVideo {
   fonte: FonteDeVideo;
@@ -16,7 +17,10 @@ export interface LinkDeVideo {
   inicio: number;
 }
 
-export const NOME_DA_FONTE: Record<FonteDeVideo, string> = { youtube: "YouTube", vimeo: "Vimeo", drive: "Google Drive", arquivo: "Vídeo" };
+export const NOME_DA_FONTE: Record<FonteDeVideo, string> = { youtube: "YouTube", vimeo: "Vimeo", drive: "Google Drive", arquivo: "Vídeo", local: "Vídeo do computador" };
+
+/** Endereço guardado no slide para um vídeo do computador. */
+export const enderecoLocal = (id: string) => `local:${id}`;
 
 /** "1h2m3s", "90s", "90" → segundos. */
 export function lerTempo(t: string | null | undefined): number {
@@ -32,6 +36,8 @@ const ID_YOUTUBE = /^[\w-]{11}$/;
 
 /** Entende o link colado (null se não é um vídeo que dá para tocar). */
 export function lerLinkDeVideo(texto: string): LinkDeVideo | null {
+  const local = texto.trim().match(/^local:(vl-[a-z0-9]{6,30})$/);
+  if (local) return { fonte: "local", videoId: local[1], inicio: 0 };
   let url: URL;
   try {
     url = new URL(texto.trim());
@@ -80,6 +86,8 @@ export function enderecoDoPlayer(v: LinkDeVideo, opcoes: { autoplay: boolean; mu
       return `https://drive.google.com/file/d/${v.videoId}/preview`;
     case "arquivo":
       return `${v.videoId}${v.inicio ? `#t=${v.inicio}` : ""}`;
+    case "local":
+      return "";
   }
 }
 
@@ -94,6 +102,8 @@ export function linkParaAbrir(v: LinkDeVideo): string {
       return `https://drive.google.com/file/d/${v.videoId}/view`;
     case "arquivo":
       return v.videoId;
+    case "local":
+      return "";
   }
 }
 

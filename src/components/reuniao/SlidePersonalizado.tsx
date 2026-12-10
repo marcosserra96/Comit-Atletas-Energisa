@@ -9,6 +9,7 @@ import type { AnaliseNoSlide } from "@/lib/analises/noSlide";
 import { ContextoSlide, Linha, nomeCurto, type EfeitoPptx } from "@/components/reuniao/slideComum";
 import { ALTURA_DA_LINHA, fonteDaTabela, gruposPorFileira, type CelulaTabela, type ColunaTabela, type Situacao } from "@/lib/tabelaNoSlide";
 import { NOME_DA_FONTE, enderecoDoPlayer, type LinkDeVideo } from "@/lib/videoNoSlide";
+import { useVideoLocal } from "@/lib/videosLocais";
 import { alternarMarca, lerTrechos, escreverTrechos, temMarca, type Marca, type Trecho } from "@/lib/textoRico";
 import { avisarSelecaoDoTexto, registrarTextoEmEdicao } from "@/components/reuniao/marcasDoTexto";
 
@@ -154,6 +155,9 @@ function Video({ el, imagens }: { el: Extract<ElementoResolvido, { tipo: "video"
   const { tocarVideos } = useContext(ContextoSlide);
   const quadro = useRef<HTMLIFrameElement>(null);
   const link: LinkDeVideo = { fonte: el.fonte, videoId: el.videoId, ...(el.hash ? { hash: el.hash } : {}), inicio: el.inicio };
+  const local = el.fonte === "local";
+  // Vídeo do computador: o arquivo guardado neste navegador (null = está em outro computador).
+  const arquivoLocal = useVideoLocal(local ? el.videoId : null);
   const tocar = tocarVideos && !!el.videoId;
 
   // Clicar no player leva o foco para dentro dele, e as setas do teclado
@@ -175,12 +179,20 @@ function Video({ el, imagens }: { el: Extract<ElementoResolvido, { tipo: "video"
   }, [tocar]);
 
   const caixa: CSSProperties = { width: "100%", height: "100%", borderRadius: el.raio, overflow: "hidden", position: "relative", background: "#000" };
-  if (tocar) {
-    const src = enderecoDoPlayer(link, { autoplay: el.autoplay, mudo: el.mudo });
+  if (tocar && local && arquivoLocal === null) {
+    return (
+      <div style={{ ...caixa, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, padding: 40, textAlign: "center", color: "#fff", background: "linear-gradient(135deg, #0b2346, #14315f)" }}>
+        <p style={{ margin: 0, fontSize: Math.max(22, Math.min(44, el.l * 0.035)), fontWeight: 800 }}>Este vídeo está em outro computador</p>
+        <p style={{ margin: 0, fontSize: Math.max(16, Math.min(28, el.l * 0.022)), opacity: 0.8 }}>Ele foi escolhido no computador de quem montou a apresentação. Para tocar aqui, escolha o arquivo de novo no editor.</p>
+      </div>
+    );
+  }
+  if (tocar && (!local || arquivoLocal)) {
+    const src = local ? (arquivoLocal ?? "") : enderecoDoPlayer(link, { autoplay: el.autoplay, mudo: el.mudo });
     return (
       <div style={caixa}>
-        {el.fonte === "arquivo" ? (
-          <video src={src} controls autoPlay={el.autoplay} muted={el.mudo} playsInline poster={el.capaId ? imagens[el.capaId] : undefined} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+        {el.fonte === "arquivo" || local ? (
+          <video src={local && el.inicio ? `${src}#t=${el.inicio}` : src} controls autoPlay={el.autoplay} muted={el.mudo} playsInline poster={el.capaId ? imagens[el.capaId] : undefined} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
         ) : (
           <iframe
             ref={quadro}
@@ -213,6 +225,9 @@ function Video({ el, imagens }: { el: Extract<ElementoResolvido, { tipo: "video"
       <p style={{ position: "absolute", left: legenda * 0.9, right: legenda * 0.9, bottom: legenda * 0.7, margin: 0, color: "#fff", fontSize: legenda, fontWeight: 700, lineHeight: 1.2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textShadow: "0 2px 8px rgba(0,0,0,.5)" }}>
         {el.videoId ? `${NOME_DA_FONTE[el.fonte]}${el.titulo ? ` · ${el.titulo}` : ""}` : "Link de vídeo inválido"}
       </p>
+      {local && arquivoLocal === null ? (
+        <p style={{ position: "absolute", top: legenda * 0.7, left: legenda * 0.7, margin: 0, padding: `${legenda * 0.25}px ${legenda * 0.6}px`, borderRadius: 999, background: "#f37021", color: "#fff", fontSize: legenda * 0.8, fontWeight: 700 }}>Não está neste computador</p>
+      ) : null}
     </div>
   );
 }
