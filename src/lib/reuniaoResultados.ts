@@ -307,6 +307,8 @@ export interface ReuniaoResultadosDoc {
    * sozinho, fora do bloco da seção. Vazio: os slides seguem as seções.
    */
   ordemDosSlides?: string[];
+  /** Slides escondidos um a um (chaves): continuam no editor, mas não vão ao telão, ao PDF nem ao PowerPoint. */
+  slidesOcultos?: string[];
   atualizadoEm?: string | null;
   atualizadoPorNome?: string | null;
 }
@@ -540,6 +542,10 @@ export function duplicarReuniao(
     ...(origem.enquadramentos ? { enquadramentos: origem.enquadramentos } : {}),
     // A ordem própria dos slides também usa as chaves (que começam pelo id da seção).
     ordemDosSlides: (origem.ordemDosSlides ?? []).flatMap((chave) => {
+      const secao = origem.secoes.find((s) => chave === s.id || chave.startsWith(`${s.id}-`));
+      return secao ? [`${deParaSecao.get(secao.id)}${chave.slice(secao.id.length)}`] : [];
+    }),
+    slidesOcultos: (origem.slidesOcultos ?? []).flatMap((chave) => {
       const secao = origem.secoes.find((s) => chave === s.id || chave.startsWith(`${s.id}-`));
       return secao ? [`${deParaSecao.get(secao.id)}${chave.slice(secao.id.length)}`] : [];
     }),
@@ -799,6 +805,14 @@ export function novoSlideLivre(layout: SlideLivre["layout"]): SlideLivre {
 }
 
 /** Limpa o que veio do navegador antes de salvar (servidor). */
+/** Lista de chaves de slide (ordem própria, ocultos): textos curtos, sem repetir. */
+function listaDeChaves(v: unknown): string[] {
+  return (Array.isArray(v) ? v : [])
+    .filter((k: unknown): k is string => typeof k === "string" && k.length > 0 && k.length <= 160)
+    .filter((k, i, a) => a.indexOf(k) === i)
+    .slice(0, 500);
+}
+
 export function validarReuniao(entrada: unknown): { erro: string } | { dados: Omit<ReuniaoResultadosDoc, "id" | "atualizadoEm" | "atualizadoPorNome"> } {
   const e = (entrada ?? {}) as Partial<ReuniaoResultadosDoc>;
   const data = /^\d{4}-\d{2}-\d{2}$/;
@@ -877,10 +891,8 @@ export function validarReuniao(entrada: unknown): { erro: string } | { dados: Om
       excluidos: ids(e.excluidos),
       enquadramentos: enquadramentosValidos(e.enquadramentos),
       camadas: validarCamadas(e.camadas),
-      ordemDosSlides: (Array.isArray(e.ordemDosSlides) ? e.ordemDosSlides : [])
-        .filter((k: unknown): k is string => typeof k === "string" && k.length > 0 && k.length <= 160)
-        .filter((k: string, i: number, a: string[]) => a.indexOf(k) === i)
-        .slice(0, 500),
+      ordemDosSlides: listaDeChaves(e.ordemDosSlides),
+      slidesOcultos: listaDeChaves(e.slidesOcultos),
       ...(() => {
         const ate = typeof e.numerosAte === "string" && !Number.isNaN(Date.parse(e.numerosAte)) ? new Date(e.numerosAte).toISOString() : null;
         return { numerosAte: ate, numerosFechadosPorNome: ate && typeof e.numerosFechadosPorNome === "string" ? e.numerosFechadosPorNome.slice(0, 80) : null };
@@ -1207,6 +1219,8 @@ export type SlideDef = (
   rotulo?: string;
   /** Posição que o slide teria seguindo só a ordem das seções. */
   natural?: number;
+  /** Escondido sozinho: aparece no editor (apagado), mas não na apresentação. */
+  oculto?: boolean;
 };
 
 /** O que o comitê acrescentou a um slide pronto, já com os números do dia. */
@@ -1618,7 +1632,7 @@ export function periodoDoAnoAte(trimestres: readonly { inicio: string; fim: stri
 
 /** Junta a configuração da reunião com os números e devolve os slides, em ordem. */
 export function montarRoteiro(params: {
-  reuniao: Pick<ReuniaoResultadosDoc, "periodo" | "secoes" | "livres"> & Partial<Pick<ReuniaoResultadosDoc, "textos" | "contagem" | "premios" | "ordemDosSlides">>;
+  reuniao: Pick<ReuniaoResultadosDoc, "periodo" | "secoes" | "livres"> & Partial<Pick<ReuniaoResultadosDoc, "textos" | "contagem" | "premios" | "ordemDosSlides" | "slidesOcultos">>;
   corrida: ResultadoEquipe;
   bicicleta: ResultadoEquipe;
   novos: NovoAtletaSlide[];
@@ -1876,6 +1890,10 @@ export function montarRoteiro(params: {
   }
   // Ordem própria do comitê (slide a slide), completada pelos slides novos.
   slides.forEach((s, i) => (s.natural = i));
+  if (reuniao.slidesOcultos?.length) {
+    const ocultos = new Set(reuniao.slidesOcultos);
+    slides.forEach((s) => ocultos.has(s.chave) && (s.oculto = true));
+  }
   if (reuniao.ordemDosSlides?.length) {
     const porChave = new Map(slides.map((s) => [s.chave, s]));
     const ordem = aplicarOrdem(

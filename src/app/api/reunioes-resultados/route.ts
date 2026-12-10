@@ -32,6 +32,7 @@ function paraApi(id: string, d: FirebaseFirestore.DocumentData): ReuniaoResultad
     enquadramentos: d.enquadramentos ?? {},
     camadas: d.camadas ?? {},
     ordemDosSlides: d.ordemDosSlides ?? [],
+    slidesOcultos: d.slidesOcultos ?? [],
     atualizadoEm: em?.toDate ? em.toDate().toISOString() : null,
     atualizadoPorNome: d.atualizadoPorNome ?? null,
   };
