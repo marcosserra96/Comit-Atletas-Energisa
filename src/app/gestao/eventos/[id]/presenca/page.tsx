@@ -33,6 +33,8 @@ import { ConfirmActionModal } from "@/components/ui/ConfirmActionModal";
 import { atletaPublicoRef } from "@/lib/publicAthletes";
 import { temPermissao } from "@/lib/permissoes";
 import { atualizarRankingAutomaticamente } from "@/lib/rankingAutoUpdate";
+import { exportToExcel } from "@/lib/excel";
+import { msDoCarimbo } from "@/lib/numerosFechados";
 import { cn } from "@/lib/cn";
 import { formatShortDate, plural } from "@/lib/format";
 import { horarioDoEvento } from "@/lib/eventos";
@@ -307,6 +309,25 @@ export default function PresencaReuniaoPage() {
     }
   }
 
+  /** A lista de quem esteve, em planilha (nome, equipe, como registrou, horário e pontos). */
+  function baixarLista() {
+    const hora = (v: unknown) => {
+      const ms = msDoCarimbo(v);
+      return ms === null ? "" : new Date(ms).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    };
+    const nomeArquivo = evento!.titulo.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[^a-z0-9]+/g, "-");
+    void exportToExcel(
+      `presenca-${nomeArquivo}-${evento!.data}.xlsx`,
+      "Presença",
+      lista.map((p) => ({
+        Atleta: p.nome,
+        ...(p.lancamento ? { Equipe: p.lancamento.equipe === "bicicleta" ? "Bike" : p.lancamento.equipe === "corrida" ? "Corrida" : p.lancamento.equipe } : {}),
+        "Como registrou": p.peloApp ? "Pelo app (QR code)" : "Marcado pelo comitê",
+        ...(p.lancamento ? { Horário: hora(p.lancamento.criadoEm), Pontos: p.lancamento.pontos } : {}),
+      })),
+    );
+  }
+
   function baixarPng() {
     if (!qr) return;
     const link = document.createElement("a");
@@ -472,6 +493,14 @@ export default function PresencaReuniaoPage() {
                 {viaApp} pelo app · {lista.length - viaApp} {reuniao ? "manuais" : "marcadas pelo comitê"}
               </span>
             </div>
+            {lista.length ? (
+              <div className="px-5">
+                <Button variant="secondary" size="sm" onClick={baixarLista} className="w-full">
+                  <Download className="size-4" />
+                  Baixar a lista (Excel)
+                </Button>
+              </div>
+            ) : null}
             {lista.length === 0 ? (
               <p className="px-5 pb-5 text-sm text-text-muted">Ninguém registrou ainda. A lista atualiza sozinha.</p>
             ) : (
