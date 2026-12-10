@@ -13,6 +13,8 @@ import {
   BringToFront,
   ChartColumnBig,
   Table2,
+  Clapperboard,
+  Link2,
   Circle,
   Copy,
   ExternalLink,
@@ -49,7 +51,8 @@ import { prepararImagemSlide } from "@/lib/fotos";
 import { IMAGEM_SLIDE_LADO, IMAGEM_SLIDE_TAMANHO_MAXIMO } from "@/lib/fotoRegras";
 import { modalidadeLabel } from "@/lib/labels";
 import { buscaCombina } from "@/lib/semelhancaNome";
-import { enviarImagemSlide, guardarImagemNoCache } from "@/lib/reuniaoCliente";
+import { capaDoVideo, enviarImagemSlide, guardarImagemNoCache } from "@/lib/reuniaoCliente";
+import { NOME_DA_FONTE, lerLinkDeVideo } from "@/lib/videoNoSlide";
 import { matrizDoTexto, pareceTabela, tabelaDaMatriz, tabelaDeExemplo, type DadosDaTabela } from "@/lib/tabelaNoSlide";
 import {
   TAMANHO_BASE,
@@ -74,6 +77,7 @@ import {
   limitarCaixa,
   nomeDoElemento,
   novoElemento,
+  gradeDeFotos,
   ordemDasEntradas,
   redimensionar,
   rotuloDoNumero,
@@ -631,6 +635,11 @@ export function colarNoSlide(e: ClipboardEvent, acoes: AcoesDosElementos): boole
     acoes.colar();
     return true;
   }
+  // Link de vídeo colado: vira o vídeo, com capa e título.
+  if (texto && lerLinkDeVideo(texto.trim()) && !/\s/.test(texto.trim())) {
+    void acoes.inserirVideo(texto.trim());
+    return true;
+  }
   if (texto && texto !== MARCA_ELEMENTO) {
     acoes.inserirTexto(texto);
     return true;
@@ -726,9 +735,10 @@ export const INSERIR: { tipo: TipoElemento; titulo?: boolean; nome: string; Icon
   { tipo: "fotos", nome: "Fotos", Icone: Users, grupo: "portal" },
   { tipo: "analise", nome: "Análise", Icone: ChartColumnBig, grupo: "portal" },
   { tipo: "tabela", nome: "Tabela", Icone: Table2, grupo: "basico" },
+  { tipo: "video", nome: "Vídeo", Icone: Clapperboard, grupo: "basico" },
 ];
 
-const ICONE: Record<TipoElemento, typeof Type> = { texto: Type, lista: ListChecks, imagem: ImagePlus, forma: Square, atleta: UserRound, numero: Hash, ranking: ListOrdered, fotos: Users, analise: ChartColumnBig, tabela: Table2 };
+const ICONE: Record<TipoElemento, typeof Type> = { texto: Type, lista: ListChecks, imagem: ImagePlus, forma: Square, atleta: UserRound, numero: Hash, ranking: ListOrdered, fotos: Users, analise: ChartColumnBig, tabela: Table2, video: Clapperboard };
 
 /** Análises que dá para pôr no slide: as salvas pelo comitê e as prontas. */
 export function EscolherAnalise({ onEscolher, onCancelar }: { onEscolher: (a: { consulta: string; nome: string }) => void; onCancelar: () => void }) {
@@ -938,6 +948,8 @@ export function useAcoesDosElementos({
   const destinoImagem = useRef<"novo" | "trocar" | "fundo">("novo");
   const [enviando, setEnviando] = useState(false);
   const [escolhendoAnalise, setEscolhendoAnalise] = useState<"novo" | "trocar" | null>(null);
+  // Janela de colar o link de um vídeo novo.
+  const [pedindoVideo, setPedindoVideo] = useState<{ id: string | null; url: string } | null>(null);
   // Dados da tabela abertos para editar (id null = tabela nova, entra ao aplicar).
   const [editandoTabela, setEditandoTabela] = useState<{ id: string | null; dados: DadosDaTabela } | null>(null);
   // Imagem arrastada ou colada: entra onde foi solta (no slide), não no meio.
@@ -966,12 +978,15 @@ export function useAcoesDosElementos({
   }
   const pedirImagem = (destino: "novo" | "trocar" | "fundo") => {
     destinoImagem.current = destino;
+    // Inserir: dá para escolher várias fotos de uma vez (viram uma grade).
+    if (entradaImagem.current) entradaImagem.current.multiple = destinoImagem.current === "novo";
     entradaImagem.current?.click();
   };
   function adicionar(tipo: TipoElemento, titulo?: boolean) {
     if (tipo === "imagem") return pedirImagem("novo");
     if (tipo === "analise") return setEscolhendoAnalise("novo");
     if (tipo === "tabela") return setEditandoTabela({ id: null, dados: tabelaDeExemplo() });
+    if (tipo === "video") return setPedindoVideo({ id: null, url: "" });
     inserir(novoElemento(tipo, { titulo }));
   }
   async function aoEscolherImagem(arquivo?: File) {
@@ -995,6 +1010,32 @@ export function useAcoesDosElementos({
     } finally {
       setEnviando(false);
       veioDeColar.current = false;
+      if (entradaImagem.current) entradaImagem.current.value = "";
+    }
+  }
+  /** Várias fotos de uma vez: entram arrumadas numa grade, todas do mesmo tamanho. */
+  async function aoEscolherVarias(arquivos: File[]) {
+    const cabem = Math.max(0, Math.min(12, MAX_ELEMENTOS - elementos.length));
+    const escolhidas = arquivos.filter((f) => f.type.startsWith("image/")).slice(0, cabem);
+    if (!escolhidas.length) return;
+    setEnviando(true);
+    try {
+      const ids: string[] = [];
+      for (const f of escolhidas) {
+        const { dataUrl } = await prepararImagemSlide(f, { lado: IMAGEM_SLIDE_LADO, maximo: IMAGEM_SLIDE_TAMANHO_MAXIMO });
+        const id = await enviarImagemSlide(dataUrl);
+        guardarImagemNoCache(id, dataUrl);
+        ids.push(id);
+      }
+      const novos = gradeDeFotos(ids);
+      mudarElementos([...elementos, ...novos]);
+      onSelecionar(novos[0].id);
+      onSelecionarVarios?.(novos.map((n) => n.id));
+      if (arquivos.length > escolhidas.length) show("info", `Entraram ${escolhidas.length} fotos: o slide tem limite de elementos.`);
+    } catch (e) {
+      show("error", e instanceof Error ? e.message : "Não foi possível enviar as fotos.");
+    } finally {
+      setEnviando(false);
       if (entradaImagem.current) entradaImagem.current.value = "";
     }
   }
@@ -1065,6 +1106,35 @@ export function useAcoesDosElementos({
     veioDeColar.current = true;
     void aoEscolherImagem(arquivo);
   }
+  /**
+   * Link de vídeo → elemento de vídeo, com título e capa buscados no servidor
+   * (a capa vira imagem da reunião). Com `id`, troca o vídeo de um elemento.
+   * Devolve a mensagem de erro, se houver.
+   */
+  async function inserirVideo(url: string, id?: string): Promise<string | null> {
+    const link = lerLinkDeVideo(url);
+    if (!link) return "Esse link não é de um vídeo. Use um link do YouTube, do Vimeo, do Google Drive ou de um arquivo de vídeo (.mp4).";
+    if (!id && elementos.length >= MAX_ELEMENTOS) return "O slide já tem elementos demais.";
+    setEnviando(true);
+    try {
+      let titulo = "";
+      let capaId: string | null = null;
+      try {
+        const r = await capaDoVideo(url);
+        titulo = r.titulo;
+        if (r.imagem) capaId = await enviarDataUrl(r.imagem);
+      } catch (e) {
+        // Privado ou apagado: o player não tocaria. Outros erros: segue sem capa.
+        if (e instanceof Error && /privado|não existe/i.test(e.message)) return e.message;
+      }
+      const dados = { url, fonte: link.fonte, videoId: link.videoId, hash: link.hash ?? "", inicio: link.inicio, titulo, capaId };
+      if (id) mudar(id, dados as Partial<ElementoSlide>);
+      else inserir(novoElemento("video", { video: { ...link, url, titulo, capaId } }));
+      return null;
+    } finally {
+      setEnviando(false);
+    }
+  }
   /** Abre os dados de uma tabela do slide para editar. */
   function editarTabela(id: string) {
     const el = elementos.find((x) => x.id === id);
@@ -1133,7 +1203,21 @@ export function useAcoesDosElementos({
     if (oculto) onSelecionar(null);
   }
 
-  const campoDeImagem = <input ref={entradaImagem} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => void aoEscolherImagem(e.target.files?.[0])} />;
+  const campoDeImagem = (
+    <input
+      ref={entradaImagem}
+      type="file"
+      accept="image/*"
+      className="sr-only"
+      tabIndex={-1}
+      aria-hidden="true"
+      onChange={(e) => {
+        const arquivos = [...(e.target.files ?? [])];
+        if (arquivos.length > 1 && destinoImagem.current === "novo") void aoEscolherVarias(arquivos);
+        else void aoEscolherImagem(arquivos[0]);
+      }}
+    />
+  );
   return {
     elementos,
     fundo,
@@ -1149,6 +1233,9 @@ export function useAcoesDosElementos({
     escolherAnalise,
     editandoTabela,
     setEditandoTabela,
+    pedindoVideo,
+    setPedindoVideo,
+    inserirVideo,
     editarTabela,
     aplicarTabela,
     inserirTabela,
@@ -1301,6 +1388,7 @@ export function PropriedadesDoElemento({ acoes, atletas }: { acoes: AcoesDosElem
       onTrocarImagem={() => acoes.pedirImagem("trocar")}
       onTrocarAnalise={() => acoes.setEscolhendoAnalise("trocar")}
       onEditarTabela={() => acoes.sel && acoes.editarTabela(acoes.sel.id)}
+      onTrocarVideo={() => acoes.sel?.tipo === "video" && acoes.setPedindoVideo({ id: acoes.sel.id, url: acoes.sel.url })}
       onOrganizar={acoes.organizar}
       onDuplicar={acoes.duplicar}
       onExcluir={acoes.excluir}
@@ -1353,6 +1441,7 @@ export function PainelPersonalizado({
           onTrocarImagem={() => pedirImagem("trocar")}
           onTrocarAnalise={() => acoes.setEscolhendoAnalise("trocar")}
       onEditarTabela={() => acoes.sel && acoes.editarTabela(acoes.sel.id)}
+      onTrocarVideo={() => acoes.sel?.tipo === "video" && acoes.setPedindoVideo({ id: acoes.sel.id, url: acoes.sel.url })}
           onOrganizar={organizar}
           onDuplicar={acoes.duplicar}
           onExcluir={acoes.excluir}
@@ -1423,6 +1512,7 @@ function Propriedades({
   onTrocarImagem,
   onTrocarAnalise,
   onEditarTabela,
+  onTrocarVideo,
   onOrganizar,
   onDuplicar,
   onExcluir,
@@ -1438,6 +1528,7 @@ function Propriedades({
   onTrocarImagem: () => void;
   onTrocarAnalise: () => void;
   onEditarTabela: () => void;
+  onTrocarVideo: () => void;
   onOrganizar: (acao: "frente" | "tras" | "centroH" | "centroV") => void;
   onDuplicar: () => void;
   onExcluir: () => void;
@@ -1736,6 +1827,26 @@ function Propriedades({
           <Intervalo rotulo="Linhas mostradas" valor={el.linhas} min={1} max={20} onChange={(v) => m({ linhas: v })} />
           <p className="-mt-2 text-xs text-text-light">Análises por mês ou dia da semana aparecem inteiras. Para mudar a medida, o período ou os filtros, ajuste em Análises e troque aqui.</p>
           <SeletorCor rotulo="Cor das barras" valor={el.cor} onChange={(c) => m({ cor: c })} />
+        </>
+      ) : null}
+
+      {el.tipo === "video" ? (
+        <>
+          <div className="flex flex-col gap-1.5 rounded-[var(--radius)] border border-border bg-bg px-3 py-2.5">
+            <p className="text-xs font-semibold text-text-light">{NOME_DA_FONTE[el.fonte]}</p>
+            <p className="truncate text-sm font-medium text-text" title={el.url}>
+              {el.titulo || el.url || "Sem link"}
+            </p>
+            <Button type="button" size="sm" variant="secondary" onClick={onTrocarVideo} className="self-start">
+              <Link2 className="size-4" aria-hidden="true" />
+              Trocar o vídeo
+            </Button>
+          </div>
+          <Switch ativo={el.autoplay} onChange={(v) => m({ autoplay: v })} rotulo="Começar a tocar quando o slide aparecer" />
+          <Switch ativo={el.mudo} onChange={(v) => m({ mudo: v })} rotulo="Começar sem som" />
+          {el.autoplay && !el.mudo ? <p className="-mt-2 text-xs text-text-light">Alguns navegadores só deixam tocar sozinho sem som; se não tocar, clique no play.</p> : null}
+          {el.fonte !== "drive" ? <Intervalo rotulo="Começar em" valor={el.inicio} min={0} max={3600} sufixo=" s" onChange={(v) => m({ inicio: v })} /> : null}
+          <Intervalo rotulo="Cantos arredondados" valor={el.raio} min={0} max={80} sufixo=" px" onChange={(v) => m({ raio: v })} />
         </>
       ) : null}
 

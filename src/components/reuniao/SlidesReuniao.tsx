@@ -1405,6 +1405,7 @@ export function SlideReuniao({
   tema,
   passo,
   animar = false,
+  tocarVideos = false,
   textos,
   aoVivo = false,
   enquetes,
@@ -1436,6 +1437,8 @@ export function SlideReuniao({
   passo?: number;
   /** Ao vivo: os elementos entram um a um. */
   animar?: boolean;
+  /** Ao vivo no telão: vídeos tocam (senão, só a capa). */
+  tocarVideos?: boolean;
   /** Textos fixos trocados pelo comitê. */
   textos?: Record<string, string>;
   /** Na apresentação (relógios andam); nas miniaturas e no PDF, fica parado. */
@@ -1459,12 +1462,12 @@ export function SlideReuniao({
   if (tema?.estilo === "esportivo") {
     // Tipos ainda sem desenho próprio caem no Clássico logo abaixo.
     const esportivo = slideEsportivo({ slide, fotos, imagens, qrPresenca, presencaSemPermissao, qrApp, urlApp, presentes, passo, moldura });
-    if (esportivo) return <ContextoSlide.Provider value={{ animar, textos, esportivo: true, moldura, enquadramentos, editarTexto }}>{comExtras(esportivo, paletaEsportiva(ESCUROS_ESPORTIVO.has(slide.tipo)))}</ContextoSlide.Provider>;
+    if (esportivo) return <ContextoSlide.Provider value={{ animar, tocarVideos, textos, esportivo: true, moldura, enquadramentos, editarTexto }}>{comExtras(esportivo, paletaEsportiva(ESCUROS_ESPORTIVO.has(slide.tipo)))}</ContextoSlide.Provider>;
   }
   // No Esportivo, o que fica com o desenho Clássico (retrospectiva) usa a tipografia dele.
   const familia = tema?.estilo === "esportivo" ? TITULOS_ESPORTIVOS : tema && tema.fonte !== "barlow" ? FONTES_SLIDE[tema.fonte].familia : undefined;
   return (
-    <ContextoSlide.Provider value={{ familia, animar, textos, esportivo: tema?.estilo === "esportivo", moldura, enquadramentos, editarTexto }}>
+    <ContextoSlide.Provider value={{ familia, animar, tocarVideos, textos, esportivo: tema?.estilo === "esportivo", moldura, enquadramentos, editarTexto }}>
       {comExtras(
         <ConteudoDoSlide slide={slide} fotos={fotos} imagens={imagens} qrPresenca={qrPresenca} presencaSemPermissao={presencaSemPermissao} qrApp={qrApp} urlApp={urlApp} presentes={presentes} sorteio={sorteio} passo={passo} aoVivo={aoVivo} enquetes={enquetes} />,
         paletaClassica(ESCUROS_CLASSICO.has(slide.tipo), familia ?? F),

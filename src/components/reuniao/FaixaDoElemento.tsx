@@ -18,6 +18,8 @@ import {
   AlignVerticalJustifyCenter,
   Bold,
   Highlighter,
+  Link2,
+  VolumeX,
   Table2,
   Play,
   Square,
@@ -256,6 +258,8 @@ export function AbaInserir({ acoes, disponivel, onNovoSlide }: { acoes: AcoesDos
       <GrupoDaFaixa nome="Texto">{["Título", "Texto", "Lista"].map(botao)}</GrupoDaFaixa>
       <SeparadorDaFaixa />
       <GrupoDaFaixa nome="Ilustrações">{["Imagem", "Forma", "Tabela"].map(botao)}</GrupoDaFaixa>
+      <SeparadorDaFaixa />
+      <GrupoDaFaixa nome="Mídia">{["Vídeo"].map(botao)}</GrupoDaFaixa>
       <SeparadorDaFaixa />
       <GrupoDaFaixa nome="Números do portal (se atualizam sozinhos)">{["Atleta", "Número", "Ranking", "Fotos", "Análise"].map(botao)}</GrupoDaFaixa>
     </div>
@@ -554,6 +558,7 @@ const NOME_DO_TIPO: Record<ElementoSlide["tipo"], string> = {
   fotos: "Fotos",
   analise: "Análise",
   tabela: "Tabela",
+  video: "Vídeo",
 };
 
 /**
@@ -698,6 +703,24 @@ export function AbaFormatar({
             <BotaoDaFaixa icone={<ImagePlus />} rotulo={acoes.enviando ? "Enviando…" : "Trocar"} onClick={() => acoes.pedirImagem("trocar")} disabled={acoes.enviando} />
             <BotaoDaFaixa icone={<PanelRight />} rotulo={el.ajuste === "cobrir" ? "Imagem inteira" : "Preencher"} onClick={() => mudar({ ajuste: el.ajuste === "cobrir" ? "conter" : "cobrir" })} title="Encaixe da imagem na caixa" />
             {onVirarTabela ? <BotaoDaFaixa icone={<Table2 />} rotulo="Virar tabela" onClick={onVirarTabela} title="A IA lê a tabela do print e você confere antes de trocar" /> : null}
+          </GrupoDaFaixa>
+          <SeparadorDaFaixa />
+        </>
+      ) : null}
+      {el.tipo === "video" ? (
+        <>
+          <GrupoDaFaixa nome="Vídeo">
+            <BotaoDaFaixa icone={<Link2 />} rotulo="Trocar vídeo" onClick={() => acoes.setPedindoVideo({ id: el.id, url: el.url })} title={el.url} />
+            <Linhas>
+              <Linha>
+                <BotaoPequeno rotulo="Começar a tocar quando o slide aparecer" ativo={el.autoplay} onClick={() => mudar({ autoplay: !el.autoplay })}>
+                  <Play />
+                </BotaoPequeno>
+                <BotaoPequeno rotulo="Começar sem som" ativo={el.mudo} onClick={() => mudar({ mudo: !el.mudo })}>
+                  <VolumeX />
+                </BotaoPequeno>
+              </Linha>
+            </Linhas>
           </GrupoDaFaixa>
           <SeparadorDaFaixa />
         </>

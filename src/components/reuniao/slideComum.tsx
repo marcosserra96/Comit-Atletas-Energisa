@@ -20,6 +20,8 @@ export interface MolduraSlide {
 export const ContextoSlide = createContext<{
   familia?: string;
   animar: boolean;
+  /** Ao vivo (telão): os vídeos viram player. No editor, miniaturas, PDF e PowerPoint, só a capa. */
+  tocarVideos?: boolean;
   textos?: Record<string, string>;
   esportivo?: boolean;
   moldura?: MolduraSlide;

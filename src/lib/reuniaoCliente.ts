@@ -84,6 +84,9 @@ export const lerTabelaDoPrint = (imagem: string) => api<LeituraDaTabela>("/api/r
 export const reescreverTexto = (texto: string, acao: "encurtar" | "corrigir" | "direto", maxLetras?: number | null) =>
   api<{ versoes: string[] }>("/api/reunioes-resultados/texto", { method: "POST", body: JSON.stringify({ texto, acao, maxLetras: maxLetras ?? undefined }) }).then((r) => r.versoes);
 
+/** Título e capa (data URL) de um vídeo do YouTube ou do Vimeo. */
+export const capaDoVideo = (url: string) => api<{ titulo: string; imagem: string | null }>("/api/reunioes-resultados/capa-video", { method: "POST", body: JSON.stringify({ url }) });
+
 export const pedirIdeiasDaIA = (elementos: readonly unknown[]) =>
   api<{ propostas: { nome?: unknown; caixas?: unknown }[] }>("/api/reunioes-resultados/ideias", { method: "POST", body: JSON.stringify({ elementos }) }).then((r) => r.propostas);
 

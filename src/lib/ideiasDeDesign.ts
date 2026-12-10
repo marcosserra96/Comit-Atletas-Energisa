@@ -40,6 +40,7 @@ export function papelDe(el: ElementoSlide, tituloId: string | null): Papel {
     case "ranking":
     case "tabela":
       return "dados";
+    case "video":
     case "imagem":
     case "fotos":
     case "atleta":
