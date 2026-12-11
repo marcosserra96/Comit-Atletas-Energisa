@@ -8,6 +8,7 @@ import { PainelControleRemoto } from "@/components/reuniao/PainelControleRemoto"
 import { cn } from "@/lib/cn";
 import { SLIDE_A, SLIDE_L } from "@/components/reuniao/SlidesReuniao";
 import type { TransicaoSlide } from "@/lib/reuniaoResultados";
+import { useTelaAcesa } from "@/lib/useTelaAcesa";
 
 /** Mostra um slide 1920×1080 escalado para a largura do contêiner. */
 /**
@@ -248,6 +249,8 @@ export function Apresentador({
   const [controles, setControles] = useState(true);
   const [cheia, setCheia] = useState(false);
   const [telao, setTelao] = useState<{ janela: Window; alvo: HTMLElement } | null>(null);
+  // Apresentando: o computador não pode suspender nem apagar a tela (nem a do telão).
+  useTelaAcesa(true, telao?.janela);
   const [inicio, setInicio] = useState(() => Date.now());
   const [agora, setAgora] = useState(() => Date.now());
   const toque = useRef<number | null>(null);
