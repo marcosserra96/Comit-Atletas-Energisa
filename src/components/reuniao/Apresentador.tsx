@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Maximize2, Minimize2, MonitorUp, Smartphone, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2, MonitorUp, Smartphone, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useControleRemoto } from "@/components/reuniao/useControleRemoto";
 import { PainelControleRemoto } from "@/components/reuniao/PainelControleRemoto";
 import { cn } from "@/lib/cn";
 import { SLIDE_A, SLIDE_L } from "@/components/reuniao/SlidesReuniao";
 import type { TransicaoSlide } from "@/lib/reuniaoResultados";
 import { useTelaAcesa } from "@/lib/useTelaAcesa";
+import { arrastarZoom, fatorDaRoda, PASSO_DO_ZOOM, semZoom, transformDoZoom, ZOOM_MAXIMO, zoomNoPonto, type Zoom } from "@/lib/zoomDoSlide";
 
 /** Mostra um slide 1920×1080 escalado para a largura do contêiner. */
 /**
@@ -58,6 +59,120 @@ export function SlideEscalado({ children, className }: { children: ReactNode; cl
           {children}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+const SEM_ZOOM = semZoom(SLIDE_L, SLIDE_A);
+
+/**
+ * Gestos de zoom num elemento: Ctrl + roda (ou a pinça do trackpad), pinça
+ * com dois dedos e, com zoom, arrastar para mover. As posições são medidas
+ * na caixa do slide (`palco`). `arrastou` diz se o último toque foi gesto
+ * (para o clique não passar o slide).
+ */
+function useGestosDeZoom(alvo: React.RefObject<HTMLElement | null>, palco: React.RefObject<HTMLElement | null>, zoom: Zoom, setZoom: (z: Zoom | ((z: Zoom) => Zoom)) => void, chave: unknown) {
+  const arrastouRef = useRef(false);
+  const [arrastando, setArrastando] = useState(false);
+  const zoomRef = useRef(zoom);
+  useEffect(() => {
+    zoomRef.current = zoom;
+  });
+  useEffect(() => {
+    const el = alvo.current;
+    if (!el) return;
+    const fracao = (cx: number, cy: number) => {
+      const r = palco.current?.getBoundingClientRect();
+      if (!r || !r.width) return { fx: 0.5, fy: 0.5, r: null };
+      return { fx: Math.min(1, Math.max(0, (cx - r.left) / r.width)), fy: Math.min(1, Math.max(0, (cy - r.top) / r.height)), r };
+    };
+    const roda = (e: WheelEvent) => {
+      // Sem Ctrl, a roda fica para o navegador (e para a retrospectiva).
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const { fx, fy } = fracao(e.clientX, e.clientY);
+      setZoom((z) => zoomNoPonto(z, z.escala * fatorDaRoda(e.deltaY, e.deltaMode), fx, fy, SLIDE_L, SLIDE_A));
+    };
+    // Arrastar com o mouse (só com zoom).
+    let inicio: { x: number; y: number; z: Zoom } | null = null;
+    const desce = (e: PointerEvent) => {
+      if (e.pointerType === "touch" || e.button !== 0 || zoomRef.current.escala === 1) return;
+      if ((e.target as HTMLElement).closest("button, a, input, textarea")) return;
+      inicio = { x: e.clientX, y: e.clientY, z: zoomRef.current };
+      arrastouRef.current = false;
+    };
+    const move = (e: PointerEvent) => {
+      if (!inicio) return;
+      const r = palco.current?.getBoundingClientRect();
+      if (!r?.width) return;
+      const dx = e.clientX - inicio.x;
+      const dy = e.clientY - inicio.y;
+      if (!arrastouRef.current && Math.hypot(dx, dy) < 4) return;
+      if (!arrastouRef.current) setArrastando(true);
+      arrastouRef.current = true;
+      setZoom(arrastarZoom(inicio.z, dx / r.width, dy / r.height, SLIDE_L, SLIDE_A));
+    };
+    const sobe = () => {
+      inicio = null;
+      setArrastando(false);
+    };
+    // Dedos: um arrasta (com zoom), dois fazem pinça.
+    let toques: { d: number; z: Zoom; fx: number; fy: number; x: number; y: number } | null = null;
+    const toqueComeca = (e: TouchEvent) => {
+      arrastouRef.current = false;
+      const [a, b] = [e.touches[0], e.touches[1]];
+      if (b) {
+        const { fx, fy } = fracao((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+        toques = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: zoomRef.current, fx, fy, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+      } else if (zoomRef.current.escala > 1) toques = { d: 0, z: zoomRef.current, fx: 0, fy: 0, x: a.clientX, y: a.clientY };
+      else toques = null;
+    };
+    const toqueMove = (e: TouchEvent) => {
+      if (!toques) return;
+      const r = palco.current?.getBoundingClientRect();
+      if (!r?.width) return;
+      e.preventDefault();
+      arrastouRef.current = true;
+      const [a, b] = [e.touches[0], e.touches[1]];
+      if (b && toques.d > 0) {
+        const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        const mx = (a.clientX + b.clientX) / 2;
+        const my = (a.clientY + b.clientY) / 2;
+        const z = zoomNoPonto(toques.z, toques.z.escala * (d / toques.d), toques.fx, toques.fy, SLIDE_L, SLIDE_A);
+        setZoom(arrastarZoom(z, (mx - toques.x) / r.width, (my - toques.y) / r.height, SLIDE_L, SLIDE_A));
+      } else if (!b && toques.d === 0) {
+        setZoom(arrastarZoom(toques.z, (a.clientX - toques.x) / r.width, (a.clientY - toques.y) / r.height, SLIDE_L, SLIDE_A));
+      }
+    };
+    const toqueAcaba = (e: TouchEvent) => {
+      if (e.touches.length === 0) toques = null;
+      else toqueComeca(e);
+    };
+    el.addEventListener("wheel", roda, { passive: false });
+    el.addEventListener("pointerdown", desce);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", sobe);
+    el.addEventListener("touchstart", toqueComeca, { passive: true });
+    el.addEventListener("touchmove", toqueMove, { passive: false });
+    el.addEventListener("touchend", toqueAcaba);
+    return () => {
+      el.removeEventListener("wheel", roda);
+      el.removeEventListener("pointerdown", desce);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", sobe);
+      el.removeEventListener("touchstart", toqueComeca);
+      el.removeEventListener("touchmove", toqueMove);
+      el.removeEventListener("touchend", toqueAcaba);
+    };
+  }, [alvo, palco, setZoom, chave]);
+  return { arrastouRef, arrastando };
+}
+
+/** O slide com o zoom aplicado (a troca de zoom anima; arrastando, acompanha a mão). */
+function ComZoom({ zoom, arrastando, children }: { zoom: Zoom; arrastando: boolean; children: ReactNode }) {
+  return (
+    <div style={{ position: "absolute", inset: 0, transform: transformDoZoom(zoom, SLIDE_L, SLIDE_A), transformOrigin: "0 0", transition: arrastando ? "none" : "transform 220ms ease-out", willChange: zoom.escala > 1 ? "transform" : undefined }}>
+      {children}
     </div>
   );
 }
@@ -201,6 +316,10 @@ export function Apresentador({
   minutosPlanejados?: number;
 }) {
   const raiz = useRef<HTMLDivElement>(null);
+  // Zoom no slide (Ctrl + roda, pinça, + e −): a plateia vê o mesmo; trocar de slide volta ao normal.
+  const [zoom, setZoom] = useState<Zoom>(SEM_ZOOM);
+  const alvoZoom = useRef<HTMLDivElement>(null);
+  const palcoZoom = useRef<HTMLDivElement>(null);
   const [pos, setPosEstado] = useState({ indice: Math.min(inicial, Math.max(0, total - 1)), passo: 0 });
   const { indice, passo } = pos;
   const posRef = useRef(pos);
@@ -233,6 +352,7 @@ export function Apresentador({
       fimDaSaida.current = setTimeout(() => setSaindo(null), TRANSICAO_MS * v + 80);
     }
     setPosEstado(prox);
+    if (prox.indice !== antes.indice) setZoom(SEM_ZOOM);
     if (idAntes !== idDepois) setParte({ id: idDepois, em: Date.now() });
   }, []);
   useEffect(() => () => {
@@ -251,6 +371,12 @@ export function Apresentador({
   const [telao, setTelao] = useState<{ janela: Window; alvo: HTMLElement } | null>(null);
   // Apresentando: o computador não pode suspender nem apagar a tela (nem a do telão).
   useTelaAcesa(true, telao?.janela);
+  const { arrastouRef, arrastando } = useGestosDeZoom(telao ? alvoZoom : raiz, palcoZoom, zoom, setZoom, !!telao);
+  const aproximar = useCallback((fator: number) => setZoom((z) => zoomNoPonto(z, z.escala * fator, 0.5, 0.5, SLIDE_L, SLIDE_A)), []);
+  const zoomRef = useRef(zoom);
+  useEffect(() => {
+    zoomRef.current = zoom;
+  });
   const [inicio, setInicio] = useState(() => Date.now());
   const [agora, setAgora] = useState(() => Date.now());
   const toque = useRef<number | null>(null);
@@ -307,6 +433,15 @@ export function Apresentador({
       } else if (e.key === "Home") setPos({ indice: 0, passo: 0 });
       else if (e.key === "End") setPos({ indice: total - 1, passo: passosRef.current?.(total - 1) ?? 0 });
       else if ((e.key === "s" || e.key === "S") && acaoRef.current && !acaoRef.current.desabilitado) acaoRef.current.executar();
+      else if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        aproximar(PASSO_DO_ZOOM);
+      } else if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        aproximar(1 / PASSO_DO_ZOOM);
+      } else if (e.key === "0" && zoomRef.current.escala > 1) setZoom(SEM_ZOOM);
+      // Com zoom, o Esc primeiro volta ao slide inteiro.
+      else if (e.key === "Escape" && zoomRef.current.escala > 1) setZoom(SEM_ZOOM);
       else if (e.key === "Escape" && !document.fullscreenElement) onFechar();
     };
     const fs = () => setCheia(!!document.fullscreenElement);
@@ -321,7 +456,7 @@ export function Apresentador({
       document.body.style.overflow = "";
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [ir, onFechar, total, telao, setPos]);
+  }, [ir, onFechar, total, telao, setPos, aproximar]);
 
   // Abre já em tela cheia quando o navegador permite.
   useEffect(() => {
@@ -364,6 +499,7 @@ export function Apresentador({
   const slideAoVivo = () => (
     // Fundo azul-escuro: é por onde Esmaecer e Aproximar passam entre um slide e outro.
     <div style={{ position: "relative", width: SLIDE_L, height: SLIDE_A, overflow: "hidden", background: "#071b36", ...duracoes(velocidade) }}>
+      <ComZoom zoom={zoom} arrastando={arrastando}>
       {saindo && saindo.indice !== indice ? (
         <div key={`sai-${saindo.vez}`} className={`saida-${transicao}`} style={{ position: "absolute", inset: 0 }} aria-hidden="true">
           {renderSlide(saindo.indice, { passo: saindo.passo, aoVivo: true, saindo: true })}
@@ -378,6 +514,29 @@ export function Apresentador({
           <span />
         </div>
       ) : null}
+      </ComZoom>
+    </div>
+  );
+
+  const zoomPorcento = `${Math.round(zoom.escala * 100)}%`;
+  const controlesDeZoom = (classeBotao: string) => (
+    <div className="flex items-center gap-1" role="group" aria-label="Zoom no slide">
+      <button type="button" className={classeBotao} onClick={() => aproximar(1 / PASSO_DO_ZOOM)} disabled={zoom.escala <= 1} aria-label="Diminuir o zoom" title="Diminuir o zoom (−)">
+        <ZoomOut className="size-5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => setZoom(SEM_ZOOM)}
+        disabled={zoom.escala <= 1}
+        className="min-w-14 rounded-full px-2 py-1 text-center text-sm font-semibold tabular-nums text-white disabled:text-white/50"
+        title="Voltar ao slide inteiro (0)"
+        aria-label={zoom.escala > 1 ? `Zoom em ${zoomPorcento}. Voltar ao slide inteiro` : "Slide inteiro"}
+      >
+        {zoomPorcento}
+      </button>
+      <button type="button" className={classeBotao} onClick={() => aproximar(PASSO_DO_ZOOM)} disabled={zoom.escala >= ZOOM_MAXIMO} aria-label="Aumentar o zoom" title="Aumentar o zoom (+). Também dá com Ctrl + roda do mouse ou pinçando a tela">
+        <ZoomIn className="size-5" />
+      </button>
     </div>
   );
 
@@ -463,8 +622,23 @@ export function Apresentador({
               Agora · <span className="tabular-nums">{indice + 1} / {total}</span>
               {rotulo ? ` · ${rotulo(indice)}` : ""}
             </p>
-            <div className="flex min-h-0 flex-1 items-start justify-center overflow-hidden rounded-xl ring-2 ring-[#f37021]">
-              <AreaMedida>{(l, a) => <SlideNaArea largura={l} altura={a}>{renderSlide(indice, { passo })}</SlideNaArea>}</AreaMedida>
+            <div
+              ref={alvoZoom}
+              className={cn("flex min-h-0 flex-1 touch-none items-start justify-center overflow-hidden rounded-xl ring-2 ring-[#f37021]", zoom.escala > 1 && (arrastando ? "cursor-grabbing" : "cursor-grab"))}
+            >
+              <AreaMedida>
+                {(l, a) => (
+                  <div ref={palcoZoom}>
+                    <SlideNaArea largura={l} altura={a}>
+                      <div style={{ position: "relative", width: SLIDE_L, height: SLIDE_A, overflow: "hidden" }}>
+                        <ComZoom zoom={zoom} arrastando={arrastando}>
+                          {renderSlide(indice, { passo })}
+                        </ComZoom>
+                      </div>
+                    </SlideNaArea>
+                  </div>
+                )}
+              </AreaMedida>
             </div>
             <div className="flex items-center justify-center gap-3">
               <button type="button" className={botao} onClick={() => ir(-1)} disabled={noInicio} aria-label="Slide anterior">
@@ -478,6 +652,8 @@ export function Apresentador({
                   {acaoAtual.rotulo}
                 </button>
               ) : null}
+              <span className="mx-1 h-6 w-px bg-white/20" aria-hidden="true" />
+              {controlesDeZoom(botao)}
             </div>
           </div>
           <div className="flex min-h-0 flex-col gap-4">
@@ -536,23 +712,32 @@ export function Apresentador({
       role="dialog"
       aria-modal="true"
       aria-label="Apresentação"
-      className={cn("fixed inset-0 z-[100] flex items-center justify-center bg-black", !controles && "cursor-none")}
+      className={cn("fixed inset-0 z-[100] flex touch-none items-center justify-center bg-black", zoom.escala > 1 ? (arrastando ? "cursor-grabbing" : "cursor-grab") : !controles && "cursor-none")}
       onMouseMove={mostrarControles}
       onClick={(e) => {
-        // Clique na metade direita avança; na esquerda volta.
+        // Clique na metade direita avança; na esquerda volta. Com zoom, o clique é para arrastar.
         if ((e.target as HTMLElement).closest("button")) return;
+        if (arrastouRef.current || zoom.escala > 1) {
+          arrastouRef.current = false;
+          return;
+        }
         ir(e.clientX > window.innerWidth / 2 ? 1 : -1);
         mostrarControles();
       }}
       onTouchStart={(e) => (toque.current = e.touches[0].clientX)}
       onTouchEnd={(e) => {
         if (toque.current === null) return;
+        // Pinça ou arrasto com zoom não passam o slide.
+        if (arrastouRef.current || zoom.escala > 1 || e.touches.length > 0) {
+          toque.current = null;
+          return;
+        }
         const dx = e.changedTouches[0].clientX - toque.current;
         if (Math.abs(dx) > 40) ir(dx < 0 ? 1 : -1);
         toque.current = null;
       }}
     >
-      <div style={{ width: SLIDE_L * escala, height: SLIDE_A * escala, position: "relative", overflow: "hidden" }}>
+      <div ref={palcoZoom} style={{ width: SLIDE_L * escala, height: SLIDE_A * escala, position: "relative", overflow: "hidden" }}>
         <div style={{ width: SLIDE_L, height: SLIDE_A, transform: `scale(${escala})`, transformOrigin: "top left" }}>{slideAoVivo()}</div>
       </div>
       {painel}
@@ -560,7 +745,7 @@ export function Apresentador({
       <div
         className={cn(
           "absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 bg-gradient-to-t from-black/70 to-transparent p-5 transition-opacity duration-300",
-          controles || acaoAtual ? "opacity-100" : "pointer-events-none opacity-0",
+          controles || acaoAtual || zoom.escala > 1 ? "opacity-100" : "pointer-events-none opacity-0",
         )}
       >
         <button type="button" className={botao} onClick={() => ir(-1)} disabled={noInicio} aria-label="Slide anterior">
@@ -577,6 +762,8 @@ export function Apresentador({
             {acaoAtual.rotulo}
           </button>
         ) : null}
+        <span className="mx-2 h-6 w-px bg-white/20" aria-hidden="true" />
+        {controlesDeZoom(botao)}
         <span className="mx-2 h-6 w-px bg-white/20" aria-hidden="true" />
         <button type="button" className={cn(botao, "w-auto gap-2 px-4 text-sm font-semibold")} onClick={abrirTelao} title="Os slides vão para uma segunda janela (o projetor); aqui ficam o próximo slide, o tempo e as anotações">
           <MonitorUp className="size-5" />
