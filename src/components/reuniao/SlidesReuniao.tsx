@@ -21,7 +21,8 @@ import "@fontsource/dm-sans/latin-900.css";
 import "@fontsource/merriweather/latin-400.css";
 import "@fontsource/merriweather/latin-700.css";
 import "@fontsource/merriweather/latin-900.css";
-import { useContext, useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { aplicarTextosTrocados } from "@/lib/textoNoSlide";
 import { iniciais } from "@/lib/fotoRegras";
 import { formatDistancia, formatNumero, formatPontos } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
@@ -1389,8 +1390,16 @@ function ComExtras({ extras, children, paleta, passo, mostrarOcultos, fotos, ima
   ]
     .filter(Boolean)
     .join("\n");
+  // Textos trocados clicando no slide (até os automáticos): aplicados no desenho, depois do React.
+  const raiz = useRef<HTMLDivElement>(null);
+  const textos = extras.textos;
+  useLayoutEffect(() => {
+    const slide = raiz.current?.firstElementChild as HTMLElement | null;
+    if (!slide || !textos || !Object.keys(textos).length) return;
+    return aplicarTextosTrocados(slide, textos);
+  }, [textos]);
   return (
-    <div data-camada={id} style={{ position: "relative", width: SLIDE_L, height: SLIDE_A, overflow: "hidden" }}>
+    <div ref={raiz} data-camada={id} style={{ position: "relative", width: SLIDE_L, height: SLIDE_A, overflow: "hidden" }}>
       {children}
       {css ? <style>{css}</style> : null}
       {extras.elementos.length ? (
@@ -1483,7 +1492,8 @@ export function SlideReuniao({
   /** Editor: partes escondidas aparecem apagadas, para poder mostrá-las de novo. */
   mostrarOcultos?: boolean;
 }) {
-  const extras = slide.tipo !== "personalizado" && slide.extras && (slide.extras.elementos.length || slide.extras.ocultos.length || Object.keys(slide.extras.ajustes ?? {}).length) ? slide.extras : null;
+  const extras =
+    slide.tipo !== "personalizado" && slide.extras && (slide.extras.elementos.length || slide.extras.ocultos.length || Object.keys(slide.extras.ajustes ?? {}).length || Object.keys(slide.extras.textos ?? {}).length) ? slide.extras : null;
   const comExtras = (conteudo: ReactNode, paleta: PaletaLivre) =>
     extras ? (
       <ComExtras extras={extras} paleta={paleta} passo={passoExtras} mostrarOcultos={mostrarOcultos} fotos={fotos} imagens={imagens}>

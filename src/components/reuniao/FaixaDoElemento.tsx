@@ -50,6 +50,7 @@ import { EFEITOS, ESTILOS_DE_TEXTO, QUANDO, estiloDoTexto, temEntrada, type Elem
 import { SeletorCor } from "@/components/reuniao/FormatacaoLivre";
 import { BotaoDaFaixa, GrupoDaFaixa, SeparadorDaFaixa } from "@/components/reuniao/FaixaDeOpcoes";
 import { INSERIR, noDaParte, type AcoesDosElementos } from "@/components/reuniao/EditorPersonalizado";
+import { textosDentro } from "@/lib/textoNoSlide";
 import { useTextoEmEdicao } from "@/components/reuniao/marcasDoTexto";
 import { TextoComMarcas } from "@/components/reuniao/SlidePersonalizado";
 import { letrasQueCabem } from "@/lib/ideiasDeDesign";
@@ -1001,19 +1002,54 @@ function escreverEm(alvo: HTMLElement) {
  * números, lista…): aumentar, diminuir, escrever no texto e esconder, sem
  * ir até a faixa lá em cima.
  */
-export function BarraDaParte({ caminho, escala, onEscala, onEsconder }: { caminho: string; escala: number; onEscala: (v: number) => void; onEsconder: () => void }) {
+export function BarraDaParte({
+  caminho,
+  escala,
+  onEscala,
+  onEsconder,
+  onEscrever,
+  textoClicado,
+  trocados,
+  onTextoOriginal,
+}: {
+  caminho: string;
+  escala: number;
+  onEscala: (v: number) => void;
+  onEsconder: () => void;
+  /** Começa a escrever num texto do slide (qualquer um, até os automáticos). */
+  onEscrever: (el: HTMLElement) => void;
+  /** O texto exato onde a pessoa clicou (vai direto nele). */
+  textoClicado: HTMLElement | null;
+  /** Quantos textos desta parte foram trocados (para "Texto original"). */
+  trocados: number;
+  onTextoOriginal: () => void;
+}) {
   const caixa = useRef<HTMLDivElement>(null);
   const pos = usePosicaoJuntoDe(caixa, caminho, () => {
     const r = document.querySelector("[data-parte-selecionada]")?.getBoundingClientRect();
     return r && r.width > 0 ? [r] : [];
   });
-  // Tem texto que dá para trocar aqui dentro? (Só depois de desenhado: lido ao clicar.)
-  const [temTexto, setTemTexto] = useState(false);
+  // Que texto dá para mudar aqui dentro? (Lido depois de desenhar.)
+  const [textos, setTextos] = useState<{ fixo: boolean; quantos: number }>({ fixo: false, quantos: 0 });
+  const [dica, setDica] = useState(false);
   useEffect(() => {
-    const id = requestAnimationFrame(() => setTemTexto(!!noDaParte(caminho)?.querySelector(".texto-no-slide")));
+    const id = requestAnimationFrame(() => {
+      const no = noDaParte(caminho);
+      setTextos({ fixo: !!no?.querySelector(".texto-no-slide") || !!no?.classList.contains("texto-no-slide"), quantos: textosDentro(no).length });
+    });
     return () => cancelAnimationFrame(id);
   }, [caminho]);
   if (typeof document === "undefined") return null;
+  const mudarTexto = () => {
+    const no = noDaParte(caminho);
+    if (textoClicado?.isConnected && no?.contains(textoClicado)) return textoClicado.classList.contains("texto-no-slide") ? escreverEm(textoClicado) : onEscrever(textoClicado);
+    const fixos = no?.classList.contains("texto-no-slide") ? [no] : [...(no?.querySelectorAll<HTMLElement>(".texto-no-slide") ?? [])];
+    const lista = textosDentro(no);
+    if (fixos.length + lista.length === 1) return fixos.length ? escreverEm(fixos[0]) : onEscrever(lista[0]);
+    // Vários textos juntos: mostra como escolher um.
+    setDica(true);
+  };
+  const temTexto = textos.fixo || textos.quantos > 0;
   const mudar = (v: number) => onEscala(Math.round(Math.min(3, Math.max(0.5, v)) * 100) / 100);
   const sep = <span className="mx-0.5 h-5 w-px shrink-0 bg-border" aria-hidden="true" />;
   return createPortal(
@@ -1025,20 +1061,15 @@ export function BarraDaParte({ caminho, escala, onEscala, onEsconder }: { caminh
       className="fixed z-[70] flex items-center gap-0.5 rounded-[var(--radius-lg)] border border-border bg-bg-card p-1 shadow-xl"
       style={{ left: pos?.x ?? -9999, top: pos?.y ?? -9999, visibility: pos ? "visible" : "hidden" }}
     >
-      {temTexto ? (
-        <>
-          <BotaoComNome
-            rotulo="Mudar o texto"
-            dica="Escreva direto no slide. Enter salva; apagar tudo volta ao texto original."
-            icone={<Pencil />}
-            onClick={() => {
-              const t = noDaParte(caminho)?.querySelector<HTMLElement>(".texto-no-slide");
-              if (t) escreverEm(t);
-            }}
-          />
-          {sep}
-        </>
+      {dica ? (
+        <span className="px-2 text-xs font-semibold text-primary" role="status">
+          Dê dois cliques no texto que quer mudar
+        </span>
+      ) : temTexto ? (
+        <BotaoComNome rotulo="Mudar o texto" dica="Escreva direto no slide. Enter salva; Esc desfaz; apagar tudo volta ao automático." icone={<Pencil />} onClick={mudarTexto} />
       ) : null}
+      {trocados > 0 && !dica ? <BotaoComNome rotulo="Texto original" dica="Volta o que foi escrito aqui ao texto automático" icone={<RotateCcw />} onClick={onTextoOriginal} /> : null}
+      {temTexto || dica || trocados > 0 ? sep : null}
       <BotaoComNome rotulo="Menor" icone={<ZoomOut />} onClick={() => mudar(escala - PASSO_ESCALA / 100)} disabled={escala <= 0.5} />
       <span className="min-w-10 text-center text-xs font-semibold tabular-nums text-text-light" aria-live="polite">
         {Math.round(escala * 100)}%
