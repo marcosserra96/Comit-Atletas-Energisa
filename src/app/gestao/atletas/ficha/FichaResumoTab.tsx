@@ -12,6 +12,7 @@ import { useActiveSession } from "@/lib/session/SessionProvider";
 import { useToast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { logAudit } from "@/lib/audit";
+import { atualizarRankingAutomaticamente } from "@/lib/rankingAutoUpdate";
 import { perfilAtletaVisivel } from "@/lib/athleteVisibility";
 import { atualizarVisibilidadePerfil } from "@/lib/athleteVisibilityClient";
 import { equipeLabel } from "@/lib/labels";
@@ -70,7 +71,9 @@ export function FichaResumoTab({ atleta }: { atleta: AtletaDoc }) {
         criadoPor: uid,
         criadoPorNome: autor.nome,
       });
-      show("success", ativo ? "Atleta reativado." : "Atleta desativado.");
+      // "Ativo" decide quem entra no ranking publicado: atualiza na hora, sem esperar o próximo lançamento.
+      const rankingOk = await atualizarRankingAutomaticamente([atleta.id], ativo ? "atleta_reativado" : "atleta_desativado");
+      show(rankingOk ? "success" : "info", rankingOk ? (ativo ? "Atleta reativado." : "Atleta desativado.") : `${ativo ? "Atleta reativado" : "Atleta desativado"}, mas o ranking não atualizou. Use “Recalcular agora” em Configurar portal.`);
       setMotivo("");
     } catch {
       show("error", "Não foi possível salvar agora. Tente novamente.");

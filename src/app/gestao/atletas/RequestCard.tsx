@@ -1,5 +1,6 @@
 "use client";
 
+import { atualizarRankingAutomaticamente } from "@/lib/rankingAutoUpdate";
 import { msDoCarimbo } from "@/lib/numerosFechados";
 import { dataHora } from "@/lib/historicoAcesso";
 import { useState } from "react";
@@ -143,6 +144,8 @@ export function RequestCard({
       });
       await batch.commit();
       avisarLiberacao(solicitacao.uid);
+      // Liberar o acesso também reativa o cadastro: entra no ranking publicado agora.
+      void atualizarRankingAutomaticamente([atletaSelecionado], "acesso_liberado");
       show(
         "success",
         loginAntigo
