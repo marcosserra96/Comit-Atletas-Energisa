@@ -441,7 +441,7 @@ export function CamadaDeEdicao({
 /* ------------------------------------------------------------------ */
 
 /** A raiz do desenho do slide (dentro da camada, quando ela existe). */
-function raizDoSlide(camada: HTMLElement | null): HTMLElement | null {
+export function raizDoSlide(camada: HTMLElement | null): HTMLElement | null {
   const primeiro = camada?.parentElement?.firstElementChild as HTMLElement | null;
   if (!primeiro || primeiro === camada) return null;
   return primeiro.hasAttribute("data-camada") ? (primeiro.firstElementChild as HTMLElement | null) : primeiro;
@@ -510,6 +510,14 @@ export function parteNoPonto(dentro: HTMLElement, x: number, y: number, atual: s
 }
 
 /** A moldura da parte escolhida de um slide pronto, com o tamanho dela. */
+/** O pedaço de verdade do slide no caminho escolhido (para achar um texto editável dentro dele). */
+export function noDaParte(caminho: string): HTMLElement | null {
+  const raiz = raizDoSlide(document.querySelector<HTMLElement>("[data-camada-edicao]"));
+  let no: Element | null = raiz;
+  for (const i of caminho.split(".")) no = no?.children[Number(i)] ?? null;
+  return no as HTMLElement | null;
+}
+
 export function ParteSelecionada({ caminho, escala }: { caminho: string; escala: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const [caixa, setCaixa] = useState<{ x: number; y: number; l: number; a: number } | null>(null);
@@ -535,10 +543,8 @@ export function ParteSelecionada({ caminho, escala }: { caminho: string; escala:
   return (
     <div ref={ref} aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
       {caixa ? (
-        <div style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.l, height: caixa.a, outline: "4px solid var(--color-primary)", outlineOffset: 6, borderRadius: 6, boxShadow: "0 0 0 10px rgba(255,255,255,.35)" }}>
-          <span style={{ position: "absolute", left: -4, top: -52, padding: "6px 12px", borderRadius: 8, background: "var(--color-primary)", color: "#fff", fontSize: 22, fontWeight: 700, whiteSpace: "nowrap", fontFamily: "system-ui, sans-serif" }}>
-            Parte do slide{escala !== 1 ? ` · ${Math.round(escala * 100)}%` : ""}
-          </span>
+        <div data-parte-selecionada="" style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.l, height: caixa.a, outline: "4px solid var(--color-primary)", outlineOffset: 6, borderRadius: 6, boxShadow: "0 0 0 10px rgba(255,255,255,.35)" }}>
+          {/* O nome e o tamanho ficam na barrinha que aparece junto (BarraDaParte). */}
         </div>
       ) : null}
     </div>
