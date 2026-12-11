@@ -99,7 +99,7 @@ import { PainelDeIdeias } from "@/components/reuniao/IdeiasDeDesign";
 import { EditorDeTabela } from "@/components/reuniao/EditorDeTabela";
 import { InserirVideo } from "@/components/reuniao/InserirVideo";
 import { ideiaDaProposta, ideiasDeDesign, problemasDeDesign, type Ideia } from "@/lib/ideiasDeDesign";
-import { AbaAnimacoes, AbaDaParte, BarraFlutuante, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar, GrupoTamanhoDaParte } from "@/components/reuniao/FaixaDoElemento";
+import { AbaAnimacoes, AbaDaParte, BarraDaParte, BarraFlutuante, AbaFormatar, AbaInserir, GrupoFonte, GrupoOrganizar, GrupoTamanhoDaParte } from "@/components/reuniao/FaixaDoElemento";
 import { ContextoEdicaoLivre } from "@/components/reuniao/SlidePersonalizado";
 import { atletasDosElementos, limitarCaixa, novoElemento, usaNumerosDoAno, validarOrdem, type ElementoSlide } from "@/lib/slidePersonalizado";
 import type { DadosDaTabela } from "@/lib/tabelaNoSlide";
@@ -2592,6 +2592,10 @@ export default function ReuniaoResultadosPage() {
             {slideAtual ? (
               <>
                 <span className="font-semibold text-text">Slide {indiceAtual + 1}</span> de {total} · {slideAtual.rotulo}
+                {/* Para quem edita pela primeira vez: o que dá para fazer, sem procurar nas abas. */}
+                {editavel && !escondendoAqui && !ferramentas.sel && !parteSel && vista !== "grade" ? (
+                  <span className="hidden text-text-muted md:inline"> · Dica: clique em qualquer coisa do slide para mudar</span>
+                ) : null}
               </>
             ) : secaoAtual && !secaoAtual.ativo ? (
               <span className="font-semibold text-text">{nomeSecaoAtual} · oculto</span>
@@ -2630,6 +2634,7 @@ export default function ReuniaoResultadosPage() {
       ) : null}
       {ferramentas.campoDeImagem}
       {editavel && !escondendoAqui && apresentando === null && ferramentas.sel ? <BarraFlutuante acoes={ferramentas} onMaisOpcoes={() => abrirPainel("elemento")} /> : null}
+      {apresentando === null && parteSel && !ferramentas.sel && vista !== "grade" ? <BarraDaParte key={parteSel} caminho={parteSel} escala={escalaDaParte} onEscala={mudarEscalaDaParte} onEsconder={esconderParteEscolhida} /> : null}
       <MenuDeContexto menu={menu ? { x: menu.x, y: menu.y, itens: menu.doSlide ? itensDoSlide() : (menu.itens ?? []) } : null} onFechar={fecharMenu} />
       <Modal open={!!ferramentas.editandoTabela} onClose={() => ferramentas.setEditandoTabela(null)} title={ferramentas.editandoTabela?.id ? "Dados da tabela" : "Nova tabela"} size="xl" mobileSheet>
         {ferramentas.editandoTabela ? (

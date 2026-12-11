@@ -32,6 +32,9 @@ import {
   ListOrdered,
   Minus,
   MoreHorizontal,
+  Pencil,
+  ZoomIn,
+  ZoomOut,
   PaintBucket,
   PanelRight,
   Plus,
@@ -46,7 +49,7 @@ import { cn } from "@/lib/cn";
 import { EFEITOS, ESTILOS_DE_TEXTO, QUANDO, estiloDoTexto, temEntrada, type ElementoSlide, type ElementoTexto } from "@/lib/slidePersonalizado";
 import { SeletorCor } from "@/components/reuniao/FormatacaoLivre";
 import { BotaoDaFaixa, GrupoDaFaixa, SeparadorDaFaixa } from "@/components/reuniao/FaixaDeOpcoes";
-import { INSERIR, type AcoesDosElementos } from "@/components/reuniao/EditorPersonalizado";
+import { INSERIR, noDaParte, type AcoesDosElementos } from "@/components/reuniao/EditorPersonalizado";
 import { useTextoEmEdicao } from "@/components/reuniao/marcasDoTexto";
 import { TextoComMarcas } from "@/components/reuniao/SlidePersonalizado";
 import { letrasQueCabem } from "@/lib/ideiasDeDesign";
@@ -916,18 +919,17 @@ export function AbaDaParte({ escala, onEscala, onEsconder }: { escala: number; o
 /* ------------------------------------------------------------------ */
 
 /**
- * As ações mais usadas ao lado do elemento escolhido (como a minibarra do
- * PowerPoint), para não ir e voltar até a faixa. Some enquanto arrasta.
+ * Onde a barrinha fica: logo acima do que foi escolhido (ou embaixo, sem
+ * espaço em cima), acompanhando quando ele muda de lugar. Some enquanto arrasta.
  */
-export function BarraFlutuante({ acoes, onMaisOpcoes }: { acoes: AcoesDosElementos; onMaisOpcoes: () => void }) {
-  const el = acoes.sel;
-  const caixa = useRef<HTMLDivElement>(null);
+function usePosicaoJuntoDe(caixa: React.RefObject<HTMLDivElement | null>, chave: string | null, caixas: () => DOMRect[]) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const id = el?.id ?? null;
-  const ids = acoes.escolhidos.join(",");
-
+  const achar = useRef(caixas);
   useEffect(() => {
-    if (!id) return;
+    achar.current = caixas;
+  });
+  useEffect(() => {
+    if (!chave) return;
     let quadro = 0;
     let apertado = false;
     const baixo = (e: PointerEvent) => {
@@ -939,14 +941,11 @@ export function BarraFlutuante({ acoes, onMaisOpcoes }: { acoes: AcoesDosElement
     };
     const medir = () => {
       quadro = requestAnimationFrame(medir);
-      const caixas = ids
-        .split(",")
-        .map((x) => document.querySelector(`[data-camada-edicao] [data-elemento="${CSS.escape(x)}"]`)?.getBoundingClientRect())
-        .filter((r): r is DOMRect => !!r && r.width > 0);
-      if (apertado || !caixas.length) return setPos((p) => (p ? null : p));
-      const topo = Math.min(...caixas.map((r) => r.top));
-      const fundo = Math.max(...caixas.map((r) => r.bottom));
-      const meio = (Math.min(...caixas.map((r) => r.left)) + Math.max(...caixas.map((r) => r.right))) / 2;
+      const lista = achar.current();
+      if (apertado || !lista.length) return setPos((p) => (p ? null : p));
+      const topo = Math.min(...lista.map((r) => r.top));
+      const fundo = Math.max(...lista.map((r) => r.bottom));
+      const meio = (Math.min(...lista.map((r) => r.left)) + Math.max(...lista.map((r) => r.right))) / 2;
       const l = caixa.current?.offsetWidth ?? 320;
       const a = caixa.current?.offsetHeight ?? 44;
       const acima = topo - a - 14;
@@ -962,7 +961,116 @@ export function BarraFlutuante({ acoes, onMaisOpcoes }: { acoes: AcoesDosElement
       window.removeEventListener("pointerdown", baixo, true);
       window.removeEventListener("pointerup", cima, true);
     };
-  }, [id, ids]);
+  }, [chave, caixa]);
+  return chave ? pos : null;
+}
+
+/** Botão com ícone e nome (para quem está editando pela primeira vez entender sem passar o mouse). */
+function BotaoComNome({ rotulo, dica, icone, onClick, disabled, perigo }: { rotulo: string; dica?: string; icone: ReactNode; onClick: () => void; disabled?: boolean; perigo?: boolean }) {
+  return (
+    <button
+      type="button"
+      title={dica ?? rotulo}
+      onClick={onClick}
+      disabled={disabled}
+      className={cn(
+        "flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:pointer-events-none disabled:opacity-40 [&>svg]:size-4",
+        perigo ? "text-text hover:bg-danger/10 hover:text-danger" : "text-text hover:bg-bg-inset",
+      )}
+    >
+      {icone}
+      {rotulo}
+    </button>
+  );
+}
+
+/** Põe o cursor no fim do texto (para já sair escrevendo). */
+function escreverEm(alvo: HTMLElement) {
+  alvo.focus();
+  const sel = window.getSelection();
+  if (!sel) return;
+  const r = document.createRange();
+  r.selectNodeContents(alvo);
+  r.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+
+/**
+ * Barrinha junto da parte escolhida de um slide pronto (título, bloco de
+ * números, lista…): aumentar, diminuir, escrever no texto e esconder, sem
+ * ir até a faixa lá em cima.
+ */
+export function BarraDaParte({ caminho, escala, onEscala, onEsconder }: { caminho: string; escala: number; onEscala: (v: number) => void; onEsconder: () => void }) {
+  const caixa = useRef<HTMLDivElement>(null);
+  const pos = usePosicaoJuntoDe(caixa, caminho, () => {
+    const r = document.querySelector("[data-parte-selecionada]")?.getBoundingClientRect();
+    return r && r.width > 0 ? [r] : [];
+  });
+  // Tem texto que dá para trocar aqui dentro? (Só depois de desenhado: lido ao clicar.)
+  const [temTexto, setTemTexto] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setTemTexto(!!noDaParte(caminho)?.querySelector(".texto-no-slide")));
+    return () => cancelAnimationFrame(id);
+  }, [caminho]);
+  if (typeof document === "undefined") return null;
+  const mudar = (v: number) => onEscala(Math.round(Math.min(3, Math.max(0.5, v)) * 100) / 100);
+  const sep = <span className="mx-0.5 h-5 w-px shrink-0 bg-border" aria-hidden="true" />;
+  return createPortal(
+    <div
+      ref={caixa}
+      role="toolbar"
+      aria-label="Ações rápidas da parte do slide"
+      onPointerDown={(e) => e.preventDefault()}
+      className="fixed z-[70] flex items-center gap-0.5 rounded-[var(--radius-lg)] border border-border bg-bg-card p-1 shadow-xl"
+      style={{ left: pos?.x ?? -9999, top: pos?.y ?? -9999, visibility: pos ? "visible" : "hidden" }}
+    >
+      {temTexto ? (
+        <>
+          <BotaoComNome
+            rotulo="Mudar o texto"
+            dica="Escreva direto no slide. Enter salva; apagar tudo volta ao texto original."
+            icone={<Pencil />}
+            onClick={() => {
+              const t = noDaParte(caminho)?.querySelector<HTMLElement>(".texto-no-slide");
+              if (t) escreverEm(t);
+            }}
+          />
+          {sep}
+        </>
+      ) : null}
+      <BotaoComNome rotulo="Menor" icone={<ZoomOut />} onClick={() => mudar(escala - PASSO_ESCALA / 100)} disabled={escala <= 0.5} />
+      <span className="min-w-10 text-center text-xs font-semibold tabular-nums text-text-light" aria-live="polite">
+        {Math.round(escala * 100)}%
+      </span>
+      <BotaoComNome rotulo="Maior" icone={<ZoomIn />} onClick={() => mudar(escala + PASSO_ESCALA / 100)} disabled={escala >= 3} />
+      {escala !== 1 ? <BotaoComNome rotulo="Original" dica="Volta ao tamanho original" icone={<RotateCcw />} onClick={() => mudar(1)} /> : null}
+      {sep}
+      <BotaoComNome rotulo="Esconder" dica="Some só deste slide (Design › Mostrar tudo traz de volta)" icone={<EyeOff />} onClick={onEsconder} perigo />
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * As ações mais usadas ao lado do elemento escolhido (como a minibarra do
+ * PowerPoint), para não ir e voltar até a faixa. Some enquanto arrasta.
+ */
+export function BarraFlutuante({ acoes, onMaisOpcoes }: { acoes: AcoesDosElementos; onMaisOpcoes: () => void }) {
+  const el = acoes.sel;
+  const caixa = useRef<HTMLDivElement>(null);
+  const id = el?.id ?? null;
+  const ids = acoes.escolhidos.join(",");
+
+  const pos = usePosicaoJuntoDe(
+    caixa,
+    id ? ids : null,
+    () =>
+      ids
+        .split(",")
+        .map((x) => document.querySelector(`[data-camada-edicao] [data-elemento="${CSS.escape(x)}"]`)?.getBoundingClientRect())
+        .filter((r): r is DOMRect => !!r && r.width > 0),
+  );
 
   if (!el || typeof document === "undefined") return null;
   const mudar: Mudar = (c) => acoes.mudar(el.id, c as Partial<ElementoSlide>);
@@ -1018,12 +1126,8 @@ export function BarraFlutuante({ acoes, onMaisOpcoes }: { acoes: AcoesDosElement
         <CorNaFaixa rotulo={el.tipo === "numero" ? "Cor do número" : "Cor das barras"} valor={el.cor} onChange={(c) => mudar({ cor: c })} icone={el.tipo === "numero" ? <Type /> : <ListOrdered />} />
       ) : null}
       {sep}
-      <BotaoPequeno rotulo="Duplicar (Ctrl+D)" onClick={acoes.duplicar}>
-        <Copy />
-      </BotaoPequeno>
-      <BotaoPequeno rotulo="Excluir (Delete)" onClick={acoes.excluir} perigo>
-        <Trash2 />
-      </BotaoPequeno>
+      <BotaoComNome rotulo="Duplicar" dica="Duplicar (Ctrl+D)" icone={<Copy />} onClick={acoes.duplicar} />
+      <BotaoComNome rotulo="Excluir" dica="Excluir (Delete)" icone={<Trash2 />} onClick={acoes.excluir} perigo />
       {acoes.varios ? null : (
         <BotaoPequeno rotulo="Mais opções" onClick={onMaisOpcoes}>
           <MoreHorizontal />
