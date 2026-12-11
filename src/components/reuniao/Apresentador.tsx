@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import { SLIDE_A, SLIDE_L } from "@/components/reuniao/SlidesReuniao";
 import type { TransicaoSlide } from "@/lib/reuniaoResultados";
 import { useTelaAcesa } from "@/lib/useTelaAcesa";
+import { abrirJanelaNaTela, aoMudarTelas, permissaoDasTelas, telaCheiaEm, telaDoProjetor, telaEstendida, type TelaDetalhada } from "@/lib/telaEstendida";
 import { arrastarZoom, fatorDaRoda, PASSO_DO_ZOOM, semZoom, transformDoZoom, ZOOM_MAXIMO, zoomNoPonto, type Zoom } from "@/lib/zoomDoSlide";
 
 /** Mostra um slide 1920×1080 escalado para a largura do contêiner. */
@@ -458,14 +459,39 @@ export function Apresentador({
     };
   }, [ir, onFechar, total, telao, setPos, aproximar]);
 
-  // Abre já em tela cheia quando o navegador permite.
+  const abrirTelaoRef = useRef<(destino?: { projetor: TelaDetalhada; atual: TelaDetalhada } | null) => Promise<boolean>>(async () => false);
+  // Abre já em tela cheia quando o navegador permite. Com um segundo monitor (modo estender)
+  // e a permissão já dada, faz como o PowerPoint: slides no projetor, apresentador aqui.
   useEffect(() => {
-    raiz.current?.requestFullscreen?.().catch(() => undefined);
+    let vivo = true;
+    void (async () => {
+      if (telaEstendida() && (await permissaoDasTelas()) === "granted") {
+        const destino = await telaDoProjetor();
+        if (!vivo) return;
+        if (destino && (await abrirTelaoRef.current(destino))) return;
+      }
+      if (vivo) raiz.current?.requestFullscreen?.().catch(() => undefined);
+    })();
     timer.current = setTimeout(() => setControles(false), 2500);
     return () => {
+      vivo = false;
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     };
   }, []);
+
+  // Monitor ligado/desligado durante a apresentação: o botão muda de nome.
+  const [doisMonitores, setDoisMonitores] = useState(false);
+  const [avisoTelao, setAvisoTelao] = useState("");
+  useEffect(() => {
+    const ver = () => setDoisMonitores(telaEstendida());
+    ver();
+    return aoMudarTelas(ver);
+  }, []);
+  useEffect(() => {
+    if (!avisoTelao) return;
+    const t = setTimeout(() => setAvisoTelao(""), 6000);
+    return () => clearTimeout(t);
+  }, [avisoTelao]);
 
   // Fechou a apresentação: fecha o telão junto. Fecharam o telão: volta ao modo simples.
   useEffect(() => {
@@ -480,14 +506,43 @@ export function Apresentador({
   }, [telao]);
   useEffect(() => () => telao?.janela.close(), [telao]);
 
-  function abrirTelao() {
-    const janela = window.open("", "telao-reuniao", "popup,width=1280,height=720");
-    if (!janela) return;
+  /**
+   * Abre o telão. Com `destino` (dois monitores): esta janela fica em tela cheia
+   * no notebook com a tela do apresentador e o telão abre ocupando o projetor
+   * (no mesmo clique: o Chrome deixa abrir a janela "companheira").
+   */
+  async function abrirTelao(destino?: { projetor: TelaDetalhada; atual: TelaDetalhada } | null) {
+    if (destino && raiz.current) await telaCheiaEm(raiz.current, destino.atual);
+    const janela = abrirJanelaNaTela("telao-reuniao", destino?.projetor ?? null);
+    if (!janela) return false;
     const alvo = prepararJanelaDoTelao(janela);
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    // Sem o segundo monitor, a tela cheia daqui sai para dar lugar à janela do telão.
+    if (!destino && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     setInicio(Date.now());
     setAgora(Date.now());
     setTelao({ janela, alvo });
+    return true;
+  }
+  useEffect(() => {
+    abrirTelaoRef.current = abrirTelao;
+  });
+
+  /** Botão: com dois monitores, pede a permissão (na 1ª vez) e projeta; senão, a janela de sempre. */
+  async function projetar() {
+    if (!telaEstendida()) {
+      await abrirTelao();
+      return;
+    }
+    const jaPodia = (await permissaoDasTelas()) === "granted";
+    const destino = await telaDoProjetor();
+    if (!destino) {
+      if ((await permissaoDasTelas()) === "denied") setAvisoTelao("O navegador não deixou usar o outro monitor. Arraste a janela do telão para o projetor e clique duas vezes nela.");
+      await abrirTelao();
+      return;
+    }
+    const abriu = await abrirTelao(destino);
+    // Logo depois de aceitar a permissão, o navegador às vezes barra a janela: o 2º clique já vai.
+    if (!abriu) setAvisoTelao(jaPodia ? "O navegador bloqueou a janela do telão. Libere as janelas pop-up deste site." : "Permissão dada. Clique de novo para projetar no outro monitor.");
   }
 
   /**
@@ -741,6 +796,11 @@ export function Apresentador({
         <div style={{ width: SLIDE_L, height: SLIDE_A, transform: `scale(${escala})`, transformOrigin: "top left" }}>{slideAoVivo()}</div>
       </div>
       {painel}
+      {avisoTelao ? (
+        <div role="status" className="absolute left-1/2 top-6 z-10 max-w-md -translate-x-1/2 rounded-xl bg-white px-4 py-3 text-center text-sm font-semibold text-[#0b2c5f] shadow-2xl">
+          {avisoTelao}
+        </div>
+      ) : null}
 
       <div
         className={cn(
@@ -765,9 +825,18 @@ export function Apresentador({
         <span className="mx-2 h-6 w-px bg-white/20" aria-hidden="true" />
         {controlesDeZoom(botao)}
         <span className="mx-2 h-6 w-px bg-white/20" aria-hidden="true" />
-        <button type="button" className={cn(botao, "w-auto gap-2 px-4 text-sm font-semibold")} onClick={abrirTelao} title="Os slides vão para uma segunda janela (o projetor); aqui ficam o próximo slide, o tempo e as anotações">
+        <button
+          type="button"
+          className={cn(botao, "w-auto gap-2 px-4 text-sm font-semibold", doisMonitores && "bg-[#f37021]/90 hover:bg-[#f37021]")}
+          onClick={() => void projetar()}
+          title={
+            doisMonitores
+              ? "Os slides vão para o outro monitor em tela cheia e aqui fica a tela do apresentador, como no PowerPoint"
+              : "Os slides vão para uma segunda janela (o projetor); aqui ficam o próximo slide, o tempo e as anotações"
+          }
+        >
           <MonitorUp className="size-5" />
-          <span className="hidden sm:inline">Tela do apresentador</span>
+          <span className="hidden sm:inline">{doisMonitores ? "Projetar no outro monitor" : "Tela do apresentador"}</span>
         </button>
         <button
           type="button"
