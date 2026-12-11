@@ -89,14 +89,15 @@ import {
   passosProprios,
   MAX_OCULTOS,
   textosTrocadosValidos,
+  posicoesValidas,
   type CamadaDoSlide,
   type SlideLivre,
   type SlideDef,
 } from "@/lib/reuniaoResultados";
 import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReuniao";
 import { MenuDeContexto, type ItemDoMenu, type MenuAberto } from "@/components/reuniao/MenuDeContexto";
-import { caminhoDe, escreverNoTexto, textoNoPonto } from "@/lib/textoNoSlide";
-import { CamadaDeEdicao, colarNoSlide, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PainelDeSelecao, ParteSelecionada, PropriedadesDoElemento, parteNoPonto, raizDoSlide, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
+import { caminhoDe, cursorNoPonto, escreverNoTexto, textoNoPonto, textosDentro } from "@/lib/textoNoSlide";
+import { CamadaDeEdicao, colarNoSlide, EscolherAnalise, EscolherPartes, OrdemDasAnimacoes, PainelDeSelecao, ParteSelecionada, PropriedadesDoElemento, noDaParte, parteNoPonto, raizDoSlide, useAcoesDosElementos, useAtalhosDoPersonalizado } from "@/components/reuniao/EditorPersonalizado";
 import { PainelDeIdeias } from "@/components/reuniao/IdeiasDeDesign";
 import { EditorDeTabela } from "@/components/reuniao/EditorDeTabela";
 import { InserirVideo } from "@/components/reuniao/InserirVideo";
@@ -1541,6 +1542,32 @@ export default function ReuniaoResultadosPage() {
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
   }, [visualizando, vista]);
+  // Parte escolhida do slide pronto, como objeto do PowerPoint: setas movem, Delete esconde, Esc solta.
+  const atalhosDaParte = useRef<{ mover: (dx: number, dy: number) => void; esconder: () => void; soltar: () => void } | null>(null);
+  useEffect(() => {
+    atalhosDaParte.current = parteSel && !elementoSel ? { mover: (dx, dy) => moverParte(parteSel, dx, dy), esconder: esconderParteEscolhida, soltar: () => setParteEscolhida({ chave: null, caminho: null }) } : null;
+  });
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      const a = atalhosDaParte.current;
+      if (!a || e.ctrlKey || e.metaKey || e.altKey) return;
+      const alvo = e.target as HTMLElement | null;
+      if (alvo?.closest("input, textarea, select, [contenteditable='true'], [contenteditable='plaintext-only']")) return;
+      const passo = e.shiftKey ? 50 : 10;
+      const setas: Record<string, [number, number]> = { ArrowLeft: [-passo, 0], ArrowRight: [passo, 0], ArrowUp: [0, -passo], ArrowDown: [0, passo] };
+      if (setas[e.key]) {
+        e.preventDefault();
+        e.stopPropagation();
+        a.mover(...setas[e.key]);
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        a.esconder();
+      } else if (e.key === "Escape") a.soltar();
+    };
+    // Na captura: as setas sozinhas também trocam de slide; com uma parte escolhida, movem a parte.
+    window.addEventListener("keydown", tecla, true);
+    return () => window.removeEventListener("keydown", tecla, true);
+  }, []);
   function mudarLivre(l: SlideLivre) {
     if (!rascunho) return;
     atualizar({ livres: rascunho.livres.map((x) => (x.id === l.id ? l : x)) });
@@ -1552,9 +1579,18 @@ export default function ReuniaoResultadosPage() {
     const temAjustes = Object.keys(ajustes).length > 0;
     const textos = textosTrocadosValidos(c.textos);
     const temTextos = Object.keys(textos).length > 0;
-    const limpa: CamadaDoSlide = { elementos: c.elementos, ...(ordem.length ? { ordemEntrada: ordem } : {}), ...(c.ocultos?.length ? { ocultos: c.ocultos } : {}), ...(temAjustes ? { ajustes } : {}), ...(temTextos ? { textos } : {}) };
+    const posicoes = posicoesValidas(c.posicoes);
+    const temPosicoes = Object.keys(posicoes).length > 0;
+    const limpa: CamadaDoSlide = {
+      elementos: c.elementos,
+      ...(ordem.length ? { ordemEntrada: ordem } : {}),
+      ...(c.ocultos?.length ? { ocultos: c.ocultos } : {}),
+      ...(temAjustes ? { ajustes } : {}),
+      ...(temTextos ? { textos } : {}),
+      ...(temPosicoes ? { posicoes } : {}),
+    };
     const resto = Object.fromEntries(Object.entries(rascunho.camadas ?? {}).filter(([k]) => k !== chaveCamada));
-    atualizar({ camadas: limpa.elementos.length || limpa.ocultos?.length || temAjustes || temTextos ? { ...resto, [chaveCamada]: limpa } : resto });
+    atualizar({ camadas: limpa.elementos.length || limpa.ocultos?.length || temAjustes || temTextos || temPosicoes ? { ...resto, [chaveCamada]: limpa } : resto });
   }
   const [textoClicado, setTextoClicado] = useState<HTMLElement | null>(null);
   /** Texto do slide pronto trocado clicando nele (vazio = volta ao automático). */
@@ -1573,6 +1609,40 @@ export default function ReuniaoResultadosPage() {
       if (t !== null) mudarTextoDoSlide(caminho, t);
     });
   }
+  const areaDoSlide = useRef<HTMLDivElement>(null);
+  /** O texto num ponto da tela: o fixo (com edição própria) ou qualquer outro do slide pronto. */
+  function textoEm(x: number, y: number): { el: HTMLElement; fixo: boolean } | null {
+    const fixo = document.elementsFromPoint(x, y).find((n) => n.closest(".texto-no-slide"))?.closest<HTMLElement>(".texto-no-slide");
+    if (fixo) return { el: fixo, fixo: true };
+    const raiz = raizDoSlide(areaDoSlide.current?.querySelector<HTMLElement>("[data-camada-edicao]") ?? null);
+    const el = raiz ? textoNoPonto(raiz, x, y) : null;
+    return el ? { el, fixo: false } : null;
+  }
+  /** Escreve no texto do ponto (dois cliques). Devolve se achou um texto. */
+  function escreverNoPonto(x: number, y: number) {
+    const t = textoEm(x, y);
+    if (!t) return false;
+    if (t.fixo) cursorNoPonto(t.el, x, y);
+    else escreverNoTextoPronto(t.el);
+    return true;
+  }
+  /**
+   * Clique (sem arrastar) na parte já escolhida, como no PowerPoint: se ela é
+   * um texto, começa a escrever; senão, escolhe o pedaço de dentro.
+   */
+  function cliqueNaParte(x: number, y: number) {
+    if (!parteSel || !chaveCamada || !areaDoSlide.current) return;
+    const t = textoEm(x, y);
+    const no = noDaParte(parteSel);
+    if (t && no && (no === t.el || t.el.contains(no) || (no.contains(t.el) && textosDentro(no).length + no.querySelectorAll(".texto-no-slide").length <= 1))) {
+      if (t.fixo) cursorNoPonto(t.el, x, y);
+      else escreverNoTextoPronto(t.el);
+      return;
+    }
+    const caminho = parteNoPonto(areaDoSlide.current, x, y, parteSel);
+    setParteEscolhida({ chave: chaveCamada, caminho });
+    setTextoClicado(t?.el ?? null);
+  }
   /** Volta os textos trocados dentro da parte ao automático. */
   function textosOriginaisDaParte(caminho: string) {
     const textos = Object.fromEntries(Object.entries(camadaAtual.textos ?? {}).filter(([c]) => c !== caminho && !c.startsWith(`${caminho}.`)));
@@ -1582,6 +1652,16 @@ export default function ReuniaoResultadosPage() {
   function mudarEscalaDaParte(escala: number) {
     if (!parteSel) return;
     mudarCamada({ ...camadaAtual, ajustes: { ...(camadaAtual.ajustes ?? {}), [parteSel]: escala } });
+  }
+  /** Arrastou a parte (ou andou com as setas): soma ao deslocamento que ela já tinha. */
+  function moverParte(caminho: string, dx: number, dy: number) {
+    const atual = camadaAtual.posicoes?.[caminho] ?? { dx: 0, dy: 0 };
+    mudarCamada({ ...camadaAtual, posicoes: { ...(camadaAtual.posicoes ?? {}), [caminho]: { dx: atual.dx + dx, dy: atual.dy + dy } } });
+  }
+  /** Tamanho e lugar originais da parte (e os textos automáticos dela). */
+  function parteOriginal(caminho: string) {
+    const semEla = <T,>(r: Record<string, T> | undefined) => Object.fromEntries(Object.entries(r ?? {}).filter(([c]) => c !== caminho));
+    mudarCamada({ ...camadaAtual, ajustes: semEla(camadaAtual.ajustes), posicoes: semEla(camadaAtual.posicoes) });
   }
   function esconderParteEscolhida() {
     if (!parteSel) return;
@@ -2348,10 +2428,11 @@ export default function ReuniaoResultadosPage() {
           ) : slideAtual ? (
             // O slide está sempre editável, como no PowerPoint: clicar fora dos elementos tira a seleção.
             <div
+              ref={areaDoSlide}
               aria-label={`Slide ${indiceAtual + 1}`}
               onClick={(e) => {
                 // O clique que termina um arraste de alça não é "clicar fora".
-                if ((e.target as HTMLElement).closest("[data-camada-edicao]")) return;
+                if ((e.target as HTMLElement).closest("[data-camada-edicao], [data-parte-selecionada]")) return;
                 if (editavel && elementoSel) escolherElemento(null);
               }}
               // Slide pronto: o clique escolhe a parte (título, bloco de números…) para mudar o tamanho.
@@ -2359,7 +2440,7 @@ export default function ReuniaoResultadosPage() {
               onPointerDownCapture={(e) => {
                 if (!chaveCamada || escondendoAqui || e.button !== 0) return;
                 // Caixas e alças dos elementos inseridos ficam na camada de edição: lá é com eles.
-                if ((e.target as HTMLElement).closest("[data-elemento], [data-camada-edicao]")) return;
+                if ((e.target as HTMLElement).closest("[data-elemento], [data-camada-edicao], [data-parte-selecionada]")) return;
                 const caminho = parteNoPonto(e.currentTarget, e.clientX, e.clientY, parteSel);
                 setParteEscolhida({ chave: chaveCamada, caminho });
                 // O texto exato do clique: "Mudar o texto" da barrinha vai direto nele.
@@ -2374,12 +2455,8 @@ export default function ReuniaoResultadosPage() {
               // Dois cliques num texto do slide pronto: escreve ali mesmo (até ano, período, nomes).
               onDoubleClick={(e) => {
                 if (!chaveCamada || escondendoAqui) return;
-                if ((e.target as HTMLElement).closest("[data-elemento], .texto-no-slide")) return;
-                const raiz = raizDoSlide(e.currentTarget.querySelector<HTMLElement>("[data-camada-edicao]"));
-                const el = raiz ? textoNoPonto(raiz, e.clientX, e.clientY) : null;
-                if (!el) return;
-                e.preventDefault();
-                escreverNoTextoPronto(el);
+                if ((e.target as HTMLElement).closest("[data-elemento], .texto-no-slide, [data-parte-selecionada]")) return;
+                if (escreverNoPonto(e.clientX, e.clientY)) e.preventDefault();
               }}
               onContextMenu={menuDoSlide}
               onDragOver={(e) => {
@@ -2419,7 +2496,17 @@ export default function ReuniaoResultadosPage() {
                   >
                     {/* Num slide pronto, os textos dele continuam editáveis clicando (menos enquanto escolhe partes). */}
                     {renderSlide(indiceAtual, false, undefined, chaveCamada && !escondendoAqui ? editarTextoNoSlide : undefined, escondendoAqui)}
-                    {parteSel ? <ParteSelecionada caminho={parteSel} escala={escalaDaParte} /> : null}
+                    {parteSel ? (
+                      <ParteSelecionada
+                        caminho={parteSel}
+                        escala={escalaDaParte}
+                        versao={JSON.stringify(camadaAtual.posicoes?.[parteSel] ?? null)}
+                        onMover={(dx, dy) => moverParte(parteSel, dx, dy)}
+                        onEscala={mudarEscalaDaParte}
+                        onClique={cliqueNaParte}
+                        onDuploClique={(x, y) => void escreverNoPonto(x, y)}
+                      />
+                    ) : null}
                     {escondendoAqui ? (
                       <EscolherPartes ocultos={camadaAtual.ocultos ?? []} onAlternar={alternarParte} />
                     ) : (
@@ -2634,7 +2721,7 @@ export default function ReuniaoResultadosPage() {
                 <span className="font-semibold text-text">Slide {indiceAtual + 1}</span> de {total} · {slideAtual.rotulo}
                 {/* Para quem edita pela primeira vez: o que dá para fazer, sem procurar nas abas. */}
                 {editavel && !escondendoAqui && !ferramentas.sel && !parteSel && vista !== "grade" ? (
-                  <span className="hidden text-text-muted md:inline"> · Dica: clique em qualquer coisa do slide para mudar; dois cliques num texto para escrever</span>
+                  <span className="hidden text-text-muted md:inline"> · Dica: clique em qualquer coisa do slide para escolher, arraste para mover, dois cliques num texto para escrever</span>
                 ) : null}
               </>
             ) : secaoAtual && !secaoAtual.ativo ? (
@@ -2682,6 +2769,8 @@ export default function ReuniaoResultadosPage() {
           onEsconder={esconderParteEscolhida}
           onEscrever={escreverNoTextoPronto}
           textoClicado={textoClicado}
+          mudada={escalaDaParte !== 1 || !!camadaAtual.posicoes?.[parteSel]}
+          onOriginal={() => parteOriginal(parteSel)}
           trocados={Object.keys(camadaAtual.textos ?? {}).filter((c) => c === parteSel || c.startsWith(`${parteSel}.`) || parteSel.startsWith(`${c}.`)).length}
           onTextoOriginal={() => textosOriginaisDaParte(parteSel)}
         /> : null}

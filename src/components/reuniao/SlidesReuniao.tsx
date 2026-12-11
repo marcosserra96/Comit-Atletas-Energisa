@@ -1387,6 +1387,8 @@ function ComExtras({ extras, children, paleta, passo, mostrarOcultos, fotos, ima
   const css = [
     extras.ocultos.length ? `${extras.ocultos.map(seletor).join(",\n")} {${regra}}` : "",
     ...Object.entries(extras.ajustes ?? {}).map(([c, escala]) => `${seletor(c)} {scale:${escala} !important;}`),
+    // Partes arrastadas: `translate` soma ao lugar original (sem mexer no resto do slide).
+    ...Object.entries(extras.posicoes ?? {}).map(([c, p]) => `${seletor(c)} {translate:${p.dx}px ${p.dy}px !important;}`),
   ]
     .filter(Boolean)
     .join("\n");
@@ -1493,7 +1495,7 @@ export function SlideReuniao({
   mostrarOcultos?: boolean;
 }) {
   const extras =
-    slide.tipo !== "personalizado" && slide.extras && (slide.extras.elementos.length || slide.extras.ocultos.length || Object.keys(slide.extras.ajustes ?? {}).length || Object.keys(slide.extras.textos ?? {}).length) ? slide.extras : null;
+    slide.tipo !== "personalizado" && slide.extras && (slide.extras.elementos.length || slide.extras.ocultos.length || Object.keys(slide.extras.ajustes ?? {}).length || Object.keys(slide.extras.textos ?? {}).length || Object.keys(slide.extras.posicoes ?? {}).length) ? slide.extras : null;
   const comExtras = (conteudo: ReactNode, paleta: PaletaLivre) =>
     extras ? (
       <ComExtras extras={extras} paleta={paleta} passo={passoExtras} mostrarOcultos={mostrarOcultos} fotos={fotos} imagens={imagens}>

@@ -518,33 +518,174 @@ export function noDaParte(caminho: string): HTMLElement | null {
   return no as HTMLElement | null;
 }
 
-export function ParteSelecionada({ caminho, escala }: { caminho: string; escala: number }) {
+/**
+ * A parte escolhida de um slide pronto, como um objeto do PowerPoint:
+ * arrastar move, as alças dos cantos mudam o tamanho (a partir do centro),
+ * clicar sem arrastar entra na parte (ou escreve, se for um texto) e dois
+ * cliques escrevem no texto. Durante o gesto, mexe direto no desenho; ao
+ * soltar, avisa (`onMover`, `onEscala`) e o slide salva.
+ */
+export function ParteSelecionada({
+  caminho,
+  escala,
+  onMover,
+  onEscala,
+  onClique,
+  onDuploClique,
+  versao,
+}: {
+  caminho: string;
+  escala: number;
+  /** Muda quando o lugar salvo da parte muda (para remedir a moldura). */
+  versao?: string;
+  onMover?: (dx: number, dy: number) => void;
+  onEscala?: (v: number) => void;
+  onClique?: (x: number, y: number) => void;
+  onDuploClique?: (x: number, y: number) => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [caixa, setCaixa] = useState<{ x: number; y: number; l: number; a: number } | null>(null);
+  const gesto = useRef<{ tipo: "mover" | "tamanho"; x0: number; y0: number; k: number; no: HTMLElement; tx: number; ty: number; s0: number; cx: number; cy: number; d0: number; mexeu: boolean } | null>(null);
+  const [arrastando, setArrastando] = useState(false);
+
+  const achar = () => {
+    const eu = ref.current;
+    // Irmão de cima: a camada de edição está logo antes; a raiz do slide é o primeiro filho.
+    const raiz = raizDoSlide(eu?.parentElement?.querySelector<HTMLElement>("[data-camada-edicao]") ?? null);
+    if (!eu || !raiz) return null;
+    let no: Element | null = raiz;
+    for (const i of caminho.split(".")) no = no?.children[Number(i)] ?? null;
+    return no ? { eu, no: no as HTMLElement } : null;
+  };
+  const medir = () => {
+    const a = achar();
+    if (!a) return setCaixa(null);
+    const base = a.eu.getBoundingClientRect();
+    const k = base.width / LARGURA_SLIDE || 1;
+    const r = a.no.getBoundingClientRect();
+    setCaixa({ x: (r.left - base.left) / k, y: (r.top - base.top) / k, l: r.width / k, a: r.height / k });
+  };
+  const medirRef = useRef(medir);
   useLayoutEffect(() => {
-    const medir = () => {
-      const eu = ref.current;
-      // Irmão de cima: a camada de edição está logo antes; a raiz do slide é o primeiro filho.
-      const raiz = raizDoSlide(eu?.parentElement?.querySelector<HTMLElement>("[data-camada-edicao]") ?? null);
-      if (!eu || !raiz) return setCaixa(null);
-      let no: Element | null = raiz;
-      for (const i of caminho.split(".")) no = no?.children[Number(i)] ?? null;
-      if (!no) return setCaixa(null);
-      const base = eu.getBoundingClientRect();
-      const k = base.width / LARGURA_SLIDE || 1;
-      const r = no.getBoundingClientRect();
-      setCaixa({ x: (r.left - base.left) / k, y: (r.top - base.top) / k, l: r.width / k, a: r.height / k });
+    medirRef.current = medir;
+  });
+  useLayoutEffect(() => {
+    const a = requestAnimationFrame(() => medirRef.current());
+    // O tamanho muda depois do desenho (fonte carregando, ajuste novo, posição salva).
+    const id = window.setTimeout(() => medirRef.current(), 120);
+    return () => {
+      cancelAnimationFrame(a);
+      window.clearTimeout(id);
     };
+  }, [caminho, escala, versao]);
+
+  /** Lê o deslocamento atual da parte (o que o slide já tinha salvo). */
+  const deslocamento = (no: HTMLElement) => {
+    const t = getComputedStyle(no).translate;
+    if (!t || t === "none") return { tx: 0, ty: 0 };
+    const [x, y] = t.split(" ").map((v) => parseFloat(v) || 0);
+    return { tx: x, ty: y ?? 0 };
+  };
+  const comecar = (e: React.PointerEvent, tipo: "mover" | "tamanho") => {
+    if (e.button !== 0) return;
+    const a = achar();
+    if (!a) return;
+    e.stopPropagation();
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const base = a.eu.getBoundingClientRect();
+    const k = base.width / LARGURA_SLIDE || 1;
+    const r = a.no.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    gesto.current = { tipo, x0: e.clientX, y0: e.clientY, k, no: a.no, ...deslocamento(a.no), s0: escala, cx, cy, d0: Math.hypot(e.clientX - cx, e.clientY - cy) || 1, mexeu: false };
+  };
+  const mover = (e: React.PointerEvent) => {
+    const g = gesto.current;
+    if (!g) return;
+    const dx = e.clientX - g.x0;
+    const dy = e.clientY - g.y0;
+    if (!g.mexeu && Math.hypot(dx, dy) < 4) return;
+    if (!g.mexeu) setArrastando(true);
+    g.mexeu = true;
+    if (g.tipo === "mover") g.no.style.setProperty("translate", `${g.tx + dx / g.k}px ${g.ty + dy / g.k}px`, "important");
+    else {
+      const s = Math.min(3, Math.max(0.5, g.s0 * (Math.hypot(e.clientX - g.cx, e.clientY - g.cy) / g.d0)));
+      g.no.style.setProperty("scale", String(Math.round(s * 100) / 100), "important");
+    }
     medir();
-    // O zoom muda o tamanho da parte depois do desenho (fonte carregando, ajuste novo).
-    const id = window.setTimeout(medir, 120);
-    return () => window.clearTimeout(id);
-  }, [caminho, escala]);
+  };
+  const soltar = (e: React.PointerEvent) => {
+    const g = gesto.current;
+    gesto.current = null;
+    setArrastando(false);
+    if (!g) return;
+    if (!g.mexeu) {
+      if (g.tipo === "mover") onClique?.(e.clientX, e.clientY);
+      return;
+    }
+    // Deixa o desenho com o valor novo até o slide salvar e redesenhar (sem piscar).
+    const limpar = (prop: string) => requestAnimationFrame(() => requestAnimationFrame(() => g.no.style.removeProperty(prop)));
+    if (g.tipo === "mover") {
+      onMover?.(Math.round((e.clientX - g.x0) / g.k), Math.round((e.clientY - g.y0) / g.k));
+      limpar("translate");
+    } else {
+      onEscala?.(Math.round(parseFloat(g.no.style.getPropertyValue("scale") || String(g.s0)) * 100) / 100);
+      limpar("scale");
+    }
+  };
+  const interativa = !!(onMover || onEscala);
+  const alca = (pos: "nw" | "ne" | "sw" | "se") => (
+    <div
+      key={pos}
+      onPointerDown={(e) => comecar(e, "tamanho")}
+      onPointerMove={mover}
+      onPointerUp={soltar}
+      style={{
+        position: "absolute",
+        width: 26,
+        height: 26,
+        borderRadius: 6,
+        background: "#fff",
+        border: "4px solid var(--color-primary)",
+        left: pos.endsWith("w") ? -6 - 13 : undefined,
+        right: pos.endsWith("e") ? -6 - 13 : undefined,
+        top: pos.startsWith("n") ? -6 - 13 : undefined,
+        bottom: pos.startsWith("s") ? -6 - 13 : undefined,
+        cursor: pos === "nw" || pos === "se" ? "nwse-resize" : "nesw-resize",
+        pointerEvents: "auto",
+        touchAction: "none",
+        opacity: arrastando ? 0 : 1,
+      }}
+    />
+  );
   return (
     <div ref={ref} aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
       {caixa ? (
-        <div data-parte-selecionada="" style={{ position: "absolute", left: caixa.x, top: caixa.y, width: caixa.l, height: caixa.a, outline: "4px solid var(--color-primary)", outlineOffset: 6, borderRadius: 6, boxShadow: "0 0 0 10px rgba(255,255,255,.35)" }}>
+        <div
+          data-parte-selecionada=""
+          onPointerDown={interativa ? (e) => comecar(e, "mover") : undefined}
+          onPointerMove={interativa ? mover : undefined}
+          onPointerUp={interativa ? soltar : undefined}
+          onDoubleClick={onDuploClique ? (e) => onDuploClique(e.clientX, e.clientY) : undefined}
+          style={{
+            position: "absolute",
+            left: caixa.x,
+            top: caixa.y,
+            width: caixa.l,
+            height: caixa.a,
+            outline: "4px solid var(--color-primary)",
+            outlineOffset: 6,
+            borderRadius: 6,
+            boxShadow: arrastando ? "none" : "0 0 0 10px rgba(255,255,255,.35)",
+            pointerEvents: interativa ? "auto" : "none",
+            cursor: interativa ? (arrastando ? "grabbing" : "move") : undefined,
+            touchAction: "none",
+          }}
+        >
           {/* O nome e o tamanho ficam na barrinha que aparece junto (BarraDaParte). */}
+          {/* As alças ficam montadas durante o gesto (a captura do ponteiro está nelas); só somem da vista. */}
+          {interativa ? (["nw", "ne", "sw", "se"] as const).map(alca) : null}
         </div>
       ) : null}
     </div>
