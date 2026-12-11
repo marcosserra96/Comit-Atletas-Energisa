@@ -1238,6 +1238,8 @@ export interface ExtrasDoSlide {
   ajustes?: Record<string, number>;
   /** Textos trocados direto no slide (caminho do texto → o que aparece). */
   textos?: Record<string, string>;
+  /** Partes arrastadas para outro lugar (caminho → deslocamento em px do slide). */
+  posicoes?: Record<string, PosicaoDaParte>;
 }
 
 /** Camada livre de um slide pronto: elementos por cima e partes escondidas. Chave: a do slide. */
@@ -1253,6 +1255,27 @@ export interface CamadaDoSlide {
    * apagar tudo volta ao automático.
    */
   textos?: Record<string, string>;
+  /** Partes arrastadas no slide pronto (caminho → deslocamento em px; sem a parte = no lugar). */
+  posicoes?: Record<string, PosicaoDaParte>;
+}
+
+/** Quanto uma parte do slide pronto foi arrastada (px do slide, 1920 × 1080). */
+export interface PosicaoDaParte {
+  dx: number;
+  dy: number;
+}
+
+/** Deslocamentos válidos: caminho certo, números inteiros dentro do slide, sem os zerados. */
+export function posicoesValidas(v: unknown): Record<string, PosicaoDaParte> {
+  if (!v || typeof v !== "object") return {};
+  const lim = (n: unknown, max: number) => (typeof n === "number" && Number.isFinite(n) ? Math.round(Math.max(-max, Math.min(max, n))) : 0);
+  return Object.fromEntries(
+    Object.entries(v as Record<string, unknown>)
+      .filter(([caminho, p]) => CAMINHO_PARTE.test(caminho) && !!p && typeof p === "object")
+      .map(([caminho, p]) => [caminho, { dx: lim((p as PosicaoDaParte).dx, 1920), dy: lim((p as PosicaoDaParte).dy, 1080) }] as const)
+      .filter(([, p]) => p.dx !== 0 || p.dy !== 0)
+      .slice(0, MAX_AJUSTES),
+  );
 }
 
 export const MAX_TEXTOS_TROCADOS = 60;
@@ -1299,9 +1322,18 @@ export function validarCamadas(v: unknown): Record<string, CamadaDoSlide> {
     const temAjustes = Object.keys(ajustes).length > 0;
     const textos = textosTrocadosValidos(c.textos);
     const temTextos = Object.keys(textos).length > 0;
-    if (!elementos.length && !ocultos.length && !temAjustes && !temTextos) continue;
+    const posicoes = posicoesValidas(c.posicoes);
+    const temPosicoes = Object.keys(posicoes).length > 0;
+    if (!elementos.length && !ocultos.length && !temAjustes && !temTextos && !temPosicoes) continue;
     const ordemEntrada = validarOrdem(c.ordemEntrada, elementos);
-    out[chave] = { elementos, ...(ordemEntrada.length ? { ordemEntrada } : {}), ...(ocultos.length ? { ocultos } : {}), ...(temAjustes ? { ajustes } : {}), ...(temTextos ? { textos } : {}) };
+    out[chave] = {
+      elementos,
+      ...(ordemEntrada.length ? { ordemEntrada } : {}),
+      ...(ocultos.length ? { ocultos } : {}),
+      ...(temAjustes ? { ajustes } : {}),
+      ...(temTextos ? { textos } : {}),
+      ...(temPosicoes ? { posicoes } : {}),
+    };
   }
   return out;
 }
@@ -1936,7 +1968,7 @@ export function montarRoteiro(params: {
       const c = params.camadas[slides[j].chave];
       if (!c || slides[j].tipo === "personalizado") continue;
       const r = resolverElementos(c.elementos, { reuniao: numeros(params), ano: params.ano ? numeros(params.ano) : null, pessoas: params.pessoas, analise: params.analise }, c.ordemEntrada);
-      slides[j] = { ...slides[j], extras: { elementos: r.elementos, passos: r.passos, ocultos: c.ocultos ?? [], ...(c.ajustes ? { ajustes: c.ajustes } : {}), ...(c.textos ? { textos: c.textos } : {}) } };
+      slides[j] = { ...slides[j], extras: { elementos: r.elementos, passos: r.passos, ocultos: c.ocultos ?? [], ...(c.ajustes ? { ajustes: c.ajustes } : {}), ...(c.textos ? { textos: c.textos } : {}), ...(c.posicoes ? { posicoes: c.posicoes } : {}) } };
     }
   }
   return slides;

@@ -164,3 +164,25 @@ export function escreverNoTexto(el: HTMLElement, aoTerminar: (texto: string | nu
   el.addEventListener("keydown", tecla);
   el.addEventListener("blur", sair);
 }
+
+/** Cursor no ponto clicado de um texto já editável (os textos fixos do slide). */
+export function cursorNoPonto(el: HTMLElement, x: number, y: number) {
+  el.focus();
+  const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null };
+  const sel = window.getSelection();
+  if (!sel) return;
+  const r = document.createRange();
+  const pos = doc.caretPositionFromPoint?.(x, y);
+  if (pos && el.contains(pos.offsetNode)) r.setStart(pos.offsetNode, pos.offset);
+  else {
+    const c = document.caretRangeFromPoint?.(x, y);
+    if (c && el.contains(c.startContainer)) r.setStart(c.startContainer, c.startOffset);
+    else {
+      r.selectNodeContents(el);
+      r.collapse(false);
+    }
+  }
+  r.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(r);
+}

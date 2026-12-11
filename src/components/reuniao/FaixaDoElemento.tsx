@@ -1011,6 +1011,8 @@ export function BarraDaParte({
   textoClicado,
   trocados,
   onTextoOriginal,
+  mudada,
+  onOriginal,
 }: {
   caminho: string;
   escala: number;
@@ -1020,6 +1022,9 @@ export function BarraDaParte({
   onEscrever: (el: HTMLElement) => void;
   /** O texto exato onde a pessoa clicou (vai direto nele). */
   textoClicado: HTMLElement | null;
+  /** Mudou de tamanho ou de lugar (mostra "Original"). */
+  mudada: boolean;
+  onOriginal: () => void;
   /** Quantos textos desta parte foram trocados (para "Texto original"). */
   trocados: number;
   onTextoOriginal: () => void;
@@ -1075,7 +1080,7 @@ export function BarraDaParte({
         {Math.round(escala * 100)}%
       </span>
       <BotaoComNome rotulo="Maior" icone={<ZoomIn />} onClick={() => mudar(escala + PASSO_ESCALA / 100)} disabled={escala >= 3} />
-      {escala !== 1 ? <BotaoComNome rotulo="Original" dica="Volta ao tamanho original" icone={<RotateCcw />} onClick={() => mudar(1)} /> : null}
+      {mudada ? <BotaoComNome rotulo="Original" dica="Volta ao tamanho e ao lugar originais" icone={<RotateCcw />} onClick={onOriginal} /> : null}
       {sep}
       <BotaoComNome rotulo="Esconder" dica="Some só deste slide (Design › Mostrar tudo traz de volta)" icone={<EyeOff />} onClick={onEsconder} perigo />
     </div>,
