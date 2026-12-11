@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, EyeOff, FolderOpen, Images, Music, Star } from "lucide-react";
+import { ChevronDown, ChevronUp, EyeOff, Film, FolderOpen, Images, Music, Star } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { GRADE_EDITOR } from "@/components/reuniao/estiloEditor";
+import { ExportarVideoRetro } from "@/components/reuniao/ExportarVideoRetro";
 import { duracaoLegivel, montarCenas, ordenarItens, tituloDoCapitulo, type ItemRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
 import { carregarPasta, definirMusica, limparFotos, marcarItem, tirarMusica, useRetrospectiva } from "@/lib/retrospectivaFotos";
 import { LIMITES_RETRO, opcoesDaRetrospectiva, organizacaoDaRetrospectiva, type SlideLivre } from "@/lib/reuniaoResultados";
@@ -174,6 +175,7 @@ export function EditorRetrospectiva({ livre, onChange }: { livre: SlideLivre; on
   const pasta = useRef<HTMLInputElement>(null);
   const entradaMusica = useRef<HTMLInputElement>(null);
   const [revisar, setRevisar] = useState(false);
+  const [exportar, setExportar] = useState(false);
   const { show } = useToast();
   const opcoes = opcoesDaRetrospectiva(livre);
   const mudar = (campos: Partial<typeof opcoes>) => {
@@ -280,6 +282,12 @@ export function EditorRetrospectiva({ livre, onChange }: { livre: SlideLivre; on
                 Organizar fotos e eventos
               </Button>
             ) : null}
+            {itens.length ? (
+              <Button type="button" size="sm" variant="secondary" onClick={() => setExportar(true)}>
+                <Film className="size-4" aria-hidden="true" />
+                Baixar em vídeo
+              </Button>
+            ) : null}
           </div>
         )}
         {itens.length && !preparando ? (
@@ -319,6 +327,9 @@ export function EditorRetrospectiva({ livre, onChange }: { livre: SlideLivre; on
       </div>
       <p className="text-xs text-text-light">Ao vivo: espaço pausa e as setas trocam a foto. Para ir ao próximo slide, use o passador (Page Down) ou Enter.</p>
       <OrganizarFotos livre={livre} onChange={onChange} itens={itens} aberto={revisar} onFechar={() => setRevisar(false)} />
+      {exportar ? (
+        <ExportarVideoRetro aberto onFechar={() => setExportar(false)} titulo={livre.titulo} subtitulo={livre.texto} itens={itens} opcoes={opcoes} organizacao={organizacao} musica={musica} />
+      ) : null}
     </div>
   );
 }
