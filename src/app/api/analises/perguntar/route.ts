@@ -1,9 +1,11 @@
 import { ApiAuthError, apiErrorResponse, authenticatedPermissionRequest } from "@/lib/server/firebaseRequest";
 import { chamarFerramentaDoClaude, MODELOS_PADRAO } from "@/lib/server/claude";
-import { ferramentaDaPergunta, lerRespostaDaPergunta, pedidoDaPergunta, regrasDaPergunta, type ContextoDaPergunta } from "@/lib/analises/pergunta";
+import { escolhaDoRelatorio, ferramentaDoRelatorio, pedidoDaPergunta, regrasDoRelatorio, type ContextoDaPergunta, type RespostaDoRelatorio } from "@/lib/analises/pergunta";
+import { lerPedidoDeRelatorio } from "@/lib/analises/relatorio";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
  * Perguntar às Análises em português. A IA recebe só a pergunta, a data de
@@ -12,8 +14,8 @@ export const dynamic = "force-dynamic";
  */
 const POR_HORA = 60;
 const pedidos = new Map<string, number[]>();
-const REGRAS = regrasDaPergunta();
-const FERRAMENTA = ferramentaDaPergunta();
+const REGRAS = regrasDoRelatorio();
+const FERRAMENTA = ferramentaDoRelatorio();
 
 /** GET → a IA está ligada? (para mostrar a caixa de pergunta) */
 export async function GET(request: Request) {
@@ -25,7 +27,11 @@ export async function GET(request: Request) {
   }
 }
 
-/** POST { pergunta, hoje, criterios, trimestres } → { escolha, entendimento, aviso } */
+/**
+ * POST { pergunta, hoje, criterios, trimestres } → { relatorio, escolha }.
+ * A IA escreve a receita do relatório (um quadro por pedido); se for uma
+ * análise só, vem também a escolha do construtor.
+ */
 export async function POST(request: Request) {
   try {
     const { decodedToken } = await authenticatedPermissionRequest(request, "analises");
@@ -36,7 +42,7 @@ export async function POST(request: Request) {
     pedidos.set(decodedToken.uid, [...meus, agora]);
 
     const corpo = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    const pergunta = typeof corpo.pergunta === "string" ? corpo.pergunta.trim().slice(0, 300) : "";
+    const pergunta = typeof corpo.pergunta === "string" ? corpo.pergunta.trim().slice(0, 1000) : "";
     if (pergunta.length < 4) throw new ApiAuthError("Escreva a pergunta.", 400);
     const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
     const ctx: ContextoDaPergunta = {
@@ -45,15 +51,18 @@ export async function POST(request: Request) {
       trimestres: (Array.isArray(corpo.trimestres) ? corpo.trimestres : []).slice(0, 12).map((t) => ({ nome: str((t as { nome?: unknown })?.nome, 40), inicio: str((t as { inicio?: unknown })?.inicio, 10), fim: str((t as { fim?: unknown })?.fim, 10) })),
     };
     const entrada = await chamarFerramentaDoClaude({
-      modelos: [process.env.ANTHROPIC_MODEL, MODELOS_PADRAO.rapido, MODELOS_PADRAO.preciso],
+      // Pedidos compostos pedem o modelo mais preciso; o rápido fica de reserva.
+      modelos: [process.env.ANTHROPIC_MODEL_ANALISES, MODELOS_PADRAO.preciso, MODELOS_PADRAO.rapido],
       sistema: REGRAS,
       ferramenta: FERRAMENTA,
       conteudo: pedidoDaPergunta(pergunta, ctx),
-      maxTokens: 800,
-      tempo: 20_000,
+      maxTokens: 3000,
+      tempo: 45_000,
       rotulo: "perguntar",
     });
-    return Response.json(lerRespostaDaPergunta(entrada, ctx));
+    const relatorio = lerPedidoDeRelatorio(entrada);
+    const resposta: RespostaDoRelatorio = { relatorio, escolha: relatorio.respondivel ? escolhaDoRelatorio(relatorio, ctx.criterios) : null };
+    return Response.json(resposta);
   } catch (error) {
     return apiErrorResponse(error, "Não foi possível responder a pergunta agora.");
   }

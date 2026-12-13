@@ -195,7 +195,7 @@ interface Chave {
   ordem?: number;
 }
 
-function chaveDoAtleta(dim: Dimensao, a: AtletaDoc, referencia: string): Chave {
+export function chaveDoAtleta(dim: Dimensao, a: AtletaDoc, referencia: string): Chave {
   switch (dim) {
     case "atleta":
       return { chave: a.id, rotulo: a.nome };

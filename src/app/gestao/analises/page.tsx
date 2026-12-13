@@ -46,6 +46,8 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { Construtor } from "./Construtor";
 import { PerguntaComIA } from "./PerguntaComIA";
+import { RelatorioDaIA } from "./RelatorioDaIA";
+import type { PedidoDeRelatorio } from "@/lib/analises/relatorio";
 import { Grafico, TabelaCruzada, TabelaResultado, formatValor, formatVariacao } from "./Resultado";
 import type { AtletaDoc, HistoricoMensalDoc, HistoricoPontoDoc, RegraPontuacaoDoc } from "@/lib/types";
 
@@ -83,6 +85,8 @@ function Analises() {
   const diasTreino = useDiasTreino();
   const trimestres = useTrimestresDoCalendario();
   const [dados, setDados] = useState<Dados | null>(null);
+  // Relatório da IA (pergunta com vários pedidos), por cima do construtor.
+  const [relatorio, setRelatorio] = useState<PedidoDeRelatorio | null>(null);
   const [erro, setErro] = useState(false);
   const [escolha, setEscolha] = useState<EscolhaAnalise | null>(null);
 
@@ -311,7 +315,9 @@ function Analises() {
         icon={ChartColumnBig}
       />
 
-      {iaLigada ? <PerguntaComIA escolhaAtual={escolha} aplicar={(e) => mudar(e)} hoje={hoje} criterios={criterios} trimestres={trimestres} /> : null}
+      {iaLigada ? <PerguntaComIA escolhaAtual={escolha} aplicar={(e) => mudar(e)} mostrarRelatorio={setRelatorio} hoje={hoje} criterios={criterios} trimestres={trimestres} /> : null}
+
+      {relatorio ? <RelatorioDaIA relatorio={relatorio} dados={dadosAnalise} hoje={hoje} trimestres={trimestres} criterios={criterios} onFechar={() => setRelatorio(null)} /> : null}
 
       <section aria-labelledby="prontas-titulo" className="flex flex-col gap-2.5">
         <h2 id="prontas-titulo" className="text-sm font-bold text-text">
