@@ -1,5 +1,6 @@
 import { DIMENSOES, MEDIDAS, combinacaoInvalida, type Dimensao, type Medida } from "./motor";
 import { ESCOLHA_PADRAO, PERIODOS, PRONTAS, escreverEscolha, lerEscolha, type EscolhaAnalise, type PresetPeriodo } from "./config";
+import type { PedidoDeRelatorio } from "./relatorio";
 
 /**
  * Perguntar às Análises em português: a IA só traduz a pergunta numa escolha
@@ -145,4 +146,176 @@ export function lerRespostaDaPergunta(v: unknown, ctx: Pick<ContextoDaPergunta, 
   const invalida = combinacaoInvalida(escolha.medida, escolha.linhas) ?? combinacaoInvalida(escolha.medida, escolha.colunas);
   if (invalida) return { escolha: null, entendimento, aviso: invalida };
   return { escolha, entendimento: entendimento || "Análise montada a partir da pergunta", aviso };
+}
+
+// ---------- relatório (perguntas com vários pedidos) ----------
+
+/** As regras do relatório para a IA (a receita; nenhum dado de atleta). */
+export function regrasDoRelatorio(): string {
+  const medidas = lista(MEDIDAS)
+    .map((m) => `- ${m}: ${MEDIDAS[m].rotulo}. ${MEDIDAS[m].descricao}`)
+    .join("\n");
+  const dims = lista(DIMENSOES)
+    .map((d) => `- ${d}: ${DIMENSOES[d].rotulo}`)
+    .join("\n");
+  const periodos = lista(PERIODOS)
+    .map((p) => `- ${p}: ${PERIODOS[p]}`)
+    .join("\n");
+  return `Você monta relatórios para o comitê de um programa de atletas (corrida e bike) de uma empresa, chamando a ferramenta montar_relatorio.
+Você não vê dados; só escreve a receita. O portal calcula os números exatos.
+
+Um relatório tem 1 a 6 "quadros". Cada pedido diferente da pergunta vira um quadro (ex.: "treinos por atleta de maio a junho, com os 2 que mais se destacaram em aderência em cada modalidade" = quadro 1: treinos por atleta no período; quadro 2: os 2 melhores de aderência por equipe no mesmo período).
+
+Cada quadro:
+- "linhas": o recorte das linhas.
+${dims}
+- "medidas": 1 a 6 colunas, cada uma {id curto sem espaço, medida, modo ("total" ou "media" = média por atleta em grupos), comparar (true = mostra o período anterior e a variação), rotulo opcional}.
+${medidas}
+- "colunasPor": só com UMA medida, abre ela em colunas (ex.: "mes" para mês a mês). Com várias medidas, deixe null.
+- "periodo": ${periodos.replace(/\n/g, "; ")}. "personalizado" exige "de" e "ate" (AAAA-MM-DD). "Maio a junho" sem ano = o ano de hoje (ou o passado, se ainda não chegou). Use os trimestres informados quando citarem um pelo nome.
+- Filtros simples: "equipe" (todas, corrida, bicicleta; "bike" = bicicleta; "modalidade" = equipe), "sexo" (todos, M, F), "somenteAtivos" (padrão true), "criterio" (id da lista) e "tipo" (treino, evento, avulso, reuniao, importacao).
+- "filtros": filtrar por qualquer coisa do atleta: [{recorte: atleta | equipe | sexo | faixaEtaria | localidade | entrada, valores: ["como a pessoa escreveu"], excluir: false}]. Nome de atleta vai aqui (recorte "atleta"). Faixas etárias têm o formato "30 a 39", "40 a 49"…
+- "calculos": contas entre colunas: [{id, rotulo, conta: dividir | multiplicar | somar | subtrair | percentualDoTotal | variacaoPercentual, a: id da coluna, b: id de outra coluna ou número, unidade: "" | "%" | "km" | "pts", casas}]. Ex.: km por treino = dividir km por treinos. "percentualDoTotal" não usa b. Com comparar, existem também as colunas "<id>_ant" (anterior) e "<id>_var" (variação).
+- "condicoes": todas precisam valer: [{coluna: id, op: ">=" | ">" | "<=" | "<" | "=" | "!=", valor}]. "Quem não treinou" = treinos = 0 (linhas "atleta"; atletas sem nada aparecem com 0). "Quem caiu" = comparar true e condição "<id>_var" < 0.
+- "ordenarPor": id da coluna (padrão: a 1ª medida, do maior para o menor); "crescente": true para do menor para o maior.
+- "top": só as N primeiras linhas. "destaquePorGrupo": {recorte, n} = os N primeiros de CADA grupo (ex.: {recorte: "equipe", n: 2} = os 2 melhores de cada modalidade); exige linhas "atleta" e ordena pelo "ordenarPor".
+- "grafico": "barras" (padrão) ou "nenhum".
+
+Combinações que não existem: aderência por critério, tipo ou dia da semana; meses com treino ou média mensal por mês ou dia da semana; "atletas" por faixa. Linhas "faixa" agrupam atletas pelo valor de UMA medida (use só uma medida).
+
+Regras:
+- Atenda TODOS os pedidos da pergunta; não simplifique. Destaques, rankings, contas e filtros pedidos precisam aparecer.
+- Títulos dos quadros curtos e claros, em português ("Treinos por atleta (maio–junho)", "Destaques de aderência por modalidade").
+- Se algo não existir no portal (ex.: frequência cardíaca, pace), monte o mais útil e diga em "aviso" o que ficou de fora.
+- Se a pergunta não tiver nada a ver com os atletas e seus treinos, "respondivel": false e explique em "aviso".
+- "entendimento": uma ou duas frases dizendo o que o relatório mostra.`;
+}
+
+/** A ferramenta do relatório (o formato da receita). */
+export function ferramentaDoRelatorio() {
+  const coluna = { type: "string" };
+  return {
+    name: "montar_relatorio",
+    description: "A receita do relatório que responde a pergunta (um quadro por pedido).",
+    input_schema: {
+      type: "object",
+      properties: {
+        respondivel: { type: "boolean" },
+        titulo: { type: "string" },
+        entendimento: { type: "string" },
+        aviso: { type: ["string", "null"] },
+        quadros: {
+          type: "array",
+          maxItems: 6,
+          items: {
+            type: "object",
+            properties: {
+              titulo: { type: "string" },
+              periodo: { type: "string", enum: lista(PERIODOS) },
+              de: { type: "string" },
+              ate: { type: "string" },
+              linhas: { type: "string", enum: lista(DIMENSOES) },
+              colunasPor: { type: ["string", "null"], enum: [...lista(DIMENSOES), null] },
+              medidas: {
+                type: "array",
+                minItems: 1,
+                maxItems: 6,
+                items: {
+                  type: "object",
+                  properties: { id: { type: "string" }, medida: { type: "string", enum: lista(MEDIDAS) }, modo: { type: "string", enum: ["total", "media"] }, comparar: { type: "boolean" }, rotulo: { type: "string" } },
+                  required: ["id", "medida"],
+                },
+              },
+              calculos: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    id: { type: "string" },
+                    rotulo: { type: "string" },
+                    conta: { type: "string", enum: ["dividir", "multiplicar", "somar", "subtrair", "percentualDoTotal", "variacaoPercentual"] },
+                    a: coluna,
+                    b: { type: ["string", "number"] },
+                    unidade: { type: "string", enum: ["", "%", "km", "pts"] },
+                    casas: { type: "number" },
+                  },
+                  required: ["id", "rotulo", "conta", "a"],
+                },
+              },
+              equipe: { type: "string", enum: ["todas", "corrida", "bicicleta"] },
+              sexo: { type: "string", enum: ["todos", "M", "F"] },
+              somenteAtivos: { type: "boolean" },
+              criterio: { type: "string" },
+              tipo: { type: "string" },
+              filtros: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: { recorte: { type: "string", enum: ["atleta", "equipe", "sexo", "faixaEtaria", "localidade", "entrada"] }, valores: { type: "array", items: { type: "string" } }, excluir: { type: "boolean" } },
+                  required: ["recorte", "valores"],
+                },
+              },
+              condicoes: {
+                type: "array",
+                items: { type: "object", properties: { coluna, op: { type: "string", enum: [">=", ">", "<=", "<", "=", "!="] }, valor: { type: "number" } }, required: ["coluna", "op", "valor"] },
+              },
+              ordenarPor: { type: ["string", "null"] },
+              crescente: { type: "boolean" },
+              top: { type: ["number", "null"] },
+              destaquePorGrupo: {
+                type: ["object", "null"],
+                properties: { recorte: { type: "string", enum: ["equipe", "sexo", "faixaEtaria", "localidade", "entrada"] }, n: { type: "number" } },
+              },
+              grafico: { type: "string", enum: ["barras", "nenhum"] },
+            },
+            required: ["titulo", "periodo", "linhas", "medidas"],
+          },
+        },
+      },
+      required: ["respondivel", "titulo", "entendimento", "quadros"],
+    },
+  };
+}
+
+/**
+ * Quando o relatório é uma análise só, sem nada além do construtor, abre no
+ * construtor (com detalhe da linha, levar para a apresentação, salvar).
+ */
+export function escolhaDoRelatorio(r: PedidoDeRelatorio, criterios: { id: string }[]): EscolhaAnalise | null {
+  if (r.quadros.length !== 1) return null;
+  const q = r.quadros[0];
+  if (q.medidas.length !== 1 || q.calculos?.length || q.filtros?.length || q.destaquePorGrupo) return null;
+  const m = q.medidas[0];
+  const cond = q.condicoes ?? [];
+  // Só "valor da medida >= N" cabe no construtor (o "mínimo").
+  if (cond.length > 1 || (cond.length === 1 && (cond[0].coluna !== m.id || cond[0].op !== ">="))) return null;
+  if (q.ordenarPor && q.ordenarPor !== m.id && q.ordenarPor !== `${m.id}_var`) return null;
+  if (q.crescente) return null;
+  const e: EscolhaAnalise = {
+    ...ESCOLHA_PADRAO,
+    medida: m.medida,
+    linhas: q.linhas,
+    colunas: q.colunasPor ?? null,
+    periodo: q.periodo,
+    de: q.de ?? "",
+    ate: q.ate ?? "",
+    comparar: !!m.comparar,
+    equipe: q.equipe ?? "todas",
+    sexo: q.sexo ?? "todos",
+    criterio: q.criterio && criterios.some((c) => c.id === q.criterio) ? q.criterio : "",
+    tipo: q.tipo ?? "",
+    somenteAtivos: q.somenteAtivos !== false,
+    modo: m.modo ?? "total",
+    minimo: cond[0]?.valor ?? null,
+    top: q.top ?? null,
+    ordem: q.ordenarPor === `${m.id}_var` ? "variacao" : "valor",
+  };
+  const escolha = lerEscolha(escreverEscolha(e));
+  return combinacaoInvalida(escolha.medida, escolha.linhas) ?? combinacaoInvalida(escolha.medida, escolha.colunas) ? null : escolha;
+}
+
+export interface RespostaDoRelatorio {
+  relatorio: PedidoDeRelatorio;
+  /** Preenchida quando cabe no construtor (abre lá). */
+  escolha: EscolhaAnalise | null;
 }
