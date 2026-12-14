@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { montarCenas, OPCOES_PADRAO, SEGUNDOS_ABERTURA, type ItemRetro } from "../src/lib/retrospectiva";
 import { bezier, CURVA, linhaDoTempo, nomeDoArquivo, progresso, SEGUNDOS_ENCERRAMENTO, totalDeQuadros, trechoNoTempo } from "../src/lib/retroVideo/linhaDoTempo";
-import { frequencia, partitura, secaoDoCompasso } from "../src/lib/retroVideo/trilha";
 import { quebrarLinhas } from "../src/lib/retroVideo/desenho";
 
 const item = (id: string, extra: Partial<ItemRetro> = {}): ItemRetro => ({ id, nome: `${id}.jpg`, url: `blob:${id}`, tipo: "foto", data: Date.parse("2026-03-01T12:00:00Z") + Number(id.slice(1)) * 1000, capitulo: "", retrato: false, ...extra });
@@ -55,48 +54,4 @@ test("quebra de linhas pela largura", () => {
   const medir = (s: string) => s.length * 10;
   assert.deepEqual(quebrarLinhas(medir, "Obrigado por cada momento", 120), ["Obrigado por", "cada momento"]);
   assert.deepEqual(quebrarLinhas(medir, "Supercalifragilístico", 50), ["Supercalifragilístico"]);
-});
-
-test("trilha: seções em ordem e fechamento nos dois últimos compassos", () => {
-  assert.equal(secaoDoCompasso(0, 40), "intro");
-  assert.equal(secaoDoCompasso(4, 40), "verso");
-  assert.equal(secaoDoCompasso(12, 40), "refrao");
-  assert.equal(secaoDoCompasso(20, 40), "respiro");
-  assert.equal(secaoDoCompasso(24, 40), "verso");
-  assert.equal(secaoDoCompasso(38, 40), "fim");
-  assert.equal(secaoDoCompasso(39, 40), "fim");
-});
-
-test("trilha: notas dentro do tempo do vídeo, sempre iguais e com refrão animado", () => {
-  for (const estilo of ["animada", "emocionante"] as const) {
-    const segundos = 95;
-    const a = partitura(estilo, segundos);
-    const b = partitura(estilo, segundos);
-    assert.deepEqual(a, b, "determinística");
-    assert.ok(a.notas.length > 100);
-    assert.ok(a.notas.every((n) => n.t >= 0 && n.t < segundos && n.vel > 0 && n.vel <= 1));
-    assert.ok(a.compassos * a.segundosPorCompasso >= segundos);
-    assert.ok(a.notas.some((n) => n.inst === "sino"), "melodia no refrão");
-    assert.ok(a.notas.some((n) => n.inst === "bumbo"));
-  }
-  const curta = partitura("animada", 8);
-  assert.ok(curta.notas.length > 0 && curta.notas.every((n) => n.t < 8));
-  assert.ok(Math.abs(frequencia(69) - 440) < 1e-9);
-});
-
-test("trilha rock: rápida, com guitarra abafada no verso, acordes abertos e solo no refrão, e fim no Mi", async () => {
-  const { partituraRock, secaoRock, BPM_ROCK } = await import("../src/lib/retroVideo/trilhaRock");
-  assert.ok(BPM_ROCK >= 140);
-  const p = partituraRock(120);
-  assert.deepEqual(p, partituraRock(120), "determinística");
-  assert.ok(p.notas.every((n) => n.t >= 0 && n.t < 120 && n.vel > 0 && n.vel <= 1));
-  const compasso = p.segundosPorCompasso;
-  const naSecao = (s: string) => p.notas.filter((n) => secaoRock(Math.floor(n.t / compasso), p.compassos) === s);
-  assert.ok(naSecao("verso").some((n) => n.inst === "guitarra" && n.abafada));
-  assert.ok(naSecao("refrao").some((n) => n.inst === "solo"));
-  assert.ok(naSecao("refrao").filter((n) => n.inst === "prato").length >= 2);
-  const ultima = p.notas.filter((n) => n.inst === "guitarra").at(-1)!;
-  assert.equal(ultima.midi, 40, "termina no Mi");
-  // Virada de tons antes de cada seção nova.
-  assert.ok(p.notas.some((n) => n.inst === "tom" && secaoRock(Math.floor(n.t / compasso), p.compassos) === "verso"));
 });

@@ -1,7 +1,7 @@
 /**
  * Monta o MP4 da retrospectiva aqui no navegador: desenha quadro a quadro
  * (desenho.ts), codifica com o WebCodecs (mediabunny) e junta o áudio (trilha
- * do portal, música escolhida ou nada). Nada é enviado ao portal.
+ * padrão do comitê, música escolhida ou nada). Nada é enviado ao portal.
  * Bem mais rápido que tempo real num computador comum.
  */
 
@@ -9,9 +9,9 @@ import { ALL_FORMATS, AudioBufferSource, BlobSource, BufferTarget, CanvasSink, C
 import { montarCenas, type ItemRetro, type OpcoesRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
 import { A, desenharQuadro, L, type Recursos, type Textos } from "@/lib/retroVideo/desenho";
 import { linhaDoTempo, QUADROS_POR_SEGUNDO, totalDeQuadros, trechoNoTempo, type LinhaDoTempo, type Trecho } from "@/lib/retroVideo/linhaDoTempo";
-import { ajustarMusica, renderizarTrilha, type EstiloTrilha } from "@/lib/retroVideo/trilha";
+import { ajustarMusica } from "@/lib/retroVideo/trilha";
 
-export type AudioDoVideo = { tipo: "trilha"; estilo: EstiloTrilha } | { tipo: "arquivo"; arquivo: Blob } | { tipo: "nenhum" };
+export type AudioDoVideo = { tipo: "arquivo"; arquivo: Blob } | { tipo: "nenhum" };
 export type AlturaDoVideo = 1080 | 720;
 
 export interface PedidoDeVideo {
@@ -234,7 +234,7 @@ export async function gerarVideoDaRetrospectiva(p: PedidoDeVideo): Promise<Blob>
   if (!cenas.some((c) => c.tipo !== "encerramento")) throw new ErroDoVideo("vazio", "Escolha a pasta de fotos antes de gerar o vídeo.");
   const linha: LinhaDoTempo = linhaDoTempo(cenas);
   abortar(sinal);
-  const audio = p.audio.tipo === "trilha" ? await renderizarTrilha(p.audio.estilo, linha.total) : musica ? await ajustarMusica(musica, linha.total) : null;
+  const audio = musica ? await ajustarMusica(musica, linha.total) : null;
   abortar(sinal);
   const codecAudio = audio ? await getFirstEncodableAudioCodec(["aac", "opus"], { numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate }) : null;
   aoProgredir?.({ etapa: "audio", fracao: 1 });
