@@ -1,19 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Download, Film, Music, Pause, Play, Upload } from "lucide-react";
+import { Download, ExternalLink, Film, Music, Pause, Play, Trash2, Upload } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { duracaoLegivel, type ItemRetro, type OpcoesRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
 import type { MusicaRetro } from "@/lib/retrospectivaFotos";
 import { nomeDoArquivo } from "@/lib/retroVideo/linhaDoTempo";
-import { ESTILOS_TRILHA, renderizarTrilha, type EstiloTrilha } from "@/lib/retroVideo/trilha";
+import { MAIS_TRILHAS_URL, SUGESTOES_DE_TRILHA } from "@/lib/retroVideo/trilha";
+import { apagarTrilhaPadrao, guardarTrilhaPadrao, lerTrilhaPadrao, type TrilhaPadrao } from "@/lib/retroVideo/trilhaPadrao";
 import { useTelaAcesa } from "@/lib/useTelaAcesa";
 import { Button } from "@/components/ui/Button";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { Modal } from "@/components/ui/Modal";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 
-type Escolha = EstiloTrilha | "retro" | "outra" | "nenhum";
+type Escolha = "padrao" | "retro" | "outra" | "nenhum";
 
 type Fase =
   | { tipo: "escolher" }
@@ -31,54 +32,44 @@ function baixar(url: string, nome: string) {
 
 const megas = (bytes: number) => `${Math.max(1, Math.round(bytes / 1_048_576))} MB`;
 
-/** Um trecho da trilha para ouvir antes de escolher (feito uma vez por estilo). */
-const amostras = new Map<EstiloTrilha, Promise<AudioBuffer>>();
-function amostra(estilo: EstiloTrilha) {
-  // Introdução e o começo do refrão.
-  if (!amostras.has(estilo)) amostras.set(estilo, renderizarTrilha(estilo, estilo === "emocionante" ? 48 : 36));
-  return amostras.get(estilo)!;
-}
-
+/** Ouvir uma música escolhida antes de gerar (um arquivo por vez). */
 function useOuvir() {
-  const [tocando, setTocando] = useState<EstiloTrilha | null>(null);
-  const [carregando, setCarregando] = useState<EstiloTrilha | null>(null);
-  const atual = useRef<{ ctx: AudioContext; fonte: AudioBufferSourceNode } | null>(null);
+  const [tocando, setTocando] = useState<string | null>(null);
+  const atual = useRef<{ audio: HTMLAudioElement; url: string } | null>(null);
   const parar = () => {
     const a = atual.current;
     atual.current = null;
     if (a) {
-      a.fonte.onended = null;
-      try {
-        a.fonte.stop();
-      } catch {
-        /* já parou */
-      }
-      void a.ctx.close();
+      a.audio.pause();
+      URL.revokeObjectURL(a.url);
     }
     setTocando(null);
   };
-  const ouvir = async (estilo: EstiloTrilha) => {
+  const ouvir = (id: string, arquivo: Blob) => {
     const era = tocando;
     parar();
-    if (era === estilo) return;
-    setCarregando(estilo);
-    try {
-      const buffer = await amostra(estilo);
-      const ctx = new AudioContext();
-      const fonte = ctx.createBufferSource();
-      fonte.buffer = buffer;
-      fonte.connect(ctx.destination);
-      fonte.onended = () => parar();
-      fonte.start();
-      atual.current = { ctx, fonte };
-      setTocando(estilo);
-    } finally {
-      setCarregando(null);
-    }
+    if (era === id) return;
+    const url = URL.createObjectURL(arquivo);
+    const audio = new Audio(url);
+    audio.onended = () => parar();
+    void audio.play().catch(() => parar());
+    atual.current = { audio, url };
+    setTocando(id);
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => parar, []);
-  return { tocando, carregando, ouvir, parar };
+  return { tocando, ouvir, parar };
+}
+
+function BotaoOuvir({ id, arquivo, previa }: { id: string; arquivo: Blob | null; previa: ReturnType<typeof useOuvir> }) {
+  if (!arquivo) return null;
+  const tocando = previa.tocando === id;
+  return (
+    <Button type="button" size="sm" variant="ghost" onClick={() => previa.ouvir(id, arquivo)} aria-label={tocando ? "Parar" : "Ouvir"}>
+      {tocando ? <Pause className="size-4" aria-hidden="true" /> : <Play className="size-4" aria-hidden="true" />}
+      {tocando ? "Parar" : "Ouvir"}
+    </Button>
+  );
 }
 
 function OpcaoDeAudio({ valor, escolha, onEscolher, titulo, dica, children }: { valor: Escolha; escolha: Escolha; onEscolher: (e: Escolha) => void; titulo: string; dica?: string; children?: React.ReactNode }) {
@@ -98,8 +89,9 @@ function OpcaoDeAudio({ valor, escolha, onEscolher, titulo, dica, children }: { 
 }
 
 /**
- * Baixar a retrospectiva como MP4: escolhe a música (a trilha do portal já vem
- * marcada), a qualidade, e o vídeo é montado aqui no computador.
+ * Baixar a retrospectiva como MP4: a música (a trilha padrão do comitê,
+ * guardada neste computador, vem marcada), a qualidade, e o vídeo é montado
+ * aqui no computador.
  */
 export function ExportarVideoRetro({
   aberto,
@@ -120,8 +112,19 @@ export function ExportarVideoRetro({
   organizacao?: OrganizacaoRetro;
   musica: MusicaRetro | null;
 }) {
-  const [escolha, setEscolha] = useState<Escolha>(musica ? "retro" : "rock");
+  const [escolha, setEscolha] = useState<Escolha | null>(musica ? "retro" : null);
   const [outra, setOutra] = useState<{ arquivo: File; duracao: number } | null>(null);
+  // Trilha padrão guardada neste computador (undefined: ainda procurando).
+  const [padrao, setPadrao] = useState<TrilhaPadrao | null | undefined>(undefined);
+  const [guardarComoPadrao, setGuardarComoPadrao] = useState(true);
+  useEffect(() => {
+    if (!aberto) return;
+    let vivo = true;
+    void lerTrilhaPadrao().then((t) => vivo && setPadrao(t));
+    return () => {
+      vivo = false;
+    };
+  }, [aberto]);
   const [altura, setAltura] = useState<"1080" | "720">("1080");
   const [fase, setFase] = useState<Fase>({ tipo: "escolher" });
   const [duracao, setDuracao] = useState<number | null>(null);
@@ -131,9 +134,10 @@ export function ExportarVideoRetro({
   const gerando = fase.tipo === "gerando";
   useTelaAcesa(gerando);
 
-  // Sem música da retrospectiva, a opção some: volta para a trilha do portal.
-  const escolhaValida: Escolha = escolha === "retro" && !musica ? "rock" : escolha === "outra" && !outra ? "rock" : escolha;
-  const duracaoMusica = escolhaValida === "retro" ? (musica?.duracao ?? null) : escolhaValida === "outra" ? (outra?.duracao ?? null) : null;
+  // O que vale: a escolha feita (se a opção existir) ou, sem escolha, a trilha padrão, a da retrospectiva ou nada.
+  const existe = (e: Escolha | null) => (e === "padrao" ? !!padrao : e === "retro" ? !!musica : e === "outra" ? !!outra : e === "nenhum");
+  const escolhaValida: Escolha = existe(escolha) ? escolha! : padrao ? "padrao" : musica ? "retro" : "nenhum";
+  const duracaoMusica = escolhaValida === "padrao" ? (padrao?.duracao ?? null) : escolhaValida === "retro" ? (musica?.duracao ?? null) : escolhaValida === "outra" ? (outra?.duracao ?? null) : null;
 
   // A conta da duração importa o motor do vídeo: carrega só com o modal aberto.
   useEffect(() => {
@@ -168,9 +172,18 @@ export function ExportarVideoRetro({
       setFase({ tipo: "erro", mensagem: "O navegador não conseguiu abrir essa música. Use MP3 ou M4A." });
       return;
     }
+    if (fase.tipo === "erro") setFase({ tipo: "escolher" });
+    // Sem trilha padrão ainda (ou pedindo para trocar): guarda esta como padrão deste computador.
+    if (guardarComoPadrao || !padrao) {
+      const t = { arquivo: f, nome: f.name, duracao: d };
+      await guardarTrilhaPadrao(t);
+      setPadrao(t);
+      setOutra(null);
+      setEscolha("padrao");
+      return;
+    }
     setOutra({ arquivo: f, duracao: d });
     setEscolha("outra");
-    if (fase.tipo === "erro") setFase({ tipo: "escolher" });
   }
 
   async function gerar() {
@@ -180,14 +193,15 @@ export function ExportarVideoRetro({
     setFase({ tipo: "gerando", etapa: "audio", fracao: 0, desde: Date.now(), restante: null });
     try {
       const { gerarVideoDaRetrospectiva } = await import("@/lib/retroVideo/exportar");
-      const audio =
-        escolhaValida === "nenhum"
-          ? ({ tipo: "nenhum" } as const)
+      const arquivo =
+        escolhaValida === "padrao" && padrao
+          ? padrao.arquivo
           : escolhaValida === "retro" && musica
-            ? ({ tipo: "arquivo", arquivo: await fetch(musica.url).then((r) => r.blob()) } as const)
+            ? await fetch(musica.url).then((r) => r.blob())
             : escolhaValida === "outra" && outra
-              ? ({ tipo: "arquivo", arquivo: outra.arquivo } as const)
-              : ({ tipo: "trilha", estilo: escolhaValida as EstiloTrilha } as const);
+              ? outra.arquivo
+              : null;
+      const audio = arquivo ? ({ tipo: "arquivo", arquivo } as const) : ({ tipo: "nenhum" } as const);
       const blob = await gerarVideoDaRetrospectiva({
         titulo,
         subtitulo,
@@ -288,21 +302,86 @@ export function ExportarVideoRetro({
           {fase.tipo === "erro" ? <InlineAlert tone="danger">{fase.mensagem}</InlineAlert> : null}
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-medium text-text">Música</legend>
-            {(Object.keys(ESTILOS_TRILHA) as EstiloTrilha[]).map((e) => (
-              <OpcaoDeAudio key={e} valor={e} escolha={escolhaValida} onEscolher={setEscolha} titulo={`Trilha do portal: ${ESTILOS_TRILHA[e].nome}`} dica={ESTILOS_TRILHA[e].dica}>
-                <Button type="button" size="sm" variant="ghost" onClick={() => void previa.ouvir(e)} loading={previa.carregando === e} aria-label={previa.tocando === e ? `Parar a trilha ${ESTILOS_TRILHA[e].nome}` : `Ouvir a trilha ${ESTILOS_TRILHA[e].nome}`}>
-                  {previa.carregando === e ? null : previa.tocando === e ? <Pause className="size-4" aria-hidden="true" /> : <Play className="size-4" aria-hidden="true" />}
-                  {previa.tocando === e ? "Parar" : "Ouvir"}
+            {padrao ? (
+              <OpcaoDeAudio valor="padrao" escolha={escolhaValida} onEscolher={setEscolha} titulo="Trilha padrão" dica={`${padrao.nome} · ${duracaoLegivel(padrao.duracao)}`}>
+                <BotaoOuvir id="padrao" arquivo={padrao.arquivo} previa={previa} />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Tirar a trilha padrão deste computador"
+                  title="Tirar a trilha padrão"
+                  onClick={() => {
+                    previa.parar();
+                    void apagarTrilhaPadrao().then(() => setPadrao(null));
+                  }}
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
                 </Button>
               </OpcaoDeAudio>
-            ))}
-            {musica ? <OpcaoDeAudio valor="retro" escolha={escolhaValida} onEscolher={setEscolha} titulo="A música da retrospectiva" dica={`${musica.nome} · ${duracaoLegivel(musica.duracao)}`} /> : null}
-            <OpcaoDeAudio valor="outra" escolha={escolhaValida} onEscolher={() => (outra ? setEscolha("outra") : entrada.current?.click())} titulo="Outra música do computador" dica={outra ? `${outra.arquivo.name} · ${duracaoLegivel(outra.duracao)}` : "MP3 ou M4A. Repete se for mais curta que o vídeo."}>
-              <Button type="button" size="sm" variant="ghost" onClick={() => entrada.current?.click()}>
-                {outra ? <Music className="size-4" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
-                {outra ? "Trocar" : "Escolher"}
-              </Button>
-            </OpcaoDeAudio>
+            ) : padrao === null ? (
+              <div className="rounded-[var(--radius)] border border-dashed border-border bg-bg-inset/40 p-3">
+                <p className="text-sm font-medium text-text">Escolha a trilha padrão do vídeo</p>
+                <p className="mt-0.5 text-xs text-text-light [text-wrap:pretty]">
+                  Baixe uma música instrumental livre (dá para usar em vídeo sem pagar nem dar crédito) e escolha o arquivo aqui. O portal guarda neste computador e usa sempre.
+                </p>
+                <ul className="mt-2 flex flex-col gap-1">
+                  {SUGESTOES_DE_TRILHA.map((t) => (
+                    <li key={t.url}>
+                      <a href={t.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+                        {t.nome}
+                        <span className="font-normal text-text-light">· {t.autor}</span>
+                        <ExternalLink className="size-3.5" aria-hidden="true" />
+                      </a>
+                    </li>
+                  ))}
+                  <li>
+                    <a href={MAIS_TRILHAS_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-text-secondary hover:underline">
+                      Ver mais trilhas de rock esportivo
+                      <ExternalLink className="size-3.5" aria-hidden="true" />
+                    </a>
+                  </li>
+                </ul>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="mt-3"
+                  onClick={() => {
+                    setGuardarComoPadrao(true);
+                    entrada.current?.click();
+                  }}
+                >
+                  <Upload className="size-4" aria-hidden="true" />
+                  Escolher a música baixada
+                </Button>
+              </div>
+            ) : null}
+            {musica ? (
+              <OpcaoDeAudio valor="retro" escolha={escolhaValida} onEscolher={setEscolha} titulo="A música da retrospectiva" dica={`${musica.nome} · ${duracaoLegivel(musica.duracao)}`} />
+            ) : null}
+            {padrao ? (
+              <OpcaoDeAudio
+                valor="outra"
+                escolha={escolhaValida}
+                onEscolher={() => (outra ? setEscolha("outra") : (setGuardarComoPadrao(false), entrada.current?.click()))}
+                titulo="Outra música, só neste vídeo"
+                dica={outra ? `${outra.arquivo.name} · ${duracaoLegivel(outra.duracao)}` : "MP3 ou M4A. Repete se for mais curta que o vídeo."}
+              >
+                <BotaoOuvir id="outra" arquivo={outra?.arquivo ?? null} previa={previa} />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setGuardarComoPadrao(false);
+                    entrada.current?.click();
+                  }}
+                >
+                  {outra ? <Music className="size-4" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
+                  {outra ? "Trocar" : "Escolher"}
+                </Button>
+              </OpcaoDeAudio>
+            ) : null}
             <OpcaoDeAudio valor="nenhum" escolha={escolhaValida} onEscolher={setEscolha} titulo="Sem música" />
             <input
               ref={entrada}
@@ -315,7 +394,19 @@ export function ExportarVideoRetro({
                 e.target.value = "";
               }}
             />
-            {(escolhaValida === "retro" || escolhaValida === "outra") && opcoes.ajustarMusica ? <p className="text-xs text-text-light">“Ajustar o tempo à música” está ligado: as fotos se ajustam para o vídeo durar o mesmo que ela.</p> : null}
+            {padrao ? (
+              <button
+                type="button"
+                className="self-start text-xs font-medium text-primary hover:underline"
+                onClick={() => {
+                  setGuardarComoPadrao(true);
+                  entrada.current?.click();
+                }}
+              >
+                Trocar a trilha padrão
+              </button>
+            ) : null}
+            {escolhaValida !== "nenhum" && opcoes.ajustarMusica ? <p className="text-xs text-text-light">“Ajustar o tempo à música” está ligado: as fotos se ajustam para o vídeo durar o mesmo que ela.</p> : null}
           </fieldset>
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-text">Qualidade</span>
