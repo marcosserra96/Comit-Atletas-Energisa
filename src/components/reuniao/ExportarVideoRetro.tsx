@@ -35,7 +35,7 @@ const megas = (bytes: number) => `${Math.max(1, Math.round(bytes / 1_048_576))} 
 const amostras = new Map<EstiloTrilha, Promise<AudioBuffer>>();
 function amostra(estilo: EstiloTrilha) {
   // Introdução e o começo do refrão.
-  if (!amostras.has(estilo)) amostras.set(estilo, renderizarTrilha(estilo, estilo === "animada" ? 36 : 48));
+  if (!amostras.has(estilo)) amostras.set(estilo, renderizarTrilha(estilo, estilo === "emocionante" ? 48 : 36));
   return amostras.get(estilo)!;
 }
 
@@ -120,7 +120,7 @@ export function ExportarVideoRetro({
   organizacao?: OrganizacaoRetro;
   musica: MusicaRetro | null;
 }) {
-  const [escolha, setEscolha] = useState<Escolha>(musica ? "retro" : "animada");
+  const [escolha, setEscolha] = useState<Escolha>(musica ? "retro" : "rock");
   const [outra, setOutra] = useState<{ arquivo: File; duracao: number } | null>(null);
   const [altura, setAltura] = useState<"1080" | "720">("1080");
   const [fase, setFase] = useState<Fase>({ tipo: "escolher" });
@@ -132,7 +132,7 @@ export function ExportarVideoRetro({
   useTelaAcesa(gerando);
 
   // Sem música da retrospectiva, a opção some: volta para a trilha do portal.
-  const escolhaValida: Escolha = escolha === "retro" && !musica ? "animada" : escolha === "outra" && !outra ? "animada" : escolha;
+  const escolhaValida: Escolha = escolha === "retro" && !musica ? "rock" : escolha === "outra" && !outra ? "rock" : escolha;
   const duracaoMusica = escolhaValida === "retro" ? (musica?.duracao ?? null) : escolhaValida === "outra" ? (outra?.duracao ?? null) : null;
 
   // A conta da duração importa o motor do vídeo: carrega só com o modal aberto.

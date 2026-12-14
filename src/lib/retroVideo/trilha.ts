@@ -6,10 +6,13 @@
  * exato do vídeo, entrando suave e abaixando sozinha no fim.
  */
 
-export type EstiloTrilha = "animada" | "emocionante";
+import { renderizarRock } from "./trilhaRock";
+
+export type EstiloTrilha = "rock" | "animada" | "emocionante";
 
 export const ESTILOS_TRILHA: Record<EstiloTrilha, { nome: string; dica: string }> = {
-  animada: { nome: "Animada", dica: "Batida pop pra cima, com palmas e sininhos no refrão." },
+  rock: { nome: "Rock esportivo", dica: "Guitarras distorcidas e bateria forte, com cara de entrada em campo." },
+  animada: { nome: "Pop", dica: "Batida pop leve, com palmas e sininhos no refrão." },
   emocionante: { nome: "Emocionante", dica: "Mais calma, de piano e cordas. Boa para homenagens." },
 };
 
@@ -45,7 +48,7 @@ interface Acorde {
   menor: boolean;
 }
 
-const ESTILO: Record<EstiloTrilha, { bpm: number; acordes: Acorde[]; tonica: Acorde }> = {
+const ESTILO: Record<Exclude<EstiloTrilha, "rock">, { bpm: number; acordes: Acorde[]; tonica: Acorde }> = {
   // Si menor, Sol, Ré, Lá: a progressão "hino" do pop, em Ré maior.
   animada: {
     bpm: 118,
@@ -84,7 +87,7 @@ export function secaoDoCompasso(b: number, compassos: number): Secao {
   return k < 8 ? "verso" : k < 16 ? "refrao" : "respiro";
 }
 
-export function partitura(estilo: EstiloTrilha, segundos: number): Partitura {
+export function partitura(estilo: Exclude<EstiloTrilha, "rock">, segundos: number): Partitura {
   const { bpm, acordes, tonica } = ESTILO[estilo];
   const batida = 60 / bpm;
   const compasso = batida * 4;
@@ -209,6 +212,7 @@ const VOLUME = 0.6;
 
 /** Áudio da trilha com `segundos` de duração (com entrada e saída suaves). */
 export async function renderizarTrilha(estilo: EstiloTrilha, segundos: number, taxa = 44100): Promise<AudioBuffer> {
+  if (estilo === "rock") return renderizarRock(segundos, taxa);
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(segundos * taxa)), taxa);
   const { notas, bpm } = partitura(estilo, segundos);
   const batida = 60 / bpm;

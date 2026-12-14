@@ -83,3 +83,20 @@ test("trilha: notas dentro do tempo do vídeo, sempre iguais e com refrão anima
   assert.ok(curta.notas.length > 0 && curta.notas.every((n) => n.t < 8));
   assert.ok(Math.abs(frequencia(69) - 440) < 1e-9);
 });
+
+test("trilha rock: rápida, com guitarra abafada no verso, acordes abertos e solo no refrão, e fim no Mi", async () => {
+  const { partituraRock, secaoRock, BPM_ROCK } = await import("../src/lib/retroVideo/trilhaRock");
+  assert.ok(BPM_ROCK >= 140);
+  const p = partituraRock(120);
+  assert.deepEqual(p, partituraRock(120), "determinística");
+  assert.ok(p.notas.every((n) => n.t >= 0 && n.t < 120 && n.vel > 0 && n.vel <= 1));
+  const compasso = p.segundosPorCompasso;
+  const naSecao = (s: string) => p.notas.filter((n) => secaoRock(Math.floor(n.t / compasso), p.compassos) === s);
+  assert.ok(naSecao("verso").some((n) => n.inst === "guitarra" && n.abafada));
+  assert.ok(naSecao("refrao").some((n) => n.inst === "solo"));
+  assert.ok(naSecao("refrao").filter((n) => n.inst === "prato").length >= 2);
+  const ultima = p.notas.filter((n) => n.inst === "guitarra").at(-1)!;
+  assert.equal(ultima.midi, 40, "termina no Mi");
+  // Virada de tons antes de cada seção nova.
+  assert.ok(p.notas.some((n) => n.inst === "tom" && secaoRock(Math.floor(n.t / compasso), p.compassos) === "verso"));
+});
