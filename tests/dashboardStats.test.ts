@@ -41,3 +41,34 @@ test("cartão de modalidades usa a mesma consolidação do Ranking", () => {
   assert.deepEqual(s.bike.inativosList.map((a) => a.id).sort(), ["bruno", "paula"]);
   assert.equal(s.podioCorrida[0].pontuacaoTotal, s.corrida.pontos);
 });
+
+test("período da tela: totais e pódio só do período; engajamento continua de 30 dias", async () => {
+  const { calcularEstatisticasDashboard: calc, custoNoPeriodo, mesesDoGrafico } = await import("../src/lib/dashboardStats");
+  const atletas = [atleta("ana", "corrida"), atleta("bia", "corrida")];
+  const lancamentos = [
+    lanc({ atletaId: "ana", loteId: "a1", dataTreino: "2025-11-10", pontos: 50, kmPercorrido: 10 }),
+    lanc({ atletaId: "bia", loteId: "b1", dataTreino: iso(1), pontos: 5, kmPercorrido: 3 }),
+  ];
+  const ano = String(new Date().getFullYear());
+  const s = calc({ atletas, lancamentos, despesas: [], eventos: [], regras: [], periodo: { de: `${ano}-01-01`, ate: `${ano}-12-31` } });
+  assert.equal(s.participacoesTotal, iso(1).startsWith(ano) ? 1 : 0);
+  if (iso(1).startsWith(ano)) assert.equal(s.podioCorrida[0].id, "bia");
+  const tudo = calc({ atletas, lancamentos, despesas: [], eventos: [], regras: [], periodo: null });
+  assert.equal(tudo.participacoesTotal, 2);
+  assert.equal(tudo.podioCorrida[0].id, "ana");
+  assert.equal(s.engajamento30d, tudo.engajamento30d);
+
+  // Custos: mensalidade pelo mês da parcela; com mês pelo mês; só com o ano, quando o período cobre o ano.
+  const base = { id: "d", categoria: "outros", equipe: "", evento: "", avulso: false, totalProposto: 0, criadoEm: null, criadoPor: "", criadoPorNome: "" };
+  const tri = { de: "2026-01-01", ate: "2026-03-31" };
+  assert.equal(custoNoPeriodo({ ...base, anoReferencia: 2026, recorrente: true, totalRealizado: 300, parcelas: [1, 2, 3, 4].map((mes) => ({ mes, valorPrevisto: 100, valorPago: 75, pago: true })) } as never, tri).valor, 225);
+  assert.equal(custoNoPeriodo({ ...base, anoReferencia: 2026, mesReferencia: 5, totalRealizado: 90 } as never, tri).valor, 0);
+  assert.deepEqual(custoNoPeriodo({ ...base, anoReferencia: 2026, totalRealizado: 90 } as never, tri), { valor: 0, semMesFora: true });
+  assert.equal(custoNoPeriodo({ ...base, anoReferencia: 2026, totalRealizado: 90 } as never, { de: "2026-01-01", ate: "2026-12-31" }).valor, 90);
+
+  // Gráfico: meses do período até o mês atual.
+  const meses = mesesDoGrafico({ de: "2026-01-01", ate: "2026-12-31" }, new Date(2026, 4, 15));
+  assert.deepEqual(meses.map((m) => m.prefixo), ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05"]);
+  assert.equal(mesesDoGrafico({ de: "2025-01-01", ate: "2025-12-31" }, new Date(2026, 4, 15)).length, 12);
+  assert.equal(mesesDoGrafico(null, new Date(2026, 4, 15)).length, 12);
+});

@@ -37,7 +37,7 @@ import { useFotoAtleta } from "@/lib/fotos";
 import type { AtletaDoc, EventoDoc, RegraPontuacaoDoc, SolicitacaoAcessoDoc } from "@/lib/types";
 import { AvatarPessoa } from "@/components/atletas/AvatarAtleta";
 
-type ChaveAtencao = "fechamento" | "calendario" | "senhas" | "solicitacoes" | "fila" | "eventos" | "inativos" | "semParticipacao" | "criterios";
+export type ChaveAtencao = "fechamento" | "calendario" | "senhas" | "solicitacoes" | "fila" | "eventos" | "inativos" | "semParticipacao" | "criterios";
 
 export interface DadosAtencao {
   solicitacoes: SolicitacaoAcessoDoc[] | null;
@@ -230,6 +230,7 @@ export function PainelAtencao({
   dados,
   permissoes,
   onFechar,
+  abrir,
   className,
 }: {
   carregando: boolean;
@@ -237,9 +238,16 @@ export function PainelAtencao({
   permissoes: PermissoesAtencao;
   /** Ao fechar uma lista: recarrega o que vem do servidor (pedidos de senha). */
   onFechar?: () => void;
+  /** Pedido de fora para abrir uma lista (ex.: o atalho "avisar os parados" do resumo do dia). */
+  abrir?: { chave: ChaveAtencao; vez: number } | null;
   className?: string;
 }) {
   const [aberto, setAberto] = useState<ChaveAtencao | null>(null);
+  const [pedidoVisto, setPedidoVisto] = useState(0);
+  if (abrir && abrir.vez !== pedidoVisto) {
+    setPedidoVisto(abrir.vez);
+    setAberto(abrir.chave);
+  }
   const [ficha, setFicha] = useState<AtletaDoc | null>(null);
 
   const itens: Item[] = [];

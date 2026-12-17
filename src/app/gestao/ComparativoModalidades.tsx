@@ -88,7 +88,7 @@ function Podio({ atletas }: { atletas: AtletaDoc[] }) {
 
 /**
  * Corrida × Bike numa tabela só: cada número fica na mesma linha para as duas,
- * com o período escrito no grupo (últimos 30 dias / desde o início).
+ * com o período escrito no grupo (últimos 30 dias / o período escolhido na tela).
  */
 export function ComparativoModalidades({
   corrida,
@@ -96,6 +96,7 @@ export function ComparativoModalidades({
   podioCorrida,
   podioBicicleta,
   aderencia,
+  periodoTitulo = "Desde o início",
   className,
 }: {
   corrida: ModalidadeStats;
@@ -103,6 +104,8 @@ export function ComparativoModalidades({
   podioCorrida: AtletaDoc[];
   podioBicicleta: AtletaDoc[];
   aderencia: { corrida: number | null; bicicleta: number | null };
+  /** O período dos totais e do pódio (o filtro da tela). */
+  periodoTitulo?: string;
   className?: string;
 }) {
   const cabecalho = (mod: Mod, s: ModalidadeStats) => {
@@ -150,7 +153,7 @@ export function ComparativoModalidades({
         />
       </Grupo>
 
-      <Grupo titulo="Desde o início">
+      <Grupo titulo={periodoTitulo}>
         <Linha rotulo="Participações" corrida={<Valor>{corrida.participacoes}</Valor>} bicicleta={<Valor>{bicicleta.participacoes}</Valor>} />
         <Linha
           rotulo="Pontos"
@@ -166,7 +169,10 @@ export function ComparativoModalidades({
 
       {/* Pódio nas mesmas colunas da tabela. */}
       <div className="mt-1 grid grid-cols-1 gap-4 border-t border-border pt-4 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)] sm:gap-6">
-        <p className="hidden text-sm font-bold text-text sm:block">Pódio</p>
+        <p className="hidden text-sm font-bold text-text sm:block">
+          Pódio
+          <span className="block text-xs font-normal text-text-light">{periodoTitulo}</span>
+        </p>
         {(
           [
             ["Corrida", podioCorrida],
