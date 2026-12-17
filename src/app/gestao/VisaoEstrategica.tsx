@@ -17,9 +17,13 @@ import { regrasDeTreino } from "@/lib/activityConsolidation";
 import { useDiasTreino } from "@/lib/useDiasTreino";
 import { perfilAtletaVisivel } from "@/lib/athleteVisibility";
 import { ExportarRelatorioDropdown } from "./ExportarRelatorioDropdown";
+import { resolverPeriodo, type PresetPeriodo } from "@/lib/analises/config";
+import { Select } from "@/components/ui/Select";
 import { useMesesFechados } from "@/lib/useMesesFechados";
 import { useTrimestresDoCalendario } from "@/lib/useTrimestresDoCalendario";
-import { PainelAtencao, type DadosAtencao } from "./PainelAtencao";
+import { PainelAtencao, type ChaveAtencao, type DadosAtencao } from "./PainelAtencao";
+import { ResumoDoDia } from "./ResumoDoDia";
+import { montarFatos } from "@/lib/resumoDoDia";
 import { ComparativoModalidades } from "./ComparativoModalidades";
 import { temPermissao } from "@/lib/permissoes";
 import { listarPedidosSenha, type PedidoSenha } from "@/lib/senhaComite";
@@ -171,6 +175,15 @@ export function VisaoEstrategica() {
     return unsubscribe;
   }, []);
 
+  // Período da tela (padrão: o ano atual inteiro). O engajamento continua sendo dos últimos 30 dias.
+  const [presetPeriodo, setPresetPeriodo] = useState<PresetPeriodo | "tudo">("ano");
+  const [datas, setDatas] = useState({ de: "", ate: "" });
+  const periodo = useMemo(() => {
+    if (presetPeriodo === "tudo") return { periodo: null, titulo: "Todo o histórico" };
+    const r = resolverPeriodo({ periodo: presetPeriodo, de: datas.de, ate: datas.ate, comparar: false }, dataIsoLocal(), trimestresDoCalendario);
+    return { periodo: r.periodo, titulo: r.titulo };
+  }, [presetPeriodo, datas, trimestresDoCalendario]);
+
   const stats = useMemo(
     () =>
       calcularEstatisticasDashboard({
@@ -180,10 +193,12 @@ export function VisaoEstrategica() {
         despesas: despesas ?? [],
         eventos: eventos ?? [],
         regras: regras ?? [],
+        periodo: periodo.periodo,
       }),
-    [atletas, lancamentos, historicoMensal, despesas, eventos, regras],
+    [atletas, lancamentos, historicoMensal, despesas, eventos, regras, periodo],
   );
 
+  const [abrirAtencao, setAbrirAtencao] = useState<{ chave: ChaveAtencao; vez: number } | null>(null);
   const diasTreino = useDiasTreino();
   /** Aderência média de cada modalidade nos últimos 30 dias (mesma janela do engajamento). */
   const aderenciaModalidade = useMemo(() => {
@@ -205,6 +220,23 @@ export function VisaoEstrategica() {
       mediaAderencia(ativos.filter((a) => a.equipe === equipe).map((a) => porAtleta.get(a.id)));
     return { corrida: media("corrida"), bicicleta: media("bicicleta") };
   }, [diasTreino, atletas, lancamentos, historicoMensal, regras]);
+
+  // Os números do resumo do dia (sempre os mesmos, sem depender do filtro da tela).
+  const fatosDoResumo = useMemo(() => {
+    if (!atletas || !lancamentos || !historicoMensal || !despesas || !eventos || !regras || !pendentes || !diasTreino) return null;
+    return montarFatos({
+      hoje: new Date(),
+      atletas,
+      lancamentos,
+      resumosMensais: historicoMensal,
+      despesas,
+      eventos,
+      regras,
+      aderencia30d: aderenciaModalidade,
+      trimestres: trimestresDoCalendario,
+      pedidosDeAcesso: pendentes.length,
+    });
+  }, [atletas, lancamentos, historicoMensal, despesas, eventos, regras, pendentes, diasTreino, aderenciaModalidade, trimestresDoCalendario]);
 
   const lancamentosVisiveis = useMemo(() => {
     if (!atletas || !lancamentos) return [];
@@ -253,6 +285,8 @@ export function VisaoEstrategica() {
                 : `${plural(stats.ativosCount, "atleta ativo", "atletas ativos")} · ${stats.engajamento30d}% engajados nos últimos 30 dias`}
           </p>
         </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <FiltroPeriodo preset={presetPeriodo} onPreset={setPresetPeriodo} datas={datas} onDatas={setDatas} />
         {isAdmin && !carregando && (
           <ExportarRelatorioDropdown
             eventos={eventos ?? []}
@@ -262,6 +296,7 @@ export function VisaoEstrategica() {
             despesas={despesas}
           />
         )}
+        </div>
       </div>
 
       {/* 1. O que precisa de ação agora — cada item abre a lista com a ação. */}
@@ -269,6 +304,7 @@ export function VisaoEstrategica() {
         carregando={carregando || pendentes === null}
         dados={dadosAtencao}
         onFechar={() => setVersaoPedidos((v) => v + 1)}
+        abrir={abrirAtencao}
         permissoes={{
           admin: isAdmin,
           atletas: podeAtletas,
@@ -285,27 +321,27 @@ export function VisaoEstrategica() {
         {/* gap-px sobre fundo de borda desenha as linhas divisórias em qualquer número de colunas. */}
         <dl className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-6">
           <Numero rotulo="Engajamento" valor={`${stats.engajamento30d}%`} detalhe={`${stats.ativosRecentesCount} de ${plural(stats.ativosCount, "ativo")} em 30 dias`} barra={stats.engajamento30d} />
-          <Numero rotulo="Participações" valor={String(stats.participacoesTotal)} />
-          <Numero rotulo="Quilometragem" valor={formatKmTotal(stats.kmTotal)} />
-          <Numero rotulo="Custo realizado" valor={formatBRL(stats.investimentoTotal)} />
+          <Numero rotulo="Participações" valor={String(stats.participacoesTotal)} detalhe={periodo.titulo} />
+          <Numero rotulo="Quilometragem" valor={formatKmTotal(stats.kmTotal)} detalhe={periodo.titulo} />
+          <Numero
+            rotulo="Custo realizado"
+            valor={formatBRL(stats.investimentoTotal)}
+            detalhe={stats.custosSemMesFora ? `${plural(stats.custosSemMesFora, "custo sem mês ficou fora", "custos sem mês ficaram fora")}` : periodo.titulo}
+          />
           <Numero rotulo="Custo por atleta" valor={formatBRL(stats.custoPorAtleta)} />
           <Numero rotulo="Custo médio" valor={formatBRL(stats.custoParticipacao)} detalhe="por participação" />
         </dl>
       </section>
 
-      {!carregando && stats.analisesExecutivas.length > 0 && (
-        <section aria-labelledby="titulo-leitura" className={painel}>
-          <h2 id="titulo-leitura" className="text-base font-bold text-text">Leitura do mês</h2>
-          <ul className="mt-3 grid grid-cols-1 gap-x-8 gap-y-2 lg:grid-cols-2">
-            {stats.analisesExecutivas.map((texto, i) => (
-              <li key={i} className="flex items-start gap-2.5 text-sm leading-relaxed text-text-secondary">
-                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-                {texto}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {/* Resumo do dia (IA, uma vez por dia); sem IA, a leitura das regras. */}
+      {!carregando ? (
+        <ResumoDoDia
+          fatos={fatosDoResumo}
+          leituraDasRegras={stats.analisesExecutivas}
+          tituloDoPeriodo={periodo.titulo}
+          onAvisarParados={podeAtletas || temPermissao(usuario, "notificacoes") ? () => setAbrirAtencao({ chave: "inativos", vez: Date.now() }) : undefined}
+        />
+      ) : null}
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <section aria-labelledby="titulo-evolucao" className={cn(painel, "min-w-0")}>
@@ -314,7 +350,7 @@ export function VisaoEstrategica() {
             Evolução mensal
           </h2>
           <p className="mt-0.5 text-sm text-text-light">
-            Participações por mês · toque ou passe o mouse numa barra para ver o total
+            Participações por mês · {periodo.titulo} · toque ou passe o mouse numa barra para ver o total
           </p>
 
           {/* Espaço no topo para a marca máxima do eixo e o rótulo da barra não encostarem no subtítulo. */}
@@ -452,7 +488,55 @@ export function VisaoEstrategica() {
         podioCorrida={stats.podioCorrida}
         podioBicicleta={stats.podioBike}
         aderencia={aderenciaModalidade}
+        periodoTitulo={periodo.titulo}
       />
+    </div>
+  );
+}
+
+const OPCOES_PERIODO: { value: PresetPeriodo | "tudo"; label: string }[] = [
+  { value: "ano", label: "Este ano" },
+  { value: "trimestre", label: "Trimestre atual" },
+  { value: "mes", label: "Este mês" },
+  { value: "trimestrePassado", label: "Trimestre passado" },
+  { value: "mesPassado", label: "Mês passado" },
+  { value: "anoPassado", label: "Ano passado" },
+  { value: "tudo", label: "Todo o histórico" },
+  { value: "personalizado", label: "Escolher datas" },
+];
+
+const campoData =
+  "h-10 rounded-[var(--radius)] border border-border bg-bg-card px-2.5 text-sm text-text outline-none focus:border-primary focus:ring-2 focus:ring-primary/15";
+
+/** Período da tela de início: números, gráfico e pódio seguem esta escolha. */
+function FiltroPeriodo({
+  preset,
+  onPreset,
+  datas,
+  onDatas,
+}: {
+  preset: PresetPeriodo | "tudo";
+  onPreset: (p: PresetPeriodo | "tudo") => void;
+  datas: { de: string; ate: string };
+  onDatas: (d: { de: string; ate: string }) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <div className="w-44">
+        <Select value={preset} onChange={(e) => onPreset(e.target.value as PresetPeriodo | "tudo")} aria-label="Período da tela">
+          {OPCOES_PERIODO.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </Select>
+      </div>
+      {preset === "personalizado" ? (
+        <>
+          <input type="date" aria-label="De" value={datas.de} max={datas.ate || undefined} onChange={(e) => onDatas({ ...datas, de: e.target.value })} className={campoData} />
+          <input type="date" aria-label="Até" value={datas.ate} min={datas.de || undefined} onChange={(e) => onDatas({ ...datas, ate: e.target.value })} className={campoData} />
+        </>
+      ) : null}
     </div>
   );
 }
