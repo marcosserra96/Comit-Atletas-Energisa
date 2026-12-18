@@ -25,6 +25,7 @@ export function CadastrarTab() {
   const [dataNascimento, setDataNascimento] = useState("");
   const [sexo, setSexo] = useState<"M" | "F" | "Outro">("Outro");
   const [localidade, setLocalidade] = useState("");
+  const [empresa, setEmpresa] = useState("");
   const [anoEntrada, setAnoEntrada] = useState(String(new Date().getFullYear()));
   const [equipe, setEquipe] = useState<Equipe>("corrida");
   const [loading, setLoading] = useState(false);
@@ -42,6 +43,7 @@ export function CadastrarTab() {
         dataNascimento: dataNascimento || null,
         sexo,
         localidade: localidade || null,
+        empresa: empresa.trim() || null,
         anoEntrada: anoEntrada ? Number(anoEntrada) : null,
         role: "atleta",
         equipe,
@@ -77,6 +79,7 @@ export function CadastrarTab() {
       setDataNascimento("");
       setSexo("Outro");
       setLocalidade("");
+      setEmpresa("");
       setAnoEntrada(String(new Date().getFullYear()));
       setEquipe("corrida");
     } catch {
@@ -147,6 +150,12 @@ export function CadastrarTab() {
           </p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField
+              label="Empresa"
+              placeholder="Ex: Energisa Mato Grosso"
+              value={empresa}
+              onChange={(e) => setEmpresa(e.target.value)}
+            />
+            <TextField
               label="Localidade / Polo"
               placeholder="Ex: Sede, João Pessoa…"
               value={localidade}
@@ -160,7 +169,7 @@ export function CadastrarTab() {
               value={anoEntrada}
               onChange={(e) => setAnoEntrada(e.target.value)}
             />
-            <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <div className="flex flex-col gap-1.5">
               <label className="text-sm font-medium text-text">Equipe / modalidade</label>
               <Select value={equipe} onChange={(e) => setEquipe(e.target.value as Equipe)}>
                 <option value="corrida">Corrida</option>

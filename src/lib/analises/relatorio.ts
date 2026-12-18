@@ -15,8 +15,8 @@ import type { AtletaDoc, TipoLancamento } from "@/lib/types";
 
 // ---------- a receita (o que a IA escreve) ----------
 
-export type RecorteDoAtleta = "atleta" | "equipe" | "sexo" | "faixaEtaria" | "localidade" | "entrada";
-export const RECORTES_DO_ATLETA: RecorteDoAtleta[] = ["atleta", "equipe", "sexo", "faixaEtaria", "localidade", "entrada"];
+export type RecorteDoAtleta = "atleta" | "equipe" | "sexo" | "faixaEtaria" | "localidade" | "empresa" | "entrada";
+export const RECORTES_DO_ATLETA: RecorteDoAtleta[] = ["atleta", "equipe", "sexo", "faixaEtaria", "localidade", "empresa", "entrada"];
 
 export interface ColunaDeMedida {
   /** Identificador curto da coluna (para contas, condições e ordem). */

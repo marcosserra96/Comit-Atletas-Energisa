@@ -31,6 +31,7 @@ export function FichaCadastroTab({ atleta, onSaved }: { atleta: AtletaDoc; onSav
   const [sexo, setSexo] = useState<"M" | "F" | "Outro">(atleta.sexo ?? "Outro");
   const [dataNascimento, setDataNascimento] = useState(atleta.dataNascimento ?? "");
   const [localidade, setLocalidade] = useState(atleta.localidade ?? "");
+  const [empresa, setEmpresa] = useState(atleta.empresa ?? "");
   const [anoEntrada, setAnoEntrada] = useState(atleta.anoEntrada ? String(atleta.anoEntrada) : "");
   const [equipe, setEquipe] = useState<Equipe>(atleta.equipe);
   const [dataTroca, setDataTroca] = useState(dataIsoLocal());
@@ -60,6 +61,7 @@ export function FichaCadastroTab({ atleta, onSaved }: { atleta: AtletaDoc; onSav
         sexo,
         dataNascimento: dataNascimento || null,
         localidade: localidade || null,
+        empresa: empresa.trim() || null,
         anoEntrada: anoEntrada ? Number(anoEntrada) : null,
         equipe,
         // Só mexe em "ativo" quando a mudança de equipe realmente entra ou sai
@@ -156,6 +158,7 @@ export function FichaCadastroTab({ atleta, onSaved }: { atleta: AtletaDoc; onSav
               <option value="Outro">Prefiro não informar</option>
             </Select>
           </div>
+          <TextField label="Empresa" value={empresa} onChange={(e) => setEmpresa(e.target.value)} />
           <TextField
             label="Localidade / Polo"
             value={localidade}
@@ -169,7 +172,7 @@ export function FichaCadastroTab({ atleta, onSaved }: { atleta: AtletaDoc; onSav
             value={anoEntrada}
             onChange={(e) => setAnoEntrada(e.target.value)}
           />
-          <div className="flex flex-col gap-1.5 sm:col-span-2">
+          <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium text-text">Equipe / modalidade</label>
             <Select value={equipe} onChange={(e) => setEquipe(e.target.value as Equipe)}>
               {equipeOptions.map((eq) => (

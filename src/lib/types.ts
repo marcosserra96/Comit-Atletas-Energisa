@@ -23,6 +23,8 @@ export interface AtletaDoc {
   sexo?: "M" | "F" | "Outro";
   dataNascimento?: string;
   localidade?: string;
+  /** Empresa do grupo em que o atleta trabalha (texto livre, com sugestões). */
+  empresa?: string;
   anoEntrada?: number;
   role: Role | null;
   equipe: Equipe;

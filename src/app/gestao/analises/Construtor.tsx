@@ -16,7 +16,7 @@ import { EditorDeFaixas } from "./EditorDeFaixas";
 import type { TipoLancamento } from "@/lib/types";
 
 const ORDEM_MEDIDAS: Medida[] = ["treinos", "pontos", "km", "aderencia", "mediaMensal", "provas", "mesesComTreino", "maiorDistancia", "atletas", "lancamentos"];
-const ORDEM_DIMENSOES: Dimensao[] = ["atleta", "faixa", "equipe", "mes", "criterio", "tipo", "diaSemana", "sexo", "faixaEtaria", "localidade", "entrada"];
+const ORDEM_DIMENSOES: Dimensao[] = ["atleta", "faixa", "equipe", "mes", "criterio", "tipo", "diaSemana", "sexo", "faixaEtaria", "localidade", "empresa", "entrada"];
 const TIPOS: TipoLancamento[] = ["treino", "evento", "avulso", "reuniao"];
 
 const campo =

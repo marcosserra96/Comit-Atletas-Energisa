@@ -14,7 +14,7 @@ import type { AtletaDoc, HistoricoMensalDoc, HistoricoPontoDoc, TipoLancamento }
 export type Medida = "pontos" | "treinos" | "km" | "provas" | "aderencia" | "lancamentos" | "atletas" | "maiorDistancia" | "mesesComTreino" | "mediaMensal";
 /** Média mensal: dividir pelos meses do período ou só pelos meses desde que o atleta começou a treinar. */
 export type BaseMensal = "periodo" | "inicio";
-export type Dimensao = "atleta" | "faixa" | "equipe" | "mes" | "criterio" | "tipo" | "sexo" | "faixaEtaria" | "localidade" | "diaSemana" | "entrada";
+export type Dimensao = "atleta" | "faixa" | "equipe" | "mes" | "criterio" | "tipo" | "sexo" | "faixaEtaria" | "localidade" | "empresa" | "diaSemana" | "entrada";
 export type Modo = "total" | "media";
 
 export interface Periodo {
@@ -83,6 +83,7 @@ export const DIMENSOES: Record<Dimensao, { rotulo: string; curto: string; doAtle
   sexo: { rotulo: "Sexo", curto: "sexo", doAtleta: true },
   faixaEtaria: { rotulo: "Faixa etária", curto: "faixa etária", doAtleta: true },
   localidade: { rotulo: "Localidade", curto: "localidade", doAtleta: true },
+  empresa: { rotulo: "Empresa", curto: "empresa", doAtleta: true },
   diaSemana: { rotulo: "Dia da semana", curto: "dia da semana", doAtleta: false },
   entrada: { rotulo: "Ano de entrada", curto: "ano de entrada", doAtleta: true },
 };
@@ -210,6 +211,10 @@ export function chaveDoAtleta(dim: Dimensao, a: AtletaDoc, referencia: string): 
     case "localidade": {
       const l = a.localidade?.trim();
       return { chave: l ? l.toLowerCase() : "-", rotulo: l || SEM_INFO };
+    }
+    case "empresa": {
+      const e = a.empresa?.trim();
+      return { chave: e ? e.toLowerCase() : "-", rotulo: e || SEM_INFO };
     }
     case "entrada": {
       const e = anoDeEntrada(a);
