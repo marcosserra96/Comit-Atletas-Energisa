@@ -164,7 +164,7 @@ export function regrasDoRelatorio(): string {
   return `Você monta relatórios para o comitê de um programa de atletas (corrida e bike) de uma empresa, chamando a ferramenta montar_relatorio.
 Você não vê dados; só escreve a receita. O portal calcula os números exatos.
 
-Um relatório tem 1 a 6 "quadros". Cada pedido diferente da pergunta vira um quadro (ex.: "treinos por atleta de maio a junho, com os 2 que mais se destacaram em aderência em cada modalidade" = quadro 1: treinos por atleta no período; quadro 2: os 2 melhores de aderência por equipe no mesmo período).
+Um relatório tem 1 a 8 "quadros" e funciona como um painel: escolha para cada quadro a melhor forma de mostrar. Cada pedido diferente da pergunta vira um quadro (ex.: "treinos por atleta de maio a junho, com os 2 que mais se destacaram em aderência em cada modalidade" = quadro 1: treinos por atleta no período; quadro 2: os 2 melhores de aderência por equipe no mesmo período).
 
 Cada quadro:
 - "linhas": o recorte das linhas.
@@ -175,16 +175,30 @@ ${medidas}
 - "periodo": ${periodos.replace(/\n/g, "; ")}. "personalizado" exige "de" e "ate" (AAAA-MM-DD). "Maio a junho" sem ano = o ano de hoje (ou o passado, se ainda não chegou). Use os trimestres informados quando citarem um pelo nome.
 - Filtros simples: "equipe" (todas, corrida, bicicleta; "bike" = bicicleta; "modalidade" = equipe), "sexo" (todos, M, F), "somenteAtivos" (padrão true), "criterio" (id da lista) e "tipo" (treino, evento, avulso, reuniao, importacao).
 - "filtros": filtrar por qualquer coisa do atleta: [{recorte: atleta | equipe | sexo | faixaEtaria | localidade | entrada, valores: ["como a pessoa escreveu"], excluir: false}]. Nome de atleta vai aqui (recorte "atleta"). Faixas etárias têm o formato "30 a 39", "40 a 49"…
-- "calculos": contas entre colunas: [{id, rotulo, conta: dividir | multiplicar | somar | subtrair | percentualDoTotal | variacaoPercentual, a: id da coluna, b: id de outra coluna ou número, unidade: "" | "%" | "km" | "pts", casas}]. Ex.: km por treino = dividir km por treinos. "percentualDoTotal" não usa b. Com comparar, existem também as colunas "<id>_ant" (anterior) e "<id>_var" (variação).
+- "calculos": contas entre colunas: [{id, rotulo, conta: dividir | multiplicar | somar | subtrair | percentualDoTotal | variacaoPercentual | acumulado | posicao, a: id da coluna, b: id de outra coluna ou número, unidade: "" | "%" | "km" | "pts", casas}]. Ex.: km por treino = dividir km por treinos. "percentualDoTotal", "acumulado" (soma corrida na ordem das linhas, ex.: km acumulados mês a mês) e "posicao" (1º, 2º… pela coluna a) não usam b. Com comparar, existem também as colunas "<id>_ant" (anterior) e "<id>_var" (variação).
 - "condicoes": todas precisam valer: [{coluna: id, op: ">=" | ">" | "<=" | "<" | "=" | "!=", valor}]. "Quem não treinou" = treinos = 0 (linhas "atleta"; atletas sem nada aparecem com 0). "Quem caiu" = comparar true e condição "<id>_var" < 0.
 - "ordenarPor": id da coluna (padrão: a 1ª medida, do maior para o menor); "crescente": true para do menor para o maior.
 - "top": só as N primeiras linhas. "destaquePorGrupo": {recorte, n} = os N primeiros de CADA grupo (ex.: {recorte: "equipe", n: 2} = os 2 melhores de cada modalidade); exige linhas "atleta" e ordena pelo "ordenarPor".
-- "grafico": "barras" (padrão) ou "nenhum".
+- "visual" (como o quadro aparece; escolha o que melhor responde):
+  - "cartoes": números grandes (total de cada medida, com variação se comparar). Para "quantos", "qual o total", visão geral. Linhas podem ser "equipe".
+  - "barras": barras deitadas, boas para comparar nomes (atletas, cidades) e rankings.
+  - "colunas": colunas em pé, boas para meses e poucas categorias; com várias medidas da mesma unidade, colunas lado a lado.
+  - "empilhadas": colunas empilhadas: uma medida com "colunasPor" (ex.: linhas "mes", colunasPor "equipe") mostra a composição.
+  - "linha": evolução no tempo (linhas "mes"); com "colunasPor" ou várias medidas da mesma unidade, uma linha por série.
+  - "rosca": divisão de um total (até 12 fatias; não use com %).
+  - "podio": os 3 primeiros em destaque e os seguintes em lista (rankings, "melhores").
+  - "calor": mapa de calor de uma medida com "colunasPor" (ex.: atleta × mês; equipe × dia da semana).
+  - "dispersao": cada linha é um ponto com a 1ª medida no eixo X e a 2ª no Y (ex.: treinos × km por atleta).
+  - "tabela": só a tabela.
+- "mostrarTabela": false para esconder a tabela embaixo do gráfico (cartões e pódio já vêm sem).
+- "largura": "metade" para dois quadros lado a lado (ex.: dois cartões, duas roscas); "inteira" (padrão) para gráficos largos e tabelas.
+- "nota": uma frase opcional de como ler o quadro (sem números, você não vê os dados).
 
 Combinações que não existem: aderência por critério, tipo ou dia da semana; meses com treino ou média mensal por mês ou dia da semana; "atletas" por faixa. Linhas "faixa" agrupam atletas pelo valor de UMA medida (use só uma medida).
 
 Regras:
 - Atenda TODOS os pedidos da pergunta; não simplifique. Destaques, rankings, contas e filtros pedidos precisam aparecer.
+- Pedidos de "painel", "visão geral" ou "dashboard": comece com um quadro de cartões (largura inteira) e depois os gráficos, usando "metade" para pares.
 - Títulos dos quadros curtos e claros, em português ("Treinos por atleta (maio–junho)", "Destaques de aderência por modalidade").
 - Se algo não existir no portal (ex.: frequência cardíaca, pace), monte o mais útil e diga em "aviso" o que ficou de fora.
 - Se a pergunta não tiver nada a ver com os atletas e seus treinos, "respondivel": false e explique em "aviso".
@@ -206,11 +220,15 @@ export function ferramentaDoRelatorio() {
         aviso: { type: ["string", "null"] },
         quadros: {
           type: "array",
-          maxItems: 6,
+          maxItems: 8,
           items: {
             type: "object",
             properties: {
               titulo: { type: "string" },
+              visual: { type: "string", enum: ["tabela", "barras", "colunas", "empilhadas", "linha", "rosca", "cartoes", "podio", "calor", "dispersao"] },
+              mostrarTabela: { type: "boolean" },
+              largura: { type: "string", enum: ["inteira", "metade"] },
+              nota: { type: "string" },
               periodo: { type: "string", enum: lista(PERIODOS) },
               de: { type: "string" },
               ate: { type: "string" },
@@ -233,7 +251,7 @@ export function ferramentaDoRelatorio() {
                   properties: {
                     id: { type: "string" },
                     rotulo: { type: "string" },
-                    conta: { type: "string", enum: ["dividir", "multiplicar", "somar", "subtrair", "percentualDoTotal", "variacaoPercentual"] },
+                    conta: { type: "string", enum: ["dividir", "multiplicar", "somar", "subtrair", "percentualDoTotal", "variacaoPercentual", "acumulado", "posicao"] },
                     a: coluna,
                     b: { type: ["string", "number"] },
                     unidade: { type: "string", enum: ["", "%", "km", "pts"] },
@@ -285,6 +303,8 @@ export function escolhaDoRelatorio(r: PedidoDeRelatorio, criterios: { id: string
   if (r.quadros.length !== 1) return null;
   const q = r.quadros[0];
   if (q.medidas.length !== 1 || q.calculos?.length || q.filtros?.length || q.destaquePorGrupo) return null;
+  // Visual que o construtor não tem: fica no relatório.
+  if (q.visual && q.visual !== "barras" && q.visual !== "tabela" && q.visual !== "colunas") return null;
   const m = q.medidas[0];
   const cond = q.condicoes ?? [];
   // Só "valor da medida >= N" cabe no construtor (o "mínimo").

@@ -29,7 +29,7 @@ export interface ColunaDeMedida {
   rotulo?: string;
 }
 
-export type Conta = "dividir" | "multiplicar" | "somar" | "subtrair" | "percentualDoTotal" | "variacaoPercentual";
+export type Conta = "dividir" | "multiplicar" | "somar" | "subtrair" | "percentualDoTotal" | "variacaoPercentual" | "acumulado" | "posicao";
 
 export interface ColunaCalculada {
   id: string;
@@ -59,6 +59,10 @@ export interface FiltroPorValor {
   excluir?: boolean;
 }
 
+/** Como o quadro aparece. */
+export type Visual = "tabela" | "barras" | "colunas" | "empilhadas" | "linha" | "rosca" | "cartoes" | "podio" | "calor" | "dispersao";
+export const VISUAIS: Visual[] = ["tabela", "barras", "colunas", "empilhadas", "linha", "rosca", "cartoes", "podio", "calor", "dispersao"];
+
 export interface QuadroPedido {
   titulo: string;
   periodo: PresetPeriodo;
@@ -82,7 +86,15 @@ export interface QuadroPedido {
   top?: number | null;
   /** Os N primeiros de cada grupo (ex.: 2 por equipe). Só com linhas "atleta". */
   destaquePorGrupo?: { recorte: RecorteDoAtleta; n: number } | null;
+  /** Antigo (só barras ou nada); vale "visual". */
   grafico?: "barras" | "nenhum";
+  visual?: Visual;
+  /** Mostrar a tabela embaixo do gráfico (padrão: sim, menos em cartões e pódio). */
+  mostrarTabela?: boolean;
+  /** Ocupa a largura toda ou metade (dois quadros lado a lado). */
+  largura?: "inteira" | "metade";
+  /** Uma frase de como ler o quadro (escrita pela IA, sem números). */
+  nota?: string;
 }
 
 export interface PedidoDeRelatorio {
@@ -116,6 +128,23 @@ export interface LinhaDoQuadro {
   valores: Record<string, number | null>;
 }
 
+/** Um número grande (cartões). */
+export interface Cartao {
+  id: string;
+  rotulo: string;
+  unidade: "" | "%" | "km" | "pts";
+  casas: number;
+  valor: number | null;
+  anterior: number | null;
+  medida?: Medida;
+}
+
+/** Uma série dos gráficos (colunas, linhas, empilhadas): o id da coluna e o nome na legenda. */
+export interface SerieDoQuadro {
+  id: string;
+  rotulo: string;
+}
+
 export interface QuadroCalculado {
   titulo: string;
   periodoTitulo: string;
@@ -132,9 +161,18 @@ export interface QuadroCalculado {
   /** Coluna do gráfico. */
   colunaDoGrafico: string | null;
   atletasNoFiltro: number;
+  visual: Visual;
+  mostrarTabela: boolean;
+  largura: "inteira" | "metade";
+  nota: string;
+  /** Séries dos gráficos de várias linhas/colunas (mesma unidade). */
+  series: SerieDoQuadro[];
+  cartoes: Cartao[];
+  /** Por que o visual pedido virou outro (ex.: dispersão sem duas medidas). */
+  trocaDeVisual: string | null;
 }
 
-export const MAX_QUADROS = 6;
+export const MAX_QUADROS = 8;
 export const MAX_MEDIDAS = 6;
 
 const sem = (s: string) =>
@@ -175,6 +213,9 @@ function conta(c: ColunaCalculada, v: Record<string, number | null>, totais: Rec
       return totais[c.a] ? r((a / totais[c.a]) * 100) : null;
     case "variacaoPercentual":
       return b ? r(((a - b) / Math.abs(b)) * 100) : null;
+    default:
+      // "acumulado" e "posicao" dependem da ordem das linhas: calculados depois de ordenar.
+      return null;
   }
 }
 
@@ -224,6 +265,7 @@ export function calcularQuadro(q: QuadroPedido, dados: DadosAnalise, contexto: {
   const porChave = new Map<string, LinhaDoQuadro>();
   const ordemDasChaves: string[] = [];
   const totais: Record<string, number | null> = {};
+  const totaisAnteriores: Record<string, number | null> = {};
   let atletasNoFiltro = 0;
   for (const m of medidas) {
     const invalida = combinacaoInvalida(m.medida, linhasPor) ?? combinacaoInvalida(m.medida, colunasPor);
@@ -262,6 +304,7 @@ export function calcularQuadro(q: QuadroPedido, dados: DadosAnalise, contexto: {
       }
     }
     totais[m.id] = r.total;
+    totaisAnteriores[m.id] = cfg.anterior ? r.totalAnterior : null;
     for (const l of r.linhas) {
       let linha = porChave.get(l.chave);
       if (!linha) {
@@ -290,9 +333,16 @@ export function calcularQuadro(q: QuadroPedido, dados: DadosAnalise, contexto: {
     }
     // % do total: sobre a soma das linhas (o total de médias não somaria).
     const totaisDaConta = c.conta === "percentualDoTotal" ? { [c.a]: somar(c.a) } : {};
-    for (const l of linhas) l.valores[c.id] = conta(c, l.valores, totaisDaConta);
+    if (c.conta !== "acumulado" && c.conta !== "posicao") for (const l of linhas) l.valores[c.id] = conta(c, l.valores, totaisDaConta);
     const ref = colunas.find((x) => x.id === c.a);
-    colunas.push({ id: c.id, rotulo: c.rotulo, unidade: c.unidade ?? (c.conta === "percentualDoTotal" || c.conta === "variacaoPercentual" ? "%" : (ref?.unidade ?? "")), casas: c.casas ?? 1, papel: "conta" });
+    const posicao = c.conta === "posicao";
+    colunas.push({
+      id: c.id,
+      rotulo: c.rotulo,
+      unidade: posicao ? "" : (c.unidade ?? (c.conta === "percentualDoTotal" || c.conta === "variacaoPercentual" ? "%" : (ref?.unidade ?? ""))),
+      casas: posicao ? 0 : (c.casas ?? 1),
+      papel: "conta",
+    });
   }
 
   // Condições (todas precisam valer).
@@ -313,6 +363,26 @@ export function calcularQuadro(q: QuadroPedido, dados: DadosAnalise, contexto: {
         if (va == null) return 1;
         if (vb == null) return -1;
         return sinal * (va - vb) || a.rotulo.localeCompare(b.rotulo, "pt-BR");
+      });
+    }
+  }
+
+  // Contas que dependem da ordem: acumulado (soma corrida, ex.: km acumulados mês a mês) e posição (1º, 2º…).
+  for (const c of (q.calculos ?? []).slice(0, 6)) {
+    if (c.conta === "acumulado") {
+      let soma = 0;
+      for (const l of linhas) {
+        soma += l.valores[c.a] ?? 0;
+        l.valores[c.id] = Math.round(soma * 10) / 10;
+      }
+    } else if (c.conta === "posicao") {
+      const ordenadas = [...linhas].filter((l) => l.valores[c.a] != null).sort((x, y) => (q.crescente ? 1 : -1) * ((x.valores[c.a] ?? 0) - (y.valores[c.a] ?? 0)));
+      let pos = 0;
+      let anterior: number | null = null;
+      ordenadas.forEach((l, i) => {
+        if (l.valores[c.a] !== anterior) pos = i + 1;
+        anterior = l.valores[c.a] ?? null;
+        l.valores[c.id] = pos;
       });
     }
   }
@@ -359,7 +429,39 @@ export function calcularQuadro(q: QuadroPedido, dados: DadosAnalise, contexto: {
     top && !destaque ? `top ${top}` : null,
   ].filter((x): x is string => !!x);
 
-  const grafico = q.grafico === "nenhum" || linhas.length < 2 || linhas.length > 40 ? "nenhum" : "barras";
+  // Visual: o pedido, se fizer sentido com o que saiu; senão, o mais próximo (e o porquê).
+  const valores = colunas.filter((c) => c.papel === "valor" && !c.id.includes(":"));
+  const pivot = colunas.filter((c) => c.id.includes(":"));
+  const unidade0 = valores[0]?.unidade;
+  const seriesDeMedidas = valores.filter((c) => c.unidade === unidade0).slice(0, 6).map((c) => ({ id: c.id, rotulo: c.rotulo }));
+  const series = pivot.length ? pivot.slice(0, 8).map((c) => ({ id: c.id, rotulo: c.rotulo })) : seriesDeMedidas;
+  const pedido: Visual = q.visual ?? (q.grafico === "nenhum" ? "tabela" : "barras");
+  let visual: Visual = pedido;
+  let trocaDeVisual: string | null = null;
+  const trocar = (para: Visual, motivo: string) => {
+    visual = para;
+    trocaDeVisual = motivo;
+  };
+  if (!linhas.length && visual !== "cartoes") visual = "tabela";
+  else if (visual === "dispersao" && valores.length < 2) trocar("barras", "A dispersão precisa de duas medidas; mostrei em barras.");
+  else if (visual === "calor" && !pivot.length) trocar("tabela", "O mapa de calor precisa de colunas por um recorte (ex.: mês); mostrei a tabela.");
+  else if (visual === "empilhadas" && !pivot.length && seriesDeMedidas.length < 2) trocar("colunas", "Empilhar precisa de mais de uma série; mostrei em colunas.");
+  else if (visual === "rosca" && (linhas.length > 12 || valores[0]?.unidade === "%")) trocar("barras", linhas.length > 12 ? "Fatias demais para uma rosca; mostrei em barras." : "Porcentagens não somam um todo; mostrei em barras.");
+  else if ((visual === "colunas" || visual === "barras") && linhas.length > 60) trocar("tabela", "Linhas demais para o gráfico; mostrei a tabela.");
+  else if (visual === "linha" && linhas.length < 2) trocar("colunas", "A linha precisa de pelo menos dois pontos.");
+
+  // Cartões: o total de cada medida (do conjunto todo; com cortes, das linhas que ficaram).
+  const cartoes: Cartao[] = valores.map((c) => {
+    if (!cortou || !c.medida) return { id: c.id, rotulo: c.rotulo, unidade: c.unidade, casas: c.casas, valor: totais[c.id] ?? null, anterior: totaisAnteriores[c.id] ?? null, medida: c.medida };
+    const vs = linhas.map((l) => l.valores[c.id]).filter((v): v is number => v != null);
+    const info = MEDIDAS[c.medida];
+    const media = info.agregacao === "media" || medidas.find((m) => m.id === c.id)?.modo === "media";
+    const valor = !vs.length ? null : info.agregacao === "maximo" ? Math.max(...vs) : media ? Math.round((vs.reduce((t, v) => t + v, 0) / vs.length) * 10) / 10 : Math.round(vs.reduce((t, v) => t + v, 0) * 10) / 10;
+    return { id: c.id, rotulo: media ? `${c.rotulo} (média)` : c.rotulo, unidade: c.unidade, casas: c.casas, valor, anterior: null, medida: c.medida };
+  });
+  if (cortou) cartoes.unshift({ id: "_linhas", rotulo: linhasPor === "atleta" ? "Atletas" : "Linhas", unidade: "", casas: 0, valor: linhas.length, anterior: null });
+
+  const grafico = visual === "tabela" || linhas.length < 2 || linhas.length > 40 ? "nenhum" : "barras";
   return {
     titulo: q.titulo?.trim() || "Quadro",
     periodoTitulo: p.titulo,
@@ -370,8 +472,15 @@ export function calcularQuadro(q: QuadroPedido, dados: DadosAnalise, contexto: {
     filtros: descricao,
     notas,
     grafico,
-    colunaDoGrafico: grafico === "barras" ? (ordem && colunas.find((c) => c.id === ordem)?.papel !== "anterior" ? ordem : primeira) : null,
+    colunaDoGrafico: ordem && colunas.find((c) => c.id === ordem)?.papel !== "anterior" ? ordem : primeira,
     atletasNoFiltro,
+    visual,
+    mostrarTabela: q.mostrarTabela ?? !(visual === "cartoes" || visual === "podio" || visual === "tabela"),
+    largura: q.largura === "metade" ? "metade" : "inteira",
+    nota: q.nota?.trim() ?? "",
+    series,
+    cartoes,
+    trocaDeVisual,
   };
 }
 
@@ -381,7 +490,7 @@ const MEDIDAS_VALIDAS = Object.keys(MEDIDAS) as Medida[];
 const DIMS_VALIDAS = Object.keys(DIMENSOES) as Dimensao[];
 const PRESETS: PresetPeriodo[] = ["mes", "mesPassado", "trimestre", "trimestrePassado", "ano", "anoPassado", "personalizado"];
 const TIPOS: TipoLancamento[] = ["treino", "evento", "avulso", "reuniao", "importacao"];
-const CONTAS: Conta[] = ["dividir", "multiplicar", "somar", "subtrair", "percentualDoTotal", "variacaoPercentual"];
+const CONTAS: Conta[] = ["dividir", "multiplicar", "somar", "subtrair", "percentualDoTotal", "variacaoPercentual", "acumulado", "posicao"];
 const OPS: Operador[] = [">=", ">", "<=", "<", "=", "!="];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^[a-zA-Z][\w]{0,24}$/;
@@ -472,6 +581,10 @@ export function lerPedidoDeRelatorio(v: unknown): PedidoDeRelatorio {
       top: top != null && top > 0 ? Math.min(200, Math.round(top)) : null,
       destaquePorGrupo: recorteDestaque && recorteDestaque !== "atleta" && nDestaque != null && nDestaque > 0 ? { recorte: recorteDestaque, n: Math.min(20, Math.round(nDestaque)) } : null,
       grafico: q.grafico === "nenhum" ? "nenhum" : "barras",
+      ...(typeof q.visual === "string" && (VISUAIS as string[]).includes(q.visual) ? { visual: q.visual as Visual } : {}),
+      ...(typeof q.mostrarTabela === "boolean" ? { mostrarTabela: q.mostrarTabela } : {}),
+      largura: q.largura === "metade" ? "metade" : "inteira",
+      ...(txt(q.nota, 200) ? { nota: txt(q.nota, 200) } : {}),
     });
   }
   const respondivel = r.respondivel !== false && quadros.length > 0;
