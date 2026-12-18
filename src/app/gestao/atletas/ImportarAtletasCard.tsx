@@ -65,6 +65,12 @@ export function ImportarAtletasCard() {
           descricao: "Use o seletor de data do Excel/Sheets (célula formatada como data).",
         },
         {
+          coluna: "Empresa",
+          largura: 22,
+          exemplo: "Energisa Mato Grosso",
+          descricao: "Empresa do grupo em que o atleta trabalha.",
+        },
+        {
           coluna: "Localidade",
           largura: 18,
           exemplo: "Sede",
@@ -125,6 +131,7 @@ export function ImportarAtletasCard() {
           dataNascimento: linha["data nascimento"] || null,
           sexo,
           localidade: linha["localidade"] || null,
+          empresa: linha["empresa"] || null,
           anoEntrada: Number.isFinite(anoEntrada) && anoEntrada > 0 ? anoEntrada : null,
           role: "atleta",
           equipe,

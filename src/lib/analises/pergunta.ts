@@ -174,7 +174,7 @@ ${medidas}
 - "colunasPor": só com UMA medida, abre ela em colunas (ex.: "mes" para mês a mês). Com várias medidas, deixe null.
 - "periodo": ${periodos.replace(/\n/g, "; ")}. "personalizado" exige "de" e "ate" (AAAA-MM-DD). "Maio a junho" sem ano = o ano de hoje (ou o passado, se ainda não chegou). Use os trimestres informados quando citarem um pelo nome.
 - Filtros simples: "equipe" (todas, corrida, bicicleta; "bike" = bicicleta; "modalidade" = equipe), "sexo" (todos, M, F), "somenteAtivos" (padrão true), "criterio" (id da lista) e "tipo" (treino, evento, avulso, reuniao, importacao).
-- "filtros": filtrar por qualquer coisa do atleta: [{recorte: atleta | equipe | sexo | faixaEtaria | localidade | entrada, valores: ["como a pessoa escreveu"], excluir: false}]. Nome de atleta vai aqui (recorte "atleta"). Faixas etárias têm o formato "30 a 39", "40 a 49"…
+- "filtros": filtrar por qualquer coisa do atleta: [{recorte: atleta | equipe | sexo | faixaEtaria | localidade | empresa | entrada, valores: ["como a pessoa escreveu"], excluir: false}]. Nome de atleta vai aqui (recorte "atleta"). Faixas etárias têm o formato "30 a 39", "40 a 49"…
 - "calculos": contas entre colunas: [{id, rotulo, conta: dividir | multiplicar | somar | subtrair | percentualDoTotal | variacaoPercentual | acumulado | posicao, a: id da coluna, b: id de outra coluna ou número, unidade: "" | "%" | "km" | "pts", casas}]. Ex.: km por treino = dividir km por treinos. "percentualDoTotal", "acumulado" (soma corrida na ordem das linhas, ex.: km acumulados mês a mês) e "posicao" (1º, 2º… pela coluna a) não usam b. Com comparar, existem também as colunas "<id>_ant" (anterior) e "<id>_var" (variação).
 - "condicoes": todas precisam valer: [{coluna: id, op: ">=" | ">" | "<=" | "<" | "=" | "!=", valor}]. "Quem não treinou" = treinos = 0 (linhas "atleta"; atletas sem nada aparecem com 0). "Quem caiu" = comparar true e condição "<id>_var" < 0.
 - "ordenarPor": id da coluna (padrão: a 1ª medida, do maior para o menor); "crescente": true para do menor para o maior.
@@ -269,7 +269,7 @@ export function ferramentaDoRelatorio() {
                 type: "array",
                 items: {
                   type: "object",
-                  properties: { recorte: { type: "string", enum: ["atleta", "equipe", "sexo", "faixaEtaria", "localidade", "entrada"] }, valores: { type: "array", items: { type: "string" } }, excluir: { type: "boolean" } },
+                  properties: { recorte: { type: "string", enum: ["atleta", "equipe", "sexo", "faixaEtaria", "localidade", "empresa", "entrada"] }, valores: { type: "array", items: { type: "string" } }, excluir: { type: "boolean" } },
                   required: ["recorte", "valores"],
                 },
               },
@@ -282,7 +282,7 @@ export function ferramentaDoRelatorio() {
               top: { type: ["number", "null"] },
               destaquePorGrupo: {
                 type: ["object", "null"],
-                properties: { recorte: { type: "string", enum: ["equipe", "sexo", "faixaEtaria", "localidade", "entrada"] }, n: { type: "number" } },
+                properties: { recorte: { type: "string", enum: ["equipe", "sexo", "faixaEtaria", "localidade", "empresa", "entrada"] }, n: { type: "number" } },
               },
               grafico: { type: "string", enum: ["barras", "nenhum"] },
             },

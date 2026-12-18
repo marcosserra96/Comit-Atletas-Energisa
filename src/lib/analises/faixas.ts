@@ -14,7 +14,7 @@ export const MAX_FAIXAS = 10;
 export const SEM_VALOR = "sem-valor";
 
 /** Colunas que fazem sentido nas faixas: o mês, ou algo do próprio atleta. */
-export const COLUNAS_DAS_FAIXAS: Dimensao[] = ["mes", "equipe", "sexo", "faixaEtaria", "localidade", "entrada"];
+export const COLUNAS_DAS_FAIXAS: Dimensao[] = ["mes", "equipe", "sexo", "faixaEtaria", "localidade", "empresa", "entrada"];
 
 export function faixaAceitaColuna(colunas: Dimensao | null) {
   return !colunas || COLUNAS_DAS_FAIXAS.includes(colunas);

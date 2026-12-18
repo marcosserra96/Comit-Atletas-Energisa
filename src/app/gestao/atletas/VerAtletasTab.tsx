@@ -12,6 +12,7 @@ import {
   List,
   FileSpreadsheet,
   Eye,
+  Table2,
 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { carregarTodosLancamentos } from "@/lib/lancamentosCache";
@@ -29,13 +30,16 @@ import { exportToExcel } from "@/lib/excel";
 import { cn } from "@/lib/cn";
 import { perfilAtletaVisivel } from "@/lib/athleteVisibility";
 import { FichaAtletaModal } from "./ficha/FichaAtletaModal";
+import { AtletasPlanilha } from "./AtletasPlanilha";
+import { idadeEm, SEXO_TEXTO, type Alteracoes } from "@/lib/atletasPlanilha";
+import { dataIsoLocal } from "@/lib/date";
 import { PainelNumeros } from "@/components/ui/PainelNumeros";
 import type { AtletaDoc, Equipe } from "@/lib/types";
 import { AvatarAtleta } from "@/components/atletas/AvatarAtleta";
 import { useFotosAtletas } from "@/lib/fotos";
 
 type FiltroModalidade = "todas" | "corrida" | "bicicleta";
-type Visualizacao = "cards" | "lista";
+type Visualizacao = "cards" | "lista" | "tabela";
 
 interface Resumo {
   km: number;
@@ -54,6 +58,9 @@ export function VerAtletasTab() {
   const [filtroSituacao, setFiltroSituacao] = useState<"ativos" | "todos" | "inativos">("ativos");
   const [visualizacao, setVisualizacao] = useState<Visualizacao>("cards");
   const [fichaAberta, setFichaAberta] = useState<AtletaDoc | null>(null);
+  // Fica aqui (e não na tabela) para não se perder ao trocar de visualização.
+  const [alteracoes, setAlteracoes] = useState<Alteracoes>({});
+  const pendentes = Object.keys(alteracoes).length;
 
   // `?ficha=<id>` abre a ficha direto (links da Visão estratégica).
   const fichaDaUrl = searchParams.get("ficha");
@@ -109,9 +116,10 @@ export function VerAtletasTab() {
         filtroModalidade === "todas" ||
         a.equipe === filtroModalidade ||
         a.equipe === (`fila_${filtroModalidade}` as Equipe);
+      const termo = busca.trim().toLowerCase();
       const matchBusca =
-        a.nome.toLowerCase().includes(busca.toLowerCase()) ||
-        (a.localidade ?? "").toLowerCase().includes(busca.toLowerCase());
+        !termo ||
+        [a.nome, a.localidade, a.empresa, a.email].some((v) => (v ?? "").toLowerCase().includes(termo));
       const matchSituacao =
         filtroSituacao === "todos" ||
         (filtroSituacao === "ativos" && a.ativo) ||
@@ -135,17 +143,27 @@ export function VerAtletasTab() {
   }
 
   function handleExportar() {
+    const hoje = dataIsoLocal();
     exportToExcel(
-      "lista-atletas.xlsx",
+      `atletas-${hoje}.xlsx`,
       "Atletas",
       filtrados.map((a) => ({
         Nome: a.nome,
-        Email: a.email ?? "",
+        "E-mail": a.email ?? "",
+        Empresa: a.empresa ?? "",
+        Localidade: a.localidade ?? "",
+        "Data de nascimento": a.dataNascimento ?? "",
+        Idade: idadeEm(a.dataNascimento, hoje) ?? "",
+        Sexo: a.sexo && a.sexo !== "Outro" ? SEXO_TEXTO[a.sexo] : "",
         Equipe: equipeLabel[a.equipe],
+        Situação: isWaitlisted(a.equipe) ? "Na fila" : a.ativo ? "Ativo" : "Inativo",
+        "Ano de entrada": a.anoEntrada ?? "",
+        "Na equipe desde": a.entrouNaEquipeEm ?? "",
+        "Acesso ao portal": a.authUid ? "Com login" : "Sem login",
         Pontos: a.pontuacaoTotal,
-        "KM total": resumos[a.id]?.km ?? 0,
-        Eventos: resumos[a.id]?.eventos ?? 0,
-        Status: a.ativo ? "Ativo" : "Inativo",
+        "Km total": Math.round((resumos[a.id]?.km ?? 0) * 10) / 10,
+        Participações: resumos[a.id]?.eventos ?? 0,
+        "Última atividade": resumos[a.id]?.ultimo ?? "",
       })),
     );
   }
@@ -172,7 +190,11 @@ export function VerAtletasTab() {
         <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-bold text-text">Lista de atletas</p>
-            <p className="text-xs text-text-light">Clique num atleta para abrir a ficha completa.</p>
+            <p className="text-xs text-text-light">
+              {visualizacao === "tabela"
+                ? "Corrija nome, e-mail, empresa, localidade, nascimento, sexo e ano de entrada direto nas células."
+                : "Clique num atleta para abrir a ficha completa."}
+            </p>
           </div>
           <div className="flex items-center gap-2">
           <Button variant="secondary" size="sm" onClick={handleExportar} disabled={filtrados.length === 0}>
@@ -204,6 +226,22 @@ export function VerAtletasTab() {
               <List className="size-3.5" />
               Lista
             </button>
+            <button
+              onClick={() => setVisualizacao("tabela")}
+              title="Corrigir os cadastros direto na tabela, como numa planilha"
+              className={cn(
+                "flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-xs font-medium transition-colors",
+                visualizacao === "tabela"
+                  ? "bg-bg-card font-semibold text-primary shadow-sm"
+                  : "text-text-light",
+              )}
+            >
+              <Table2 className="size-3.5" />
+              Editar em tabela
+              {pendentes && visualizacao !== "tabela" ? (
+                <span className="rounded-full bg-accent px-1.5 text-[10px] font-bold leading-4 text-on-accent">{pendentes}</span>
+              ) : null}
+            </button>
           </div>
           </div>
         </div>
@@ -216,7 +254,7 @@ export function VerAtletasTab() {
               <input
                 value={busca}
                 onChange={(e) => setBusca(e.target.value)}
-                placeholder="Nome, cidade ou equipe…"
+                placeholder="Nome, e-mail, empresa ou cidade…"
                 className="h-full w-full bg-transparent text-sm text-text placeholder:text-text-muted outline-none"
               />
             </div>
@@ -256,6 +294,14 @@ export function VerAtletasTab() {
             description="Cadastre atletas ou ajuste os filtros para ver resultados."
           />
         </Card>
+      ) : visualizacao === "tabela" ? (
+        <AtletasPlanilha
+          linhas={filtrados}
+          todos={atletas}
+          alteracoes={alteracoes}
+          setAlteracoes={setAlteracoes}
+          onAbrirFicha={setFichaAberta}
+        />
       ) : visualizacao === "cards" ? (
         // Uma linha por atleta (no celular, uma lista só): tocar abre a ficha; o resto fica no "⋯".
         <Card padding="none" className="overflow-hidden sm:border-0 sm:bg-transparent sm:shadow-none">
