@@ -1,58 +1,42 @@
 "use client";
 
-import { Fragment, useMemo } from "react";
-import { Download, Sparkles, TriangleAlert, X } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { ChevronDown, Download, Sparkles, TriangleAlert, X } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { formatNumero } from "@/lib/format";
 import { exportToExcel } from "@/lib/excel";
 import type { TrimestreSimples } from "@/lib/analises/config";
 import type { DadosAnalise } from "@/lib/analises/motor";
-import { calcularQuadro, type ColunaDoQuadro, type PedidoDeRelatorio, type QuadroCalculado } from "@/lib/analises/relatorio";
+import { calcularQuadro, type PedidoDeRelatorio, type QuadroCalculado } from "@/lib/analises/relatorio";
+import { BarrasDeitadas, Calor, Cartoes, ColunasOuLinha, Dispersao, formatar, Podio, Rosca } from "./GraficosDoRelatorio";
 import { Card } from "@/components/ui/Card";
 
-function formatar(c: ColunaDoQuadro, valor: number | null | undefined) {
-  if (valor == null) return "—";
-  // Sinal de menos tipográfico (−), e + na variação que sobe.
-  const sinal = valor < 0 ? "−" : c.papel === "variacao" && valor > 0 ? "+" : "";
-  const v = Math.abs(valor);
-  if (c.unidade === "%") return `${sinal}${formatNumero(v, c.papel === "variacao" ? 1 : c.casas)}${c.papel === "variacao" && c.medida && c.medida === "aderencia" ? " p.p." : "%"}`;
-  if (c.unidade === "km") return `${sinal}${formatNumero(v, c.casas)} km`;
-  if (c.unidade === "pts") return `${sinal}${formatNumero(v, c.casas)} pts`;
-  return `${sinal}${formatNumero(v, c.casas)}`;
-}
-
-/** Barras horizontais da coluna principal (rótulo, barra, valor). */
-function Barras({ q }: { q: QuadroCalculado }) {
-  const col = q.colunas.find((c) => c.id === q.colunaDoGrafico);
-  if (!col) return null;
-  const valores = q.linhas.map((l) => l.valores[col.id] ?? 0);
-  const maior = Math.max(...valores.map(Math.abs), 0);
-  if (!maior) return null;
-  return (
-    <figure className="flex flex-col gap-1.5" aria-label={`Gráfico de ${col.rotulo}`}>
-      {q.linhas.map((l, i) => {
-        const novoGrupo = l.grupo && l.grupo !== q.linhas[i - 1]?.grupo;
-        return (
-          <Fragment key={l.chave}>
-            {novoGrupo ? <p className={cn("text-xs font-bold uppercase tracking-wide text-text-light", i > 0 && "mt-2")}>{l.grupo}</p> : null}
-            <div className="grid grid-cols-[minmax(0,11rem)_1fr_auto] items-center gap-2 text-sm">
-              <span className="truncate text-text" title={l.rotulo}>
-                {l.posicao ? <span className="mr-1 font-semibold tabular-nums text-text-light">{l.posicao}º</span> : null}
-                {l.rotulo}
-              </span>
-              <span className="h-5 overflow-hidden rounded-[var(--radius-sm)] bg-bg-inset">
-                <span className="block h-full rounded-[var(--radius-sm)] bg-primary" style={{ width: `${(Math.abs(valores[i]) / maior) * 100}%` }} />
-              </span>
-              <span className="min-w-14 text-right font-semibold tabular-nums text-text">{formatar(col, l.valores[col.id])}</span>
-            </div>
-          </Fragment>
-        );
-      })}
-    </figure>
-  );
+/** O gráfico do quadro, conforme o visual. */
+function Visual({ q }: { q: QuadroCalculado }) {
+  switch (q.visual) {
+    case "cartoes":
+      return <Cartoes cartoes={q.cartoes} />;
+    case "barras":
+      return <BarrasDeitadas q={q} />;
+    case "colunas":
+    case "empilhadas":
+    case "linha":
+      return <ColunasOuLinha q={q} tipo={q.visual} />;
+    case "rosca":
+      return <Rosca q={q} />;
+    case "podio":
+      return <Podio q={q} />;
+    case "calor":
+      return <Calor q={q} />;
+    case "dispersao":
+      return <Dispersao q={q} />;
+    default:
+      return null;
+  }
 }
 
 function Quadro({ q, indice }: { q: QuadroCalculado; indice: number }) {
+  const [tabelaAberta, setTabelaAberta] = useState(q.mostrarTabela);
+  const soTabela = q.visual === "tabela";
   const rotuloLinha = q.linhasPor === "atleta" ? "Atleta" : q.linhasPor === "mes" ? "Mês" : q.linhasPor === "equipe" ? "Equipe" : "";
   async function baixar() {
     const linhas = q.linhas.map((l) => ({
@@ -64,7 +48,7 @@ function Quadro({ q, indice }: { q: QuadroCalculado; indice: number }) {
     await exportToExcel(`${q.titulo.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "quadro"}.xlsx`, q.titulo.slice(0, 30) || "Quadro", linhas);
   }
   return (
-    <Card className="flex flex-col gap-4 p-4 sm:p-5">
+    <Card className={cn("flex min-w-0 flex-col gap-4 p-4 sm:p-5", q.largura === "inteira" && "lg:col-span-2")}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-bold text-text [text-wrap:balance]">
@@ -83,9 +67,10 @@ function Quadro({ q, indice }: { q: QuadroCalculado; indice: number }) {
           </button>
         ) : null}
       </header>
-      {q.notas.length ? (
+      {q.nota ? <p className="-mt-2 text-sm text-text-secondary [text-wrap:pretty]">{q.nota}</p> : null}
+      {q.notas.length || q.trocaDeVisual ? (
         <ul className="flex flex-col gap-1">
-          {q.notas.map((n) => (
+          {[...q.notas, ...(q.trocaDeVisual ? [q.trocaDeVisual] : [])].map((n) => (
             <li key={n} className="flex items-start gap-1.5 text-sm text-warning">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               {n}
@@ -93,11 +78,18 @@ function Quadro({ q, indice }: { q: QuadroCalculado; indice: number }) {
           ))}
         </ul>
       ) : null}
-      {q.linhas.length === 0 ? (
+      {q.linhas.length === 0 && q.visual !== "cartoes" ? (
         <p className="rounded-[var(--radius)] bg-bg-inset/60 px-4 py-6 text-center text-sm text-text-light">Ninguém se encaixa no que foi pedido neste período.</p>
       ) : (
         <>
-          {q.grafico === "barras" ? <Barras q={q} /> : null}
+          <Visual q={q} />
+          {!soTabela && q.linhas.length ? (
+            <button type="button" onClick={() => setTabelaAberta((v) => !v)} aria-expanded={tabelaAberta} className="inline-flex items-center gap-1 self-start text-xs font-semibold text-primary hover:underline">
+              <ChevronDown className={cn("size-3.5 transition-transform", tabelaAberta && "rotate-180")} aria-hidden="true" />
+              {tabelaAberta ? "Esconder a tabela" : "Ver a tabela"}
+            </button>
+          ) : null}
+          {soTabela || tabelaAberta ? (
           <div className="-mx-4 overflow-x-auto sm:mx-0">
             <table className="w-full min-w-max border-collapse text-sm">
               <thead>
@@ -154,6 +146,7 @@ function Quadro({ q, indice }: { q: QuadroCalculado; indice: number }) {
               ) : null}
             </table>
           </div>
+          ) : null}
           <p className="text-xs text-text-muted">
             {q.linhas.length} {q.linhas.length === 1 ? "linha" : "linhas"} · {q.atletasNoFiltro} atletas no filtro
           </p>
@@ -199,7 +192,15 @@ export function RelatorioDaIA({
           Fechar
         </button>
       </div>
-      {quadros ? quadros.map((q, i) => <Quadro key={`${i}-${q.titulo}`} q={q} indice={i} />) : <p className="text-sm text-text-light">Carregando os dados dos atletas…</p>}
+      {quadros ? (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {quadros.map((q, i) => (
+            <Quadro key={`${i}-${q.titulo}`} q={q} indice={i} />
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-text-light">Carregando os dados dos atletas…</p>
+      )}
     </section>
   );
 }

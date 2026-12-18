@@ -187,3 +187,84 @@ test("pergunta simples continua abrindo no construtor", () => {
   assert.equal(e.equipe, "bicicleta");
   assert.equal(e.minimo, 80);
 });
+
+// ---------- visuais ----------
+
+const periodo = { periodo: "personalizado" as const, de: "2026-05-01", ate: "2026-09-30" };
+const montar = (q: Record<string, unknown>) => {
+  const p = lerPedidoDeRelatorio({ respondivel: true, titulo: "t", entendimento: "e", quadros: [{ titulo: "q", ...periodo, ...q }] });
+  assert.ok(p, "pedido válido");
+  return calcularQuadro(p.quadros[0], dados, ctx);
+};
+
+test("lê visual, largura, nota e mostrarTabela; ignora visual inventado", () => {
+  const p = lerPedidoDeRelatorio({
+    respondivel: true,
+    titulo: "t",
+    entendimento: "e",
+    quadros: [
+      { titulo: "a", ...periodo, linhas: "equipe", visual: "rosca", largura: "metade", nota: "Leia assim.", mostrarTabela: false, medidas: [{ id: "km", medida: "km" }] },
+      { titulo: "b", ...periodo, linhas: "equipe", visual: "pizza3d", largura: "gigante", medidas: [{ id: "t", medida: "treinos" }] },
+    ],
+  });
+  assert.ok(p);
+  const [a, b] = p.quadros;
+  assert.equal(a.visual, "rosca");
+  assert.equal(a.largura, "metade");
+  assert.equal(a.nota, "Leia assim.");
+  assert.equal(a.mostrarTabela, false);
+  assert.notEqual(b.visual, "pizza3d");
+  assert.notEqual(b.largura, "gigante");
+});
+
+test("cartões: um por medida com o total do período, mais a contagem", () => {
+  const r = montar({ linhas: "equipe", visual: "cartoes", medidas: [{ id: "t", medida: "treinos" }, { id: "km", medida: "km" }] });
+  assert.equal(r.visual, "cartoes");
+  const treinos = r.cartoes.find((c) => c.id === "t");
+  assert.ok(treinos);
+  const somaDasLinhas = r.linhas.reduce((t, l) => t + (l.valores.t ?? 0), 0);
+  assert.equal(treinos.valor, somaDasLinhas);
+  assert.ok(r.cartoes.length >= 2);
+});
+
+test("visual que não cabe nos dados volta para um que cabe, com aviso", () => {
+  const disp = montar({ linhas: "atleta", visual: "dispersao", medidas: [{ id: "t", medida: "treinos" }] });
+  assert.notEqual(disp.visual, "dispersao");
+  assert.ok(disp.trocaDeVisual);
+  const calor = montar({ linhas: "atleta", visual: "calor", medidas: [{ id: "t", medida: "treinos" }] });
+  assert.notEqual(calor.visual, "calor");
+  const emp = montar({ linhas: "mes", visual: "empilhadas", medidas: [{ id: "t", medida: "treinos" }] });
+  assert.notEqual(emp.visual, "empilhadas");
+});
+
+test("visual que cabe é mantido, com as séries do cruzamento", () => {
+  const calor = montar({ linhas: "atleta", colunasPor: "mes", visual: "calor", medidas: [{ id: "t", medida: "treinos" }] });
+  assert.equal(calor.visual, "calor");
+  assert.equal(calor.series.length, 5);
+  const disp = montar({ linhas: "atleta", visual: "dispersao", medidas: [{ id: "t", medida: "treinos" }, { id: "km", medida: "km" }] });
+  assert.equal(disp.visual, "dispersao");
+  assert.equal(disp.trocaDeVisual, null);
+});
+
+test("acumulado soma em ordem e posição numera o ranking", () => {
+  const r = montar({
+    linhas: "mes",
+    visual: "linha",
+    medidas: [{ id: "t", medida: "treinos" }],
+    calculos: [{ id: "ac", rotulo: "Acumulado", conta: "acumulado", a: "t" }],
+  });
+  let soma = 0;
+  for (const l of r.linhas) {
+    soma += l.valores.t ?? 0;
+    assert.equal(l.valores.ac, soma);
+  }
+  const rk = montar({
+    linhas: "atleta",
+    visual: "barras",
+    ordenarPor: "t",
+    medidas: [{ id: "t", medida: "treinos" }],
+    calculos: [{ id: "pos", rotulo: "Posição", conta: "posicao", a: "t" }],
+  });
+  assert.equal(rk.linhas[0].valores.pos, 1);
+  assert.ok((rk.linhas[0].valores.t ?? 0) >= (rk.linhas[1].valores.t ?? 0));
+});
