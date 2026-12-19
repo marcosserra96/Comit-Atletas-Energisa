@@ -3,6 +3,8 @@
 import { Bell, BellOff, BellRing, Clock3, LogOut, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { usePush } from "@/lib/push/cliente";
+import { modalidadeLabel } from "@/lib/labels";
+import type { Modalidade } from "@/lib/types";
 
 /**
  * Aviso de "acesso liberado" na tela de espera: quem ativa recebe uma
@@ -62,17 +64,29 @@ function AvisarQuandoLiberar() {
   );
 }
 
-export function PendingScreen({ onLogout }: { onLogout: () => void }) {
+export function PendingScreen({ onLogout, fila }: { onLogout: () => void; fila?: Modalidade }) {
   return (
     <div className="flex min-h-screen flex-1 items-center justify-center bg-bg px-6">
       <div className="w-full max-w-sm rounded-3xl border border-border/60 bg-bg-card p-9 text-center shadow-xl">
         <span className="mx-auto mb-5 flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
           <Clock3 className="size-6" />
         </span>
-        <h1 className="mb-2 text-lg font-bold text-text">Acesso em análise</h1>
-        <p className="mb-6 text-sm leading-relaxed text-text-light">
-          Seu cadastro foi enviado para o Comitê. Quando o acesso for liberado, é só entrar por aqui com o mesmo e-mail e senha.
-        </p>
+        {fila ? (
+          <>
+            <h1 className="mb-2 text-lg font-bold text-text">Pedido para a fila enviado</h1>
+            <p className="mb-6 text-sm leading-relaxed text-text-light [text-wrap:pretty]">
+              O Comitê vai conferir seu pedido para a fila de espera da {modalidadeLabel[fila]}. Depois disso, é só entrar por aqui com o mesmo e-mail e senha
+              para ver sua posição na fila.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="mb-2 text-lg font-bold text-text">Acesso em análise</h1>
+            <p className="mb-6 text-sm leading-relaxed text-text-light">
+              Seu cadastro foi enviado para o Comitê. Quando o acesso for liberado, é só entrar por aqui com o mesmo e-mail e senha.
+            </p>
+          </>
+        )}
         <AvisarQuandoLiberar />
         <Button variant="secondary" className="w-full" onClick={onLogout}>
           <LogOut className="size-4" />

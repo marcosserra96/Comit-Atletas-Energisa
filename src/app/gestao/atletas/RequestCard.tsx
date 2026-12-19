@@ -11,7 +11,7 @@ import {
   serverTimestamp,
   writeBatch,
 } from "firebase/firestore";
-import { AlertTriangle, Mail, Clock, Link2, UserPlus } from "lucide-react";
+import { AlertTriangle, Mail, Clock, Link2, UserPlus, Phone, Building2, MapPin, Sparkles } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { atletaPublicoRef } from "@/lib/publicAthletes";
 import { useActiveSession } from "@/lib/session/SessionProvider";
@@ -22,7 +22,9 @@ import { Select } from "@/components/ui/Select";
 import { addAuditToBatch } from "@/lib/audit";
 import { apiAutenticada } from "@/lib/apiCliente";
 import { formatRelativeTime } from "@/lib/format";
-import { roleLabel } from "@/lib/labels";
+import { isWaitlisted, modalidadeLabel, roleLabel } from "@/lib/labels";
+import { dadosAtletaPublico } from "@/lib/athleteVisibility";
+import { digitosDoTelefone } from "@/lib/pedidoDeAcesso";
 import { RejectRequestModal } from "./RejectRequestModal";
 import { SeletorDeCadastro } from "@/components/atletas/SeletorDeCadastro";
 import { sugerirPorNome } from "@/lib/semelhancaNome";
@@ -57,7 +59,6 @@ export function RequestCard({
   // Sem escolha do comitê, o caminho segue os dados: os cadastros chegam depois do pedido,
   // e decidir só na primeira renderização deixava o cartão preso em "Criar novo perfil".
   const [caminhoEscolhido, setCaminho] = useState<Caminho | null>(null);
-  const caminho: Caminho = caminhoEscolhido ?? (atletasSemVinculo.length > 0 ? "vincular" : "criar");
   // Nome praticamente igual e sem empate: já vem marcado (o comitê confirma ao vincular).
   const [atletaSelecionado, setAtletaSelecionado] = useState(() => {
     const [primeira, segunda] = sugerirPorNome(solicitacao, atletasSemVinculo, (a) => a.nome, 2);
@@ -65,6 +66,11 @@ export function RequestCard({
       ? primeira.item.id
       : "";
   });
+  // Pedido da fila de espera: quem pede ainda não é do programa, então o normal é criar
+  // (só sugere vincular se já houver um cadastro com o mesmo nome, ex.: o comitê já pôs na fila).
+  const filaModalidade = solicitacao.tipo === "fila" ? (solicitacao.modalidade ?? "corrida") : null;
+  const caminhoPadrao: Caminho = filaModalidade ? (atletaSelecionado ? "vincular" : "criar") : atletasSemVinculo.length > 0 ? "vincular" : "criar";
+  const caminho: Caminho = caminhoEscolhido ?? caminhoPadrao;
   // Incluir quem já tem login: a pessoa quer passar a entrar com outro e-mail.
   const [substituir, setSubstituir] = useState(false);
   const opcoes = substituir ? [...atletasSemVinculo, ...atletasComLogin] : atletasSemVinculo;
@@ -108,14 +114,20 @@ export function RequestCard({
           });
         }
       }
+      // Quem está na fila de espera continua fora do programa (e do ranking) até ser chamado.
+      const naFila = selecionado ? isWaitlisted(selecionado.equipe) : false;
       batch.update(doc(db, "atletas", atletaSelecionado), {
         authUid: solicitacao.uid,
         email: solicitacao.email,
         role: roleEscolhida,
-        ativo: true,
+        ...(naFila ? {} : { ativo: true }),
+        // Contato do pedido da fila completa o que faltava no cadastro (sem sobrescrever).
+        ...(selecionado && !selecionado.telefone && solicitacao.telefone ? { telefone: solicitacao.telefone } : {}),
+        ...(selecionado && !selecionado.empresa && solicitacao.empresa ? { empresa: solicitacao.empresa } : {}),
+        ...(selecionado && !selecionado.localidade && solicitacao.localidade ? { localidade: solicitacao.localidade } : {}),
         atualizadoEm: serverTimestamp(),
       });
-      batch.set(atletaPublicoRef(atletaSelecionado), { ativo: true }, { merge: true });
+      if (!naFila) batch.set(atletaPublicoRef(atletaSelecionado), { ativo: true }, { merge: true });
       batch.set(doc(db, "usuarios", solicitacao.uid), {
         uid: solicitacao.uid,
         role: roleEscolhida,
@@ -145,7 +157,7 @@ export function RequestCard({
       await batch.commit();
       avisarLiberacao(solicitacao.uid);
       // Liberar o acesso também reativa o cadastro: entra no ranking publicado agora.
-      void atualizarRankingAutomaticamente([atletaSelecionado], "acesso_liberado");
+      if (!naFila) void atualizarRankingAutomaticamente([atletaSelecionado], "acesso_liberado");
       show(
         "success",
         loginAntigo
@@ -168,6 +180,30 @@ export function RequestCard({
     try {
       const novoAtleta = doc(collection(db, "atletas"));
       const batch = writeBatch(db);
+      if (filaModalidade) {
+        // Entra no fim da fila de espera da modalidade pedida (fora do ranking até ser chamado).
+        const cadastro = {
+          id: novoAtleta.id,
+          nome: solicitacao.nome,
+          email: solicitacao.email,
+          role: "atleta" as const,
+          equipe: filaModalidade === "bicicleta" ? ("fila_bicicleta" as const) : ("fila_corrida" as const),
+          ativo: false,
+          visivelNasListas: true,
+          ordemFila: Date.now(),
+          empresa: solicitacao.empresa ?? null,
+          localidade: solicitacao.localidade ?? null,
+          telefone: solicitacao.telefone ?? null,
+          sexo: "Outro" as const,
+          pontuacaoTotal: 0,
+          authUid: solicitacao.uid,
+          criadoEm: serverTimestamp(),
+          atualizadoEm: serverTimestamp(),
+          criadoPor: adminUid,
+        };
+        batch.set(novoAtleta, cadastro);
+        batch.set(atletaPublicoRef(novoAtleta.id), dadosAtletaPublico(cadastro));
+      } else {
       batch.set(novoAtleta, {
         id: novoAtleta.id,
         nome: solicitacao.nome,
@@ -193,9 +229,10 @@ export function RequestCard({
           pontuacaoTotal: 0,
         },
       );
+      }
       batch.set(doc(db, "usuarios", solicitacao.uid), {
         uid: solicitacao.uid,
-        role: roleEscolhida,
+        role: filaModalidade ? "atleta" : roleEscolhida,
         atletaId: novoAtleta.id,
         criadoEm: serverTimestamp(),
       });
@@ -211,13 +248,18 @@ export function RequestCard({
         acao: "criar_perfil_acesso",
         entidade: "atletas",
         entidadeId: novoAtleta.id,
-        dados: { solicitacaoUid: solicitacao.uid, role: roleEscolhida },
+        dados: { solicitacaoUid: solicitacao.uid, role: filaModalidade ? "atleta" : roleEscolhida, ...(filaModalidade ? { fila: filaModalidade } : {}) },
         criadoPor: adminUid,
         criadoPorNome: adminAtleta.nome,
       });
       await batch.commit();
       avisarLiberacao(solicitacao.uid);
-      show("success", `Perfil de ${roleEscolhida} criado para ${primeiroNome}.`);
+      show(
+        "success",
+        filaModalidade
+          ? `${primeiroNome} entrou no fim da fila de espera de ${modalidadeLabel[filaModalidade]}. A ordem pode ser ajustada em Equipes.`
+          : `Perfil de ${roleEscolhida} criado para ${primeiroNome}.`,
+      );
     } catch {
       show("error", "Não foi possível criar o perfil agora. Tente novamente.");
     } finally {
@@ -271,6 +313,46 @@ export function RequestCard({
         </div>
       </div>
 
+      {filaModalidade ? (
+        <div className="flex flex-col gap-2 rounded-[var(--radius)] border border-secondary/25 bg-secondary/5 p-3 text-sm">
+          <p className="flex items-center gap-1.5 font-semibold text-text">
+            <Sparkles className="size-4 text-secondary" aria-hidden="true" />
+            Quer entrar na fila de espera · {modalidadeLabel[filaModalidade]}
+          </p>
+          <ul className="flex flex-col gap-1 text-xs text-text-secondary">
+            {solicitacao.telefone ? (
+              <li className="flex flex-wrap items-center gap-1.5">
+                <Phone className="size-3.5 text-text-muted" aria-hidden="true" />
+                <a href={`tel:+55${digitosDoTelefone(solicitacao.telefone)}`} className="font-medium text-text hover:underline">
+                  {solicitacao.telefone}
+                </a>
+                <span className="text-text-muted">·</span>
+                <a
+                  href={`https://wa.me/55${digitosDoTelefone(solicitacao.telefone)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold text-primary hover:underline"
+                >
+                  WhatsApp
+                </a>
+              </li>
+            ) : null}
+            {solicitacao.empresa ? (
+              <li className="flex items-center gap-1.5">
+                <Building2 className="size-3.5 text-text-muted" aria-hidden="true" />
+                {solicitacao.empresa}
+              </li>
+            ) : null}
+            {solicitacao.localidade ? (
+              <li className="flex items-center gap-1.5">
+                <MapPin className="size-3.5 text-text-muted" aria-hidden="true" />
+                {solicitacao.localidade}
+              </li>
+            ) : null}
+          </ul>
+        </div>
+      ) : null}
+
       <div className="flex gap-2 rounded-[var(--radius)] bg-bg p-1">
         <button
           type="button"
@@ -291,7 +373,7 @@ export function RequestCard({
           }`}
         >
           <UserPlus className="size-3.5" />
-          Criar novo perfil
+          {filaModalidade ? "Colocar na fila" : "Criar novo perfil"}
         </button>
       </div>
 
@@ -354,6 +436,10 @@ export function RequestCard({
             </div>
           </div>
         )
+      ) : filaModalidade ? (
+        <p className="text-xs text-text-light [text-wrap:pretty]">
+          Cria o cadastro com login e coloca no fim da fila de espera de {modalidadeLabel[filaModalidade]}. Fica fora do ranking até ser chamado.
+        </p>
       ) : (
         <div className="flex flex-col gap-2">
         <Select
@@ -398,7 +484,9 @@ export function RequestCard({
                 ? "Trocar o e-mail de acesso"
                 : `Vincular a ${selecionado.nome.split(" ").slice(0, 2).join(" ")}`
               : "Escolha o cadastro"
-            : "Criar perfil"}
+            : filaModalidade
+              ? `Colocar na fila de ${modalidadeLabel[filaModalidade]}`
+              : "Criar perfil"}
         </Button>
       </div>
 
