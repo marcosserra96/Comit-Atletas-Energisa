@@ -10,6 +10,7 @@ import { useActiveSession } from "@/lib/session/SessionProvider";
 import { useToast } from "@/components/ui/Toast";
 import { TextField } from "@/components/ui/TextField";
 import { formatarTelefone } from "@/lib/pedidoDeAcesso";
+import { useEmpresasDoGrupo } from "@/lib/useEmpresasDoGrupo";
 import { Select } from "@/components/ui/Select";
 import { Button } from "@/components/ui/Button";
 import { ConfirmarPerigoModal } from "@/components/ui/ConfirmarPerigoModal";
@@ -33,6 +34,7 @@ export function FichaCadastroTab({ atleta, onSaved }: { atleta: AtletaDoc; onSav
   const [dataNascimento, setDataNascimento] = useState(atleta.dataNascimento ?? "");
   const [localidade, setLocalidade] = useState(atleta.localidade ?? "");
   const [empresa, setEmpresa] = useState(atleta.empresa ?? "");
+  const empresasDoGrupo = useEmpresasDoGrupo();
   const [telefone, setTelefone] = useState(atleta.telefone ?? "");
   const [anoEntrada, setAnoEntrada] = useState(atleta.anoEntrada ? String(atleta.anoEntrada) : "");
   const [equipe, setEquipe] = useState<Equipe>(atleta.equipe);
@@ -161,7 +163,12 @@ export function FichaCadastroTab({ atleta, onSaved }: { atleta: AtletaDoc; onSav
               <option value="Outro">Prefiro não informar</option>
             </Select>
           </div>
-          <TextField label="Empresa" value={empresa} onChange={(e) => setEmpresa(e.target.value)} />
+          <TextField label="Empresa" value={empresa} onChange={(e) => setEmpresa(e.target.value)} list="empresas-do-grupo-ficha" autoComplete="off" />
+          <datalist id="empresas-do-grupo-ficha">
+            {empresasDoGrupo.map((e) => (
+              <option key={e} value={e} />
+            ))}
+          </datalist>
           <TextField
             label="Telefone / WhatsApp"
             type="tel"

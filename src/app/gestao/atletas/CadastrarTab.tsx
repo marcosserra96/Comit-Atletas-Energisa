@@ -1,5 +1,6 @@
 "use client";
 
+import { useEmpresasDoGrupo } from "@/lib/useEmpresasDoGrupo";
 import { dataIsoLocal } from "@/lib/date";
 import { FormEvent, useState } from "react";
 import { collection, doc, serverTimestamp, writeBatch } from "firebase/firestore";
@@ -26,6 +27,7 @@ export function CadastrarTab() {
   const [sexo, setSexo] = useState<"M" | "F" | "Outro">("Outro");
   const [localidade, setLocalidade] = useState("");
   const [empresa, setEmpresa] = useState("");
+  const empresasDoGrupo = useEmpresasDoGrupo();
   const [anoEntrada, setAnoEntrada] = useState(String(new Date().getFullYear()));
   const [equipe, setEquipe] = useState<Equipe>("corrida");
   const [loading, setLoading] = useState(false);
@@ -151,10 +153,17 @@ export function CadastrarTab() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField
               label="Empresa"
-              placeholder="Ex: Energisa Mato Grosso"
+              placeholder="Ex: Energisa MG"
               value={empresa}
               onChange={(e) => setEmpresa(e.target.value)}
+              list="empresas-do-grupo-cadastro"
+              autoComplete="off"
             />
+            <datalist id="empresas-do-grupo-cadastro">
+              {empresasDoGrupo.map((e) => (
+                <option key={e} value={e} />
+              ))}
+            </datalist>
             <TextField
               label="Localidade / Polo"
               placeholder="Ex: Sede, João Pessoa…"

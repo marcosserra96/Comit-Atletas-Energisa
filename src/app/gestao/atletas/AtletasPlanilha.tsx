@@ -27,6 +27,8 @@ import {
   type CampoEditavel,
 } from "@/lib/atletasPlanilha";
 import type { AtletaDoc } from "@/lib/types";
+import { useEmpresasDoGrupo } from "@/lib/useEmpresasDoGrupo";
+import { encontrarEmpresa } from "@/lib/empresasDoGrupo";
 
 /** Operações por lote do Firestore (cada atleta usa até 3: cadastro, público e auditoria). */
 const ATLETAS_POR_LOTE = 150;
@@ -59,7 +61,15 @@ export function AtletasPlanilha({ linhas, todos, alteracoes, setAlteracoes, onAb
 
   const resumo = useMemo(() => resumirAlteracoes(todos, alteracoes, hoje), [todos, alteracoes, hoje]);
   const pendentes = resumo.celulasAlteradas;
-  const sugestoes = useMemo(() => ({ empresa: distintos(todos, "empresa"), localidade: distintos(todos, "localidade") }), [todos]);
+  const empresasDoGrupo = useEmpresasDoGrupo();
+  // A lista do administrador vem primeiro; depois o que já foi digitado nos cadastros.
+  const sugestoes = useMemo(
+    () => ({
+      empresa: [...new Set([...empresasDoGrupo, ...distintos(todos, "empresa").filter((e) => !encontrarEmpresa(e, empresasDoGrupo))])],
+      localidade: distintos(todos, "localidade"),
+    }),
+    [todos, empresasDoGrupo],
+  );
   const ids = useMemo(() => linhas.map((a) => a.id), [linhas]);
 
   // Sair da página com alterações por salvar: o navegador pergunta antes.

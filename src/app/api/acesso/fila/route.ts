@@ -1,5 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { extrasDaFila, lerDadosDaFila } from "@/lib/pedidoDeAcesso";
+import { DOC_EMPRESAS_DO_GRUPO, encontrarEmpresa, normalizarEmpresas } from "@/lib/empresasDoGrupo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +17,13 @@ export async function POST(request: Request) {
     const { decodedToken, db } = await authenticatedFirebaseRequest(request);
     const dados = lerDadosDaFila(await request.json().catch(() => null));
     if (!dados) return Response.json({ error: "Confira modalidade, empresa, cidade e telefone." }, { status: 400 });
+    // Com a lista de empresas configurada, só vale uma empresa dela (na grafia da lista).
+    const empresas = normalizarEmpresas((await db.collection("configuracoes").doc(DOC_EMPRESAS_DO_GRUPO).get()).data()?.lista);
+    if (empresas.length) {
+      const daLista = encontrarEmpresa(dados.empresa, empresas);
+      if (!daLista) return Response.json({ error: "Escolha uma das empresas da lista." }, { status: 400 });
+      dados.empresa = daLista;
+    }
     const email = decodedToken.email?.trim().toLowerCase();
     if (!email) return Response.json({ error: "Conta sem e-mail." }, { status: 400 });
 

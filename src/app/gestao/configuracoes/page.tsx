@@ -15,6 +15,7 @@ import { DiagnosticoTab } from "./DiagnosticoTab";
 import { AuditoriaTab } from "./AuditoriaTab";
 import { TermosProgramaTab } from "./TermosProgramaTab";
 import { PerfisOcultosTab } from "./PerfisOcultosTab";
+import { EmpresasTab } from "./EmpresasTab";
 
 type Tab =
   | "usuarios"
@@ -22,12 +23,13 @@ type Tab =
   | "informativo"
   | "ranking"
   | "termos"
+  | "empresas"
   | "perfis_ocultos"
   | "consistencia"
   | "diagnostico"
   | "auditoria";
 
-const ABAS: Tab[] = ["usuarios", "identidade", "informativo", "ranking", "termos", "perfis_ocultos", "consistencia", "diagnostico", "auditoria"];
+const ABAS: Tab[] = ["usuarios", "identidade", "informativo", "ranking", "termos", "empresas", "perfis_ocultos", "consistencia", "diagnostico", "auditoria"];
 
 /** Conteúdo de cada aba. O TabPanel usa `key={tab}` pra remontar e animar a entrada. */
 function conteudoDaAba(tab: Tab) {
@@ -42,6 +44,8 @@ function conteudoDaAba(tab: Tab) {
       return <RankingVisibilityTab />;
     case "termos":
       return <TermosProgramaTab />;
+    case "empresas":
+      return <EmpresasTab />;
     case "perfis_ocultos":
       return <PerfisOcultosTab />;
     case "consistencia":
@@ -82,6 +86,7 @@ export default function ConfigurarPortalPage() {
           { value: "informativo", label: "Informativo e alertas" },
           { value: "ranking", label: "Ranking e premiação" },
           { value: "termos", label: "Documentos e aceites" },
+          { value: "empresas", label: "Empresas do grupo" },
           { value: "perfis_ocultos", label: "Perfis ocultos" },
           { value: "consistencia", label: "Consistência" },
           { value: "diagnostico", label: "Diagnóstico e dados" },
