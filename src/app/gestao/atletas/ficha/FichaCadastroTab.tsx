@@ -9,6 +9,7 @@ import { atletaPublicoRef } from "@/lib/publicAthletes";
 import { useActiveSession } from "@/lib/session/SessionProvider";
 import { useToast } from "@/components/ui/Toast";
 import { TextField } from "@/components/ui/TextField";
+import { formatarTelefone } from "@/lib/pedidoDeAcesso";
 import { Select } from "@/components/ui/Select";
 import { Button } from "@/components/ui/Button";
 import { ConfirmarPerigoModal } from "@/components/ui/ConfirmarPerigoModal";
@@ -32,6 +33,7 @@ export function FichaCadastroTab({ atleta, onSaved }: { atleta: AtletaDoc; onSav
   const [dataNascimento, setDataNascimento] = useState(atleta.dataNascimento ?? "");
   const [localidade, setLocalidade] = useState(atleta.localidade ?? "");
   const [empresa, setEmpresa] = useState(atleta.empresa ?? "");
+  const [telefone, setTelefone] = useState(atleta.telefone ?? "");
   const [anoEntrada, setAnoEntrada] = useState(atleta.anoEntrada ? String(atleta.anoEntrada) : "");
   const [equipe, setEquipe] = useState<Equipe>(atleta.equipe);
   const [dataTroca, setDataTroca] = useState(dataIsoLocal());
@@ -62,6 +64,7 @@ export function FichaCadastroTab({ atleta, onSaved }: { atleta: AtletaDoc; onSav
         dataNascimento: dataNascimento || null,
         localidade: localidade || null,
         empresa: empresa.trim() || null,
+        telefone: telefone.trim() || null,
         anoEntrada: anoEntrada ? Number(anoEntrada) : null,
         equipe,
         // Só mexe em "ativo" quando a mudança de equipe realmente entra ou sai
@@ -159,6 +162,14 @@ export function FichaCadastroTab({ atleta, onSaved }: { atleta: AtletaDoc; onSav
             </Select>
           </div>
           <TextField label="Empresa" value={empresa} onChange={(e) => setEmpresa(e.target.value)} />
+          <TextField
+            label="Telefone / WhatsApp"
+            type="tel"
+            inputMode="tel"
+            placeholder="(65) 99999-9999"
+            value={telefone}
+            onChange={(e) => setTelefone(formatarTelefone(e.target.value))}
+          />
           <TextField
             label="Localidade / Polo"
             value={localidade}

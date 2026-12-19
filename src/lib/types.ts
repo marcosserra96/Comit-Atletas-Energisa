@@ -25,6 +25,8 @@ export interface AtletaDoc {
   localidade?: string;
   /** Empresa do grupo em que o atleta trabalha (texto livre, com sugestões). */
   empresa?: string;
+  /** Telefone/WhatsApp para o comitê chamar (vem do pedido da fila de espera). */
+  telefone?: string;
   anoEntrada?: number;
   role: Role | null;
   equipe: Equipe;
@@ -79,6 +81,12 @@ export interface SolicitacaoAcessoDoc {
   nome: string;
   email: string;
   status: SolicitacaoStatus;
+  /** "fila": quem ainda não é do programa e quer entrar na fila de espera. Sem o campo: atleta pedindo login. */
+  tipo?: "acesso" | "fila";
+  modalidade?: Modalidade;
+  empresa?: string;
+  localidade?: string;
+  telefone?: string;
   motivoRecusa?: string;
   criadoEm: unknown;
   atualizadoEm?: unknown;

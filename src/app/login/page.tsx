@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -8,11 +8,19 @@ import {
   Mail,
   Lock,
   User,
-  UserPlus,
-  TrendingUp,
+    TrendingUp,
   Trophy,
   CalendarCheck,
   ArrowRight,
+  ArrowLeft,
+  BadgeCheck,
+  Bike,
+  Building2,
+  ChevronRight,
+  Footprints,
+  MapPin,
+  Phone,
+  Sparkles,
 } from "lucide-react";
 import {
   createUserWithEmailAndPassword,
@@ -33,8 +41,19 @@ import { homeForRole } from "@/lib/session/routing";
 import { lerVoltarPara } from "@/lib/session/voltarPara";
 import { souTambemAtleta } from "@/lib/session/dualRole";
 import { ForgotPasswordModal } from "./ForgotPasswordModal";
+import { apiAutenticada } from "@/lib/apiCliente";
+import { cn } from "@/lib/cn";
+import {
+  formatarTelefone,
+  prepararPedido,
+  validarDadosDaFila,
+  type DadosDaFila,
+  type ErrosDaFila,
+} from "@/lib/pedidoDeAcesso";
+import type { Modalidade } from "@/lib/types";
 
-type Mode = "login" | "solicitar";
+/** login: entrar · acesso: já é atleta e quer o login · fila: quer participar do programa. */
+type Mode = "login" | "acesso" | "fila";
 
 const features = [
   { icon: TrendingUp, text: "Acompanhe seu desempenho e evolução" },
@@ -59,6 +78,18 @@ export default function LoginPage() {
   const [regNome, setRegNome] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
+  const [fila, setFila] = useState<Omit<DadosDaFila, "modalidade"> & { modalidade: Modalidade | null }>({
+    modalidade: null,
+    empresa: "",
+    localidade: "",
+    telefone: "",
+  });
+  const [errosFila, setErrosFila] = useState<ErrosDaFila>({});
+
+  function mudarFila<K extends keyof typeof fila>(campo: K, valor: (typeof fila)[K]) {
+    setFila((atual) => ({ ...atual, [campo]: valor }));
+    if (errosFila[campo]) setErrosFila((atual) => ({ ...atual, [campo]: undefined }));
+  }
 
   useEffect(() => {
     if (session.status !== "active") return;
@@ -89,6 +120,7 @@ export default function LoginPage() {
     setLoading(false);
     setLoginError("");
     setRegisterError("");
+    setErrosFila({});
   }
 
   async function handleLogin(e: FormEvent) {
@@ -108,28 +140,40 @@ export default function LoginPage() {
     }
   }
 
+  /** Cria a conta e o pedido. Na fila, a conta só é criada com o formulário completo. */
   async function handleRegister(e: FormEvent) {
     e.preventDefault();
     setRegisterError("");
+    const ehFila = mode === "fila";
+    let dadosFila: DadosDaFila | null = null;
+    if (ehFila) {
+      const erros = validarDadosDaFila({ ...fila, modalidade: fila.modalidade ?? undefined });
+      setErrosFila(erros);
+      if (Object.keys(erros).length || !fila.modalidade) return;
+      dadosFila = { ...fila, modalidade: fila.modalidade };
+    }
     setLoading(true);
+    const email = regEmail.trim().toLowerCase();
+    const nome = regNome.trim();
     try {
-      const credential = await createUserWithEmailAndPassword(
-        auth,
-        regEmail.trim().toLowerCase(),
-        regPassword,
-      );
-      await updateProfile(credential.user, { displayName: regNome.trim() });
+      prepararPedido(email, nome);
+      const credential = await createUserWithEmailAndPassword(auth, email, regPassword);
+      await updateProfile(credential.user, { displayName: nome });
       try {
-        await criarSolicitacaoSeNecessario(credential.user, regNome.trim());
-        show(
-          "success",
-          "Cadastro enviado para o Comitê. Entraremos em contato após a liberação.",
-        );
+        await criarSolicitacaoSeNecessario(credential.user, nome);
       } catch {
-        show(
-          "info",
-          "Sua conta foi criada. O Comitê fará a inclusão na lista de aprovação.",
-        );
+        // A sessão também abre o pedido; segue para os dados da fila.
+      }
+      if (dadosFila) {
+        const enviar = () => apiAutenticada("/api/acesso/fila", { method: "POST", body: JSON.stringify(dadosFila) });
+        try {
+          await enviar().catch(enviar);
+          show("success", "Pedido enviado. O Comitê confere e coloca você na fila de espera.");
+        } catch {
+          show("info", "Sua conta foi criada, mas a modalidade e o contato não chegaram. O Comitê vai falar com você pelo e-mail.");
+        }
+      } else {
+        show("success", "Pedido enviado ao Comitê. Você recebe o acesso assim que ele for liberado.");
       }
     } catch (error) {
       setRegisterError(mapFirebaseError(firebaseErrorCode(error)));
@@ -285,32 +329,51 @@ export default function LoginPage() {
                   </form>
 
                   <div className="mt-6 border-t border-border pt-5">
-                    <p className="text-center text-sm text-text-light">
-                      Primeiro acesso ao programa?
-                    </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => trocarModo("solicitar")}
-                      className="mt-3 w-full"
-                    >
-                      <UserPlus className="size-4" aria-hidden="true" />
-                      Solicitar acesso
-                    </Button>
+                    <p className="mb-3 text-sm font-semibold text-text">Ainda não tem acesso?</p>
+                    <div className="flex flex-col gap-2">
+                      <CaminhoDeEntrada
+                        icone={<BadgeCheck className="size-5" aria-hidden="true" />}
+                        titulo="Já sou atleta do programa"
+                        descricao="Crie seu login para ver pontos, ranking e eventos."
+                        onClick={() => trocarModo("acesso")}
+                      />
+                      <CaminhoDeEntrada
+                        icone={<Sparkles className="size-5" aria-hidden="true" />}
+                        titulo="Quero participar do programa"
+                        descricao="Entre na fila de espera de Corrida ou Bike."
+                        destaque
+                        onClick={() => trocarModo("fila")}
+                      />
+                    </div>
                   </div>
                 </motion.div>
               ) : (
-                <motion.div key="solicitar" {...motionState}>
+                <motion.div key={mode} {...motionState}>
+                  <button
+                    type="button"
+                    onClick={() => trocarModo("login")}
+                    className="-ml-2 -mt-2 mb-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-text-light transition-colors hover:bg-bg hover:text-text focus-visible:outline-none focus-visible:shadow-[var(--ring-primary)]"
+                  >
+                    <ArrowLeft className="size-4" aria-hidden="true" />
+                    Voltar para o login
+                  </button>
                   <div className="mb-6 flex items-center gap-3.5">
-                    <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary/10 text-secondary">
-                      <UserPlus className="size-5" aria-hidden="true" />
+                    <span
+                      className={cn(
+                        "flex size-11 shrink-0 items-center justify-center rounded-xl",
+                        mode === "fila" ? "bg-secondary/10 text-secondary" : "bg-primary/10 text-primary",
+                      )}
+                    >
+                      {mode === "fila" ? <Sparkles className="size-5" aria-hidden="true" /> : <BadgeCheck className="size-5" aria-hidden="true" />}
                     </span>
                     <div>
                       <h1 className="text-xl font-bold tracking-[-0.02em] text-text">
-                        Solicitar acesso
+                        {mode === "fila" ? "Entrar na fila de espera" : "Criar meu login"}
                       </h1>
-                      <p className="mt-0.5 text-sm text-text-light">
-                        O comitê analisará seus dados.
+                      <p className="mt-0.5 text-sm text-text-light [text-wrap:pretty]">
+                        {mode === "fila"
+                          ? "O Comitê confere o pedido e chama por ordem quando abrir vaga."
+                          : "Para quem já faz parte do programa. O Comitê confirma seu cadastro."}
                       </p>
                     </div>
                   </div>
@@ -343,6 +406,83 @@ export default function LoginPage() {
                       error={registerError || undefined}
                       required
                     />
+
+                    {mode === "fila" ? (
+                      <>
+                        <fieldset className="flex flex-col gap-1.5">
+                          <legend className="mb-1.5 text-sm font-medium text-text">Modalidade</legend>
+                          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-describedby={errosFila.modalidade ? "erro-modalidade" : undefined}>
+                            {(
+                              [
+                                { valor: "corrida", rotulo: "Corrida", Icone: Footprints },
+                                { valor: "bicicleta", rotulo: "Bike", Icone: Bike },
+                              ] as const
+                            ).map(({ valor, rotulo, Icone }) => {
+                              const ativo = fila.modalidade === valor;
+                              return (
+                                <button
+                                  key={valor}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={ativo}
+                                  onClick={() => mudarFila("modalidade", valor)}
+                                  className={cn(
+                                    "flex min-h-12 items-center justify-center gap-2 rounded-[var(--radius)] border text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:shadow-[var(--ring-primary)]",
+                                    ativo
+                                      ? "border-primary bg-primary-subtle text-primary"
+                                      : errosFila.modalidade
+                                        ? "border-danger bg-bg text-text"
+                                        : "border-border bg-bg text-text hover:border-primary/50",
+                                  )}
+                                >
+                                  <Icone className="size-[18px]" aria-hidden="true" />
+                                  {rotulo}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {errosFila.modalidade ? (
+                            <p id="erro-modalidade" className="text-xs font-medium text-danger">
+                              {errosFila.modalidade}
+                            </p>
+                          ) : null}
+                        </fieldset>
+                        <TextField
+                          label="Telefone / WhatsApp"
+                          type="tel"
+                          icon={<Phone className="size-[18px]" aria-hidden="true" />}
+                          placeholder="(65) 99999-9999"
+                          autoComplete="tel-national"
+                          inputMode="tel"
+                          value={fila.telefone}
+                          onChange={(e) => mudarFila("telefone", formatarTelefone(e.target.value))}
+                          error={errosFila.telefone}
+                        />
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <TextField
+                            label="Empresa"
+                            icon={<Building2 className="size-[18px]" aria-hidden="true" />}
+                            placeholder="Ex: Energisa MT"
+                            autoComplete="organization"
+                            value={fila.empresa}
+                            onChange={(e) => mudarFila("empresa", e.target.value)}
+                            error={errosFila.empresa}
+                            maxLength={80}
+                          />
+                          <TextField
+                            label="Cidade"
+                            icon={<MapPin className="size-[18px]" aria-hidden="true" />}
+                            placeholder="Ex: Cuiabá"
+                            autoComplete="address-level2"
+                            value={fila.localidade}
+                            onChange={(e) => mudarFila("localidade", e.target.value)}
+                            error={errosFila.localidade}
+                            maxLength={80}
+                          />
+                        </div>
+                      </>
+                    ) : null}
+
                     <TextField
                       label="Crie uma senha"
                       type="password"
@@ -358,19 +498,21 @@ export default function LoginPage() {
                       required
                     />
                     <Button type="submit" loading={loading} className="mt-1 w-full">
-                      Enviar solicitação
+                      {mode === "fila" ? "Pedir vaga na fila" : "Enviar pedido de login"}
                       <ArrowRight className="size-4" aria-hidden="true" />
                     </Button>
                   </form>
 
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => trocarModo("login")}
-                    className="mt-4 w-full"
-                  >
-                    Já tenho acesso
-                  </Button>
+                  <p className="mt-5 text-center text-sm text-text-light">
+                    {mode === "fila" ? "Já faz parte do programa? " : "Ainda não é do programa? "}
+                    <button
+                      type="button"
+                      onClick={() => trocarModo(mode === "fila" ? "acesso" : "fila")}
+                      className="font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:shadow-[var(--ring-primary)]"
+                    >
+                      {mode === "fila" ? "Crie seu login" : "Entre na fila de espera"}
+                    </button>
+                  </p>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -384,5 +526,42 @@ export default function LoginPage() {
         initialEmail={loginEmail}
       />
     </div>
+  );
+}
+
+/** Um dos dois caminhos de quem ainda não tem acesso: ícone, o que é e para quem serve. */
+function CaminhoDeEntrada({
+  icone,
+  titulo,
+  descricao,
+  destaque,
+  onClick,
+}: {
+  icone: ReactNode;
+  titulo: string;
+  descricao: string;
+  destaque?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group flex w-full items-center gap-3 rounded-2xl border border-border bg-bg px-3.5 py-3 text-left transition-colors hover:border-primary/40 hover:bg-primary-subtle/60 focus-visible:outline-none focus-visible:shadow-[var(--ring-primary)]"
+    >
+      <span
+        className={cn(
+          "flex size-10 shrink-0 items-center justify-center rounded-xl",
+          destaque ? "bg-secondary/10 text-secondary" : "bg-primary/10 text-primary",
+        )}
+      >
+        {icone}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-text">{titulo}</span>
+        <span className="block text-xs text-text-light [text-wrap:pretty]">{descricao}</span>
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden="true" />
+    </button>
   );
 }

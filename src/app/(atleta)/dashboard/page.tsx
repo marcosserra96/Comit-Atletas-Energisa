@@ -36,6 +36,7 @@ import { useAthleteDirectoryCollection } from "@/lib/session/useAthleteDirectory
 import { Modal } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
 import { isWaitlisted, modalidadeFromEquipe } from "@/lib/labels";
+import { PosicaoNaFila } from "@/components/inicio/PosicaoNaFila";
 import { dataIsoLocal } from "@/lib/date";
 import { motion } from "framer-motion";
 import { formatDataTreino, formatDistancia, formatKm, formatPontos, formatShortDate, plural } from "@/lib/format";
@@ -488,6 +489,8 @@ export default function DashboardPage() {
 
         {/* Logo depois de fechar um mês, trimestre ou ano: o destaque sobe para o topo. */}
         {resumoDoInicio?.destaque ? <DestaqueCompartilharMes resumo={resumoDoInicio} onAbrir={(p) => setCompartilhar(p)} className="mb-5 lg:mb-6" /> : null}
+
+        {waitlisted && !isPreview ? <PosicaoNaFila nomeModalidade={nomeModalidade} className="mb-5 lg:mb-6" /> : null}
 
         {isPreview ? null : (
           <>

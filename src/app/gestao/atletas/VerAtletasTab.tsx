@@ -150,6 +150,7 @@ export function VerAtletasTab() {
       filtrados.map((a) => ({
         Nome: a.nome,
         "E-mail": a.email ?? "",
+        Telefone: a.telefone ?? "",
         Empresa: a.empresa ?? "",
         Localidade: a.localidade ?? "",
         "Data de nascimento": a.dataNascimento ?? "",

@@ -7,6 +7,7 @@ import { doc, onSnapshot, runTransaction, serverTimestamp } from "firebase/fires
 import { auth, db } from "@/lib/firebase";
 import { AppSplash } from "@/components/ui/AppSplash";
 import { PendingScreen } from "@/components/session/PendingScreen";
+import { pedidoPreparado } from "@/lib/pedidoDeAcesso";
 import { RecusadoScreen } from "@/components/session/RecusadoScreen";
 import { TermosAceiteScreen } from "@/components/session/TermosAceiteScreen";
 import { TermosErroScreen } from "@/components/session/TermosErroScreen";
@@ -25,7 +26,8 @@ type ActiveSessionData = { uid: string; usuario: UsuarioDoc; atleta: AtletaDoc }
 type Session =
   | { status: "loading" }
   | { status: "signed-out" }
-  | { status: "pending" }
+  /** fila: o pedido é para entrar na fila de espera dessa modalidade. */
+  | { status: "pending"; fila?: Modalidade }
   | { status: "recusado"; motivo?: string }
   | ({
       status: "termos-pendentes";
@@ -48,6 +50,8 @@ export async function criarSolicitacaoSeNecessario(user: User, nomeInformado?: s
   const solicitacaoRef = doc(db, "solicitacoes_acesso", user.uid);
   const email = user.email?.trim().toLowerCase();
   if (!email) throw new Error("Usuário sem e-mail.");
+  // A tela de login deixa o nome pronto antes de criar a conta (a sessão pode abrir o pedido antes dela).
+  const preparado = pedidoPreparado(email);
 
   await user.getIdToken(true);
   await runTransaction(db, async (transaction) => {
@@ -56,7 +60,7 @@ export async function criarSolicitacaoSeNecessario(user: User, nomeInformado?: s
 
     transaction.set(solicitacaoRef, {
       uid: user.uid,
-      nome: nomeInformado?.trim() || user.displayName?.trim() || email.split("@")[0],
+      nome: nomeInformado?.trim() || preparado?.nome.trim() || user.displayName?.trim() || email.split("@")[0],
       email,
       status: "pendente",
       criadoEm: serverTimestamp(),
@@ -174,7 +178,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
               if (sol?.status === "recusado") {
                 setSession({ status: "recusado", motivo: sol.motivoRecusa });
               } else {
-                setSession({ status: "pending" });
+                setSession({ status: "pending", fila: sol?.tipo === "fila" ? sol.modalidade : undefined });
               }
             },
             () => setSession({ status: "pending" }),
@@ -291,7 +295,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       {session.status === "loading" ? (
         <AppSplash />
       ) : session.status === "pending" ? (
-        <PendingScreen onLogout={logout} />
+        <PendingScreen onLogout={logout} fila={session.fila} />
       ) : session.status === "recusado" ? (
         <RecusadoScreen motivo={session.motivo} onLogout={logout} />
       ) : session.status === "termos-pendentes" ? (
