@@ -29,6 +29,7 @@ import {
 } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { TextField } from "@/components/ui/TextField";
+import { Select } from "@/components/ui/Select";
 import { Button } from "@/components/ui/Button";
 import { AppSplash } from "@/components/ui/AppSplash";
 import { useToast } from "@/components/ui/Toast";
@@ -85,6 +86,22 @@ export default function LoginPage() {
     telefone: "",
   });
   const [errosFila, setErrosFila] = useState<ErrosDaFila>({});
+  // Empresas configuradas pelo administrador; sem lista, a empresa é digitada.
+  const [empresas, setEmpresas] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (mode !== "fila") return;
+    let vivo = true;
+    fetch("/api/acesso/empresas")
+      .then((r) => (r.ok ? r.json() : { empresas: [] }))
+      .then((r: { empresas?: string[] }) => {
+        if (vivo) setEmpresas(Array.isArray(r.empresas) ? r.empresas : []);
+      })
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [mode]);
 
   function mudarFila<K extends keyof typeof fila>(campo: K, valor: (typeof fila)[K]) {
     setFila((atual) => ({ ...atual, [campo]: valor }));
@@ -451,28 +468,51 @@ export default function LoginPage() {
                           label="Telefone / WhatsApp"
                           type="tel"
                           icon={<Phone className="size-[18px]" aria-hidden="true" />}
-                          placeholder="(65) 99999-9999"
+                          placeholder="(32) 99999-9999"
                           autoComplete="tel-national"
                           inputMode="tel"
                           value={fila.telefone}
                           onChange={(e) => mudarFila("telefone", formatarTelefone(e.target.value))}
                           error={errosFila.telefone}
                         />
-                        <div className="grid gap-4 sm:grid-cols-2">
-                          <TextField
-                            label="Empresa"
-                            icon={<Building2 className="size-[18px]" aria-hidden="true" />}
-                            placeholder="Ex: Energisa MT"
-                            autoComplete="organization"
-                            value={fila.empresa}
-                            onChange={(e) => mudarFila("empresa", e.target.value)}
-                            error={errosFila.empresa}
-                            maxLength={80}
-                          />
+                        <div className="flex flex-col gap-4">
+                          {empresas.length ? (
+                            <div className="flex flex-col gap-1.5">
+                              <label htmlFor="fila-empresa" className="text-sm font-medium text-text">
+                                Empresa
+                              </label>
+                              <Select
+                                id="fila-empresa"
+                                value={fila.empresa}
+                                onChange={(e) => mudarFila("empresa", e.target.value)}
+                                placeholder="Escolha a empresa"
+                                searchable={empresas.length > 8}
+                                className={errosFila.empresa ? "border-danger" : undefined}
+                              >
+                                {empresas.map((empresa) => (
+                                  <option key={empresa} value={empresa}>
+                                    {empresa}
+                                  </option>
+                                ))}
+                              </Select>
+                              {errosFila.empresa ? <p className="text-xs font-medium text-danger">{errosFila.empresa}</p> : null}
+                            </div>
+                          ) : (
+                            <TextField
+                              label="Empresa"
+                              icon={<Building2 className="size-[18px]" aria-hidden="true" />}
+                              placeholder="Ex: Energisa MG"
+                              autoComplete="organization"
+                              value={fila.empresa}
+                              onChange={(e) => mudarFila("empresa", e.target.value)}
+                              error={errosFila.empresa}
+                              maxLength={80}
+                            />
+                          )}
                           <TextField
                             label="Cidade"
                             icon={<MapPin className="size-[18px]" aria-hidden="true" />}
-                            placeholder="Ex: Cuiabá"
+                            placeholder="Ex: Cataguases - MG"
                             autoComplete="address-level2"
                             value={fila.localidade}
                             onChange={(e) => mudarFila("localidade", e.target.value)}
