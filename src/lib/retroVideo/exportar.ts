@@ -6,7 +6,7 @@
  */
 
 import { ALL_FORMATS, AudioBufferSource, BlobSource, BufferTarget, CanvasSink, CanvasSource, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Input, Mp4OutputFormat, Output, QUALITY_HIGH, type InputVideoTrack, type WrappedCanvas } from "mediabunny";
-import { montarCenas, type ItemRetro, type OpcoesRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
+import { montarCenas, type ItemRetro, type NumerosDaRetro, type OpcoesRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
 import { A, desenharQuadro, L, type Recursos, type Textos } from "@/lib/retroVideo/desenho";
 import { linhaDoTempo, QUADROS_POR_SEGUNDO, totalDeQuadros, trechoNoTempo, type LinhaDoTempo, type Trecho } from "@/lib/retroVideo/linhaDoTempo";
 import { ajustarMusica } from "@/lib/retroVideo/trilha";
@@ -20,6 +20,8 @@ export interface PedidoDeVideo {
   itens: ItemRetro[];
   opcoes: OpcoesRetro;
   organizacao?: OrganizacaoRetro;
+  /** Totais do portal para a cena "em números" (a mesma do telão). */
+  numeros?: NumerosDaRetro | null;
   audio: AudioDoVideo;
   altura: AlturaDoVideo;
   sinal?: AbortSignal;
@@ -39,8 +41,8 @@ export class ErroDoVideo extends Error {
 export const navegadorFazVideo = () => typeof window !== "undefined" && "VideoEncoder" in window && "OfflineAudioContext" in window;
 
 /** Duração do vídeo antes de montar (para mostrar na tela). */
-export function duracaoDoVideo(itens: readonly ItemRetro[], opcoes: OpcoesRetro, organizacao?: OrganizacaoRetro, duracaoMusica?: number | null) {
-  return linhaDoTempo(montarCenas(itens, { ...opcoes, repetir: false }, duracaoMusica, organizacao).cenas).total;
+export function duracaoDoVideo(itens: readonly ItemRetro[], opcoes: OpcoesRetro, organizacao?: OrganizacaoRetro, duracaoMusica?: number | null, numeros?: NumerosDaRetro | null) {
+  return linhaDoTempo(montarCenas(itens, { ...opcoes, repetir: false }, duracaoMusica, organizacao, numeros).cenas).total;
 }
 
 const proximaTarefa = () =>
@@ -110,7 +112,7 @@ function urlsDoTrecho(t: Trecho, textos: Textos): string[] {
   const c = t.cena;
   if (c.tipo === "foto") return [c.item.url];
   if (c.tipo === "video") return [];
-  if (c.tipo === "capitulo") return c.fotos.map((f) => f.url);
+  if (c.tipo === "capitulo" || c.tipo === "numeros") return c.fotos.map((f) => f.url);
   return c.itens.map((i) => i.url);
 }
 
@@ -230,7 +232,7 @@ export async function gerarVideoDaRetrospectiva(p: PedidoDeVideo): Promise<Blob>
   aoProgredir?.({ etapa: "audio", fracao: 0 });
   const musica = p.audio.tipo === "arquivo" ? await decodificar(p.audio.arquivo) : null;
   const opcoes: OpcoesRetro = { ...p.opcoes, repetir: false };
-  const { cenas } = montarCenas(p.itens, opcoes, musica && opcoes.ajustarMusica ? musica.duration : null, p.organizacao);
+  const { cenas } = montarCenas(p.itens, opcoes, musica && opcoes.ajustarMusica ? musica.duration : null, p.organizacao, p.numeros);
   if (!cenas.some((c) => c.tipo !== "encerramento")) throw new ErroDoVideo("vazio", "Escolha a pasta de fotos antes de gerar o vídeo.");
   const linha: LinhaDoTempo = linhaDoTempo(cenas);
   abortar(sinal);

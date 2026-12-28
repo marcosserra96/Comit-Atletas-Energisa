@@ -15,7 +15,7 @@ import type { AtividadeConsolidada, RegrasDeTreino } from "@/lib/activityConsoli
 import { formatKmTotal, formatNumero, formatPontos, plural } from "@/lib/format";
 import { modalidadeLabel } from "@/lib/labels";
 import { opcoesDaEnquete } from "@/lib/enquete";
-import { OPCOES_PADRAO, type OpcoesRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
+import { OPCOES_PADRAO, type NumerosDaRetro, type OpcoesRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
 import { novoPremio, pesosNormalizados, rotuloDoCriterio, textoDoValor, validarDetalhes, validarPremio, type DetalheDoPodio, type PremioPersonalizado, type ResultadoPremio } from "@/lib/premiacaoPersonalizada";
 import type { AtletaDoc, EventoDoc, HistoricoMensalDoc, HistoricoPontoDoc, Modalidade, RegraPontuacaoDoc } from "@/lib/types";
 import {
@@ -765,6 +765,31 @@ export function opcoesDaRetrospectiva(l: Partial<Pick<SlideLivre, "segundos" | "
     legendas: sim(r.legendas, OPCOES_PADRAO.legendas),
     ajustarMusica: sim(r.ajustarMusica, OPCOES_PADRAO.ajustarMusica),
     montagens: sim(r.montagens, OPCOES_PADRAO.montagens),
+    numeros: r.numeros === "ano" || r.numeros === "reuniao" || r.numeros === "nao" ? r.numeros : OPCOES_PADRAO.numeros,
+  };
+}
+
+/**
+ * A cena "em números" da retrospectiva: os totais das duas equipes (do ano
+ * até a reunião ou do período dela). Só somas, sem nomes.
+ */
+export function numerosDaRetrospectiva(
+  opcoes: Pick<OpcoesRetro, "numeros">,
+  reuniao: { nome: string; corrida: ResultadoEquipe; bicicleta: ResultadoEquipe },
+  ano: BlocoDoPeriodo | null | undefined,
+): NumerosDaRetro | null {
+  if (opcoes.numeros === "nao") return null;
+  const doAno = opcoes.numeros === "ano" && ano ? ano : null;
+  const bloco = doAno ?? reuniao;
+  const soma = (campo: "treinos" | "km" | "atletas") => bloco.corrida.totais[campo] + bloco.bicicleta.totais[campo];
+  const titulo = doAno ? `${doAno.periodo.fim.slice(0, 4)} em números` : `${reuniao.nome} em números`;
+  return {
+    titulo,
+    itens: [
+      { rotulo: "treinos", valor: soma("treinos") },
+      { rotulo: "km percorridos", valor: Math.round(soma("km")) },
+      { rotulo: "atletas", valor: soma("atletas") },
+    ],
   };
 }
 
@@ -838,7 +863,7 @@ export function validarReuniao(entrada: unknown): { erro: string } | { dados: Om
     ...(layoutDe(l?.layout) === "retrospectiva"
       ? (() => {
           const o = opcoesDaRetrospectiva(l ?? {});
-          return { segundos: o.segundos, retro: { repetir: o.repetir, embaralhar: o.embaralhar, legendas: o.legendas, ajustarMusica: o.ajustarMusica, montagens: o.montagens, ...organizacaoDaRetrospectiva(l ?? {}) } };
+          return { segundos: o.segundos, retro: { repetir: o.repetir, embaralhar: o.embaralhar, legendas: o.legendas, ajustarMusica: o.ajustarMusica, montagens: o.montagens, numeros: o.numeros, ...organizacaoDaRetrospectiva(l ?? {}) } };
         })()
       : {}),
     ...(() => {
@@ -1173,7 +1198,7 @@ export type SlideDef = (
   | { chave: string; tipo: "enquete"; livreId: string; pergunta: string; opcoes: string[]; pesquisaId: string | null }
   | { chave: string; tipo: "fala"; nome: string; cargo: string; frase: string; imagemId: string | null }
   | { chave: string; tipo: "personalizado"; livreId: string; fundo: FundoPersonalizado; elementos: ElementoResolvido[]; passos: number }
-  | { chave: string; tipo: "retrospectiva"; livreId: string; titulo: string; subtitulo: string; opcoes: OpcoesRetro; organizacao?: OrganizacaoRetro }
+  | { chave: string; tipo: "retrospectiva"; livreId: string; titulo: string; subtitulo: string; opcoes: OpcoesRetro; organizacao?: OrganizacaoRetro; numeros?: NumerosDaRetro | null }
   | { chave: string; tipo: "regras"; regras: LinhaRegra[]; periodos: PeriodoApuracao[] }
   | {
       chave: string;
@@ -1780,7 +1805,9 @@ export function montarRoteiro(params: {
         } else if (l.layout === "fala") {
           slides.push({ chave: k, tipo: "fala", nome: l.titulo, cargo: l.sobretitulo, frase: l.texto, imagemId: l.imagemId });
         } else if (l.layout === "retrospectiva") {
-          slides.push({ chave: k, tipo: "retrospectiva", livreId: l.id, titulo: l.titulo, subtitulo: l.texto, opcoes: opcoesDaRetrospectiva(l), organizacao: organizacaoDaRetrospectiva(l) });
+          const opcoes = opcoesDaRetrospectiva(l);
+          const numeros = numerosDaRetrospectiva(opcoes, { nome: periodo.nome, corrida: params.corrida, bicicleta: params.bicicleta }, params.ano);
+          slides.push({ chave: k, tipo: "retrospectiva", livreId: l.id, titulo: l.titulo, subtitulo: l.texto, opcoes, organizacao: organizacaoDaRetrospectiva(l), numeros });
         } else if (l.layout === "divisoria") {
           slides.push({ chave: k, tipo: "divisoria", sobretitulo: l.sobretitulo, titulo: l.titulo, subtitulo: l.texto, fundo: "divisoria", estilo: estiloDoLivre(l) });
         } else {

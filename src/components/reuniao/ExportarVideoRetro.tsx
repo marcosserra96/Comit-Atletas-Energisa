@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, ExternalLink, Film, Music, Pause, Play, Trash2, Upload } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { duracaoLegivel, type ItemRetro, type OpcoesRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
+import { duracaoLegivel, type ItemRetro, type NumerosDaRetro, type OpcoesRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
 import type { MusicaRetro } from "@/lib/retrospectivaFotos";
 import { nomeDoArquivo } from "@/lib/retroVideo/linhaDoTempo";
 import { MAIS_TRILHAS_URL, SUGESTOES_DE_TRILHA } from "@/lib/retroVideo/trilha";
@@ -101,6 +101,7 @@ export function ExportarVideoRetro({
   itens,
   opcoes,
   organizacao,
+  numeros,
   musica,
 }: {
   aberto: boolean;
@@ -110,6 +111,7 @@ export function ExportarVideoRetro({
   itens: ItemRetro[];
   opcoes: OpcoesRetro;
   organizacao?: OrganizacaoRetro;
+  numeros?: NumerosDaRetro | null;
   musica: MusicaRetro | null;
 }) {
   const [escolha, setEscolha] = useState<Escolha | null>(musica ? "retro" : null);
@@ -143,11 +145,11 @@ export function ExportarVideoRetro({
   useEffect(() => {
     if (!aberto) return;
     let ativo = true;
-    void import("@/lib/retroVideo/exportar").then(({ duracaoDoVideo }) => ativo && setDuracao(duracaoDoVideo(itens, opcoes, organizacao, duracaoMusica)));
+    void import("@/lib/retroVideo/exportar").then(({ duracaoDoVideo }) => ativo && setDuracao(duracaoDoVideo(itens, opcoes, organizacao, duracaoMusica, numeros)));
     return () => {
       ativo = false;
     };
-  }, [aberto, itens, opcoes, organizacao, duracaoMusica]);
+  }, [aberto, itens, opcoes, organizacao, duracaoMusica, numeros]);
 
   const fecharTudo = () => {
     cancelar.current?.abort();
@@ -208,6 +210,7 @@ export function ExportarVideoRetro({
         itens,
         opcoes,
         organizacao,
+        numeros,
         audio,
         altura: altura === "720" ? 720 : 1080,
         sinal: ctrl.signal,

@@ -4,7 +4,7 @@
  * de duração fixa no fim e as curvas de animação (as mesmas do CSS do slide).
  */
 
-import { SEGUNDOS_ABERTURA, type Cena } from "@/lib/retrospectiva";
+import { SEGUNDOS_ABERTURA, SEGUNDOS_TRANSICAO, transicaoDa, type Cena, type Transicao } from "@/lib/retrospectiva";
 
 export const QUADROS_POR_SEGUNDO = 30;
 /** No telão o encerramento fica parado até alguém passar; no vídeo, este tempo. */
@@ -38,11 +38,15 @@ export function linhaDoTempo(cenas: readonly Cena[]): LinhaDoTempo {
   return { trechos, total: Math.round(t * 1000) / 1000 };
 }
 
-/** Quanto tempo a cena leva para aparecer por cima da anterior (o "retro-entra" de cada uma). */
+/** Como o trecho entra por cima do anterior: a mesma escolha do telão. */
+export function transicaoDoTrecho(t: Trecho): Transicao {
+  return t.tipo === "cena" ? transicaoDa(t.cena, t.indice) : "esmaecer";
+}
+
+/** Quanto tempo a cena leva para aparecer por cima da anterior (a transição dela). */
 export function segundosDeEntrada(t: Trecho) {
   if (t.tipo === "abertura") return 0;
-  if (t.tipo === "encerramento") return 1.2;
-  return t.cena.tipo === "foto" || t.cena.tipo === "dupla" ? 0.9 : 0.7;
+  return SEGUNDOS_TRANSICAO[transicaoDoTrecho(t)];
 }
 
 /**
@@ -112,6 +116,14 @@ export const CURVA = {
   macia: bezier(0.2, 0.7, 0.2, 1),
   /** A queda das fotos na mesa: passa um pouco e volta. */
   queda: bezier(0.2, 0.75, 0.25, 1.1),
+  easeIn: bezier(0.42, 0, 1, 1),
+  /** Transições: cortina, círculo, deslizar; a régua do ano; o voo da pilha; o traço da diagonal. */
+  cortina: bezier(0.7, 0, 0.2, 1),
+  circulo: bezier(0.6, 0, 0.2, 1),
+  desliza: bezier(0.65, 0, 0.25, 1),
+  regua: bezier(0.45, 0, 0.2, 1),
+  voo: bezier(0.5, 0, 0.75, 0),
+  traco: bezier(0.5, 0, 0.2, 1),
 };
 
 /** Progresso (0 a 1) de uma animação que começa em `atraso` segundos e dura `duracao`. */

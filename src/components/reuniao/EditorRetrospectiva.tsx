@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, EyeOff, Film, FolderOpen, Images, Music, Star } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { GRADE_EDITOR } from "@/components/reuniao/estiloEditor";
+import { useNumerosDaRetro } from "@/components/reuniao/numerosDaRetro";
 import { ExportarVideoRetro } from "@/components/reuniao/ExportarVideoRetro";
 import { duracaoLegivel, montarCenas, ordenarItens, tituloDoCapitulo, type ItemRetro, type OrganizacaoRetro } from "@/lib/retrospectiva";
 import { carregarPasta, definirMusica, limparFotos, marcarItem, tirarMusica, useRetrospectiva } from "@/lib/retrospectivaFotos";
@@ -180,10 +181,12 @@ export function EditorRetrospectiva({ livre, onChange }: { livre: SlideLivre; on
   const opcoes = opcoesDaRetrospectiva(livre);
   const mudar = (campos: Partial<typeof opcoes>) => {
     const novo = { ...opcoes, ...campos };
-    onChange({ ...livre, segundos: novo.segundos, retro: { ...livre.retro, repetir: novo.repetir, embaralhar: novo.embaralhar, legendas: novo.legendas, ajustarMusica: novo.ajustarMusica, montagens: novo.montagens } });
+    onChange({ ...livre, segundos: novo.segundos, retro: { ...livre.retro, repetir: novo.repetir, embaralhar: novo.embaralhar, legendas: novo.legendas, ajustarMusica: novo.ajustarMusica, montagens: novo.montagens, numeros: novo.numeros } });
   };
   const organizacao = useMemo(() => organizacaoDaRetrospectiva(livre), [livre]);
-  const { cenas, total } = useMemo(() => montarCenas(itens, opcoes, musica?.duracao, organizacao), [itens, opcoes, musica?.duracao, organizacao]);
+  const numeros = useNumerosDaRetro(livre.id);
+  const { cenas, total } = useMemo(() => montarCenas(itens, opcoes, musica?.duracao, organizacao, numeros), [itens, opcoes, musica?.duracao, organizacao, numeros]);
+  const cenaDeNumeros = cenas.find((c) => c.tipo === "numeros");
   const entram = itens.filter((i) => !i.oculta);
   const videos = entram.filter((i) => i.tipo === "video").length;
   const capitulos = cenas.filter((c) => c.tipo === "capitulo").length;
@@ -223,10 +226,30 @@ export function EditorRetrospectiva({ livre, onChange }: { livre: SlideLivre; on
       <div className="flex flex-col gap-3">
         <Opcao
           titulo="Montagens com várias fotos"
-          dica="De vez em quando, fotos caindo na mesa, grade em onda, tira de filme e trio. Desligado, uma (ou duas em pé) por vez."
+          dica="De vez em quando, fotos caindo na mesa, grade em onda, tira de filme, trio, diagonal, pilha e faixas. Desligado, uma (ou duas em pé) por vez."
           ativo={opcoes.montagens}
           onChange={(v) => mudar({ montagens: v })}
         />
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-text">Cena “em números”</span>
+          <SegmentedControl
+            value={opcoes.numeros}
+            onChange={(v) => mudar({ numeros: v as typeof opcoes.numeros })}
+            className="w-full [&>button]:flex-1"
+            options={[
+              { value: "ano", label: "Do ano" },
+              { value: "reuniao", label: "Da reunião" },
+              { value: "nao", label: "Sem" },
+            ]}
+          />
+          <p className="text-xs text-text-light [text-wrap:pretty]">
+            {opcoes.numeros === "nao"
+              ? "Sem a cena de números antes do encerramento."
+              : cenaDeNumeros && cenaDeNumeros.tipo === "numeros"
+                ? `Antes do encerramento: ${cenaDeNumeros.numeros.map((n) => `${n.valor.toLocaleString("pt-BR")} ${n.rotulo}`).join(", ")}.`
+                : "Antes do encerramento, os totais contando na tela: treinos, km, atletas, eventos e momentos."}
+          </p>
+        </div>
         <Opcao titulo="Legenda com o mês" dica="“Março 2026” aparece quando o mês das fotos muda." ativo={opcoes.legendas} onChange={(v) => mudar({ legendas: v })} />
         <Opcao titulo="Embaralhar a ordem" dica="Mistura as fotos dentro de cada capítulo (sem legenda do mês)." ativo={opcoes.embaralhar} onChange={(v) => mudar({ embaralhar: v })} />
         <Opcao
@@ -328,7 +351,7 @@ export function EditorRetrospectiva({ livre, onChange }: { livre: SlideLivre; on
       <p className="text-xs text-text-light">Ao vivo: espaço pausa e as setas trocam a foto. Para ir ao próximo slide, use o passador (Page Down) ou Enter.</p>
       <OrganizarFotos livre={livre} onChange={onChange} itens={itens} aberto={revisar} onFechar={() => setRevisar(false)} />
       {exportar ? (
-        <ExportarVideoRetro aberto onFechar={() => setExportar(false)} titulo={livre.titulo} subtitulo={livre.texto} itens={itens} opcoes={opcoes} organizacao={organizacao} musica={musica} />
+        <ExportarVideoRetro aberto onFechar={() => setExportar(false)} titulo={livre.titulo} subtitulo={livre.texto} itens={itens} opcoes={opcoes} organizacao={organizacao} numeros={numeros} musica={musica} />
       ) : null}
     </div>
   );

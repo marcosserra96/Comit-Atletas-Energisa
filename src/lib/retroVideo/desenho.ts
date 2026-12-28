@@ -5,8 +5,24 @@
  * Só desenha: imagens e quadros de vídeo chegam prontos em `Recursos`.
  */
 
-import type { ItemRetro } from "@/lib/retrospectiva";
-import { CURVA, entre, progresso, SEGUNDOS_ESCURECER, trechoNoTempo, type LinhaDoTempo, type Trecho } from "@/lib/retroVideo/linhaDoTempo";
+import { contagem, SEGUNDOS_TRANSICAO, type ItemRetro, type NumeroDaRetro } from "@/lib/retrospectiva";
+import { CURVA, entre, progresso, SEGUNDOS_ESCURECER, transicaoDoTrecho, trechoNoTempo, type LinhaDoTempo, type Trecho } from "@/lib/retroVideo/linhaDoTempo";
+import {
+  DIAGONAL,
+  ENTRADA_NUMERO,
+  MESES_CURTOS,
+  MESES_LONGOS,
+  PILHA,
+  REGUA,
+  SEGUNDOS_CONTANDO,
+  TIRAS,
+  lugaresDosNumeros,
+  saidaDaPilha,
+  tamanhoNaPilha,
+  tamanhoDoNumero,
+  textoDoNumero,
+  xDoMes,
+} from "@/lib/retrospectivaCenas";
 
 export const L = 1920;
 export const A = 1080;
@@ -169,6 +185,8 @@ const KEN_BURNS = [
   { de: { s: 1.02, x: 0, y: 0 }, ate: { s: 1.14, x: -0.025, y: -0.015 } },
   { de: { s: 1.14, x: 0.02, y: 0.015 }, ate: { s: 1.03, x: 0, y: 0 } },
   { de: { s: 1.1, x: 0.03, y: 0 }, ate: { s: 1.1, x: -0.03, y: 0 } },
+  { de: { s: 1.16, x: -0.025, y: -0.02 }, ate: { s: 1.03, x: 0, y: 0 } },
+  { de: { s: 1.12, x: -0.03, y: 0.02 }, ate: { s: 1.12, x: 0.03, y: -0.02 } },
 ];
 
 function cenaFoto(ctx: Ctx, rec: Recursos, item: ItemRetro, indice: number, duracao: number, t: number) {
@@ -390,7 +408,58 @@ function cenaVideo(ctx: Ctx, rec: Recursos, item: ItemRetro, t: number) {
   ctx.restore();
 }
 
-function cenaCapitulo(ctx: Ctx, rec: Recursos, titulo: string, texto: string | null, fotos: ItemRetro[], t: number) {
+/** Régua do ano no pé do capítulo (a mesma do telão). */
+function reguaDoAno(ctx: Ctx, mes: number, mesDe: number | null, ano: number, t: number) {
+  const entrada = progresso(t, 0.2, 0.7, CURVA.macia);
+  if (entrada <= 0) return;
+  const anda = progresso(t, 0.5, 1.3, CURVA.regua);
+  const de = mesDe === null ? REGUA.x : xDoMes(mesDe);
+  const x = entre(de, xDoMes(mes), anda);
+  const topo = REGUA.y - 70;
+  ctx.save();
+  ctx.globalAlpha = entrada;
+  ctx.translate(0, entre(40, 0, entrada));
+  ctx.fillStyle = "rgba(255,255,255,.22)";
+  retangulo(ctx, REGUA.x, topo + 70, REGUA.largura, 4, 2);
+  ctx.fill();
+  if (x > REGUA.x) barra(ctx, REGUA.x, topo + 69, x - REGUA.x, 6);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  MESES_CURTOS.forEach((m, i) => {
+    ctx.font = fonte(i === mes ? 900 : 700, 22);
+    ctx.fillStyle = i === mes ? COR.lima : i < mes ? "rgba(255,255,255,.75)" : "rgba(255,255,255,.4)";
+    ctx.fillText(m, xDoMes(i), topo + 86);
+  });
+  // Marcador com o mês e o ano.
+  ctx.save();
+  sombra(ctx, "rgba(0,0,0,.4)", 14, 4);
+  ctx.fillStyle = "#fff";
+  ctx.beginPath();
+  ctx.arc(x, topo + 73, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = "rgba(243,112,33,.33)";
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(x, topo + 73, 18, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.font = fonte(900, 30);
+  const nome = `${MESES_LONGOS[mes]} `;
+  ctx.font = fonte(700, 30);
+  const wAno = ctx.measureText(String(ano)).width;
+  ctx.font = fonte(900, 30);
+  const wNome = ctx.measureText(nome).width;
+  const x0 = x - (wNome + wAno) / 2;
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#fff";
+  ctx.fillText(nome, x0, topo + 4);
+  ctx.font = fonte(700, 30);
+  ctx.fillStyle = "rgba(255,255,255,.65)";
+  ctx.fillText(String(ano), x0 + wNome, topo + 4);
+  ctx.restore();
+}
+
+function cenaCapitulo(ctx: Ctx, rec: Recursos, titulo: string, texto: string | null, fotos: ItemRetro[], t: number, regua: { mes: number | null; mesDe: number | null; ano: number | null }) {
   radial(ctx, 75, 40, "#164a8f", COR.navyEscuro, 0.65);
   fotos.forEach((f, i) => {
     const left = 1040 + 60 + i * 130;
@@ -426,6 +495,188 @@ function cenaCapitulo(ctx: Ctx, rec: Recursos, titulo: string, texto: string | n
   ctx.fillStyle = "rgba(255,255,255,.85)";
   ts.forEach((l, k) => ctx.fillText(l, 140, y + k * tamTexto * 1.25));
   ctx.restore();
+  if (regua.mes !== null && regua.ano !== null) reguaDoAno(ctx, regua.mes, regua.mesDe, regua.ano, t);
+}
+
+/** Duas fotos cortadas na diagonal (60% no alto, 40% embaixo), cada uma entrando do seu lado. */
+function cenaDiagonal(ctx: Ctx, rec: Recursos, itens: [ItemRetro, ItemRetro], t: number) {
+  ctx.fillStyle = COR.navyEscuro;
+  ctx.fillRect(0, 0, L, A);
+  const topo = L * DIAGONAL.topo;
+  const base = L * DIAGONAL.base;
+  const lados: [ItemRetro, boolean, number][] = [
+    [itens[0], true, 0],
+    [itens[1], false, 0.25],
+  ];
+  for (const [item, esquerda, atraso] of lados) {
+    const p = progresso(t, atraso, 0.9, CURVA.macia);
+    if (p <= 0) continue;
+    ctx.save();
+    ctx.globalAlpha = entre(0.2, 1, p);
+    ctx.translate(entre(esquerda ? -0.4 * L : 0.4 * L, 0, p), 0);
+    ctx.beginPath();
+    if (esquerda) {
+      ctx.moveTo(0, 0);
+      ctx.lineTo(topo, 0);
+      ctx.lineTo(base, A);
+      ctx.lineTo(0, A);
+    } else {
+      ctx.moveTo(topo, 0);
+      ctx.lineTo(L, 0);
+      ctx.lineTo(L, A);
+      ctx.lineTo(base, A);
+    }
+    ctx.closePath();
+    ctx.clip();
+    const img = rec.imagem(item.url);
+    if (img) {
+      const x = esquerda ? 0 : base;
+      const w = L * DIAGONAL.topo;
+      const z = entre(1.08, 1, progresso(t, atraso, 7, CURVA.easeOut));
+      ctx.translate(x + w / 2, A / 2);
+      ctx.scale(z, z);
+      cobrir(ctx, img, -w / 2, -A / 2, w, A);
+    }
+    ctx.restore();
+  }
+  // Traço branco no corte, desenhando de cima para baixo.
+  const traco = progresso(t, 0.45, 0.9, CURVA.traco);
+  if (traco > 0) {
+    ctx.save();
+    sombra(ctx, "rgba(0,0,0,.45)", 12, 0);
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 12;
+    ctx.lineCap = "butt";
+    ctx.beginPath();
+    ctx.moveTo(topo + ((base - topo) * -20) / (A + 40), -20);
+    ctx.lineTo(entre(topo, base, traco), entre(-20, A + 20, traco));
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/** Pilha de fotos impressas: entram de baixo para cima e a de cima voa, mostrando a próxima. */
+function cenaPilha(ctx: Ctx, rec: Recursos, itens: ItemRetro[], duracao: number, t: number) {
+  const n = itens.length;
+  fundoDesfocado(ctx, rec, itens[n - 1].url);
+  const v = ctx.createRadialGradient(L / 2, A / 2, 0, L / 2, A / 2, Math.hypot(L, A) / 2);
+  v.addColorStop(0, "rgba(7,29,64,.1)");
+  v.addColorStop(0.8, "rgba(7,29,64,.6)");
+  v.addColorStop(1, "rgba(7,29,64,.6)");
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, L, A);
+  for (let k = n - 1; k >= 0; k--) {
+    const f = itens[k];
+    const lugar = PILHA[k % PILHA.length];
+    const { w, h } = tamanhoNaPilha(f.retrato);
+    const entrada = progresso(t, (n - 1 - k) * 0.14, 0.8, CURVA.macia);
+    if (entrada <= 0) continue;
+    const voo = k < n - 1 ? progresso(t, saidaDaPilha(k, n, duracao), 0.7, CURVA.voo) : 0;
+    if (voo >= 1) continue;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, entrada) * (1 - voo);
+    ctx.translate(L / 2 + lugar.dx + lugar.vx * voo, A / 2 + lugar.dy + entre(60, 0, entrada) - 240 * voo);
+    ctx.rotate(((lugar.giro + lugar.vr * voo) * Math.PI) / 180);
+    const s = entre(0.94, 1, entrada);
+    ctx.scale(s, s);
+    sombra(ctx, "rgba(0,0,0,.5)", 80, 40);
+    ctx.fillStyle = "#fbfaf7";
+    retangulo(ctx, -w / 2, -h / 2, w, h, 6);
+    ctx.fill();
+    semSombra(ctx);
+    const img = rec.imagem(f.url);
+    if (img) cobrir(ctx, img, -w / 2 + 22, -h / 2 + 22, w - 44, h - 22 - 76);
+    ctx.restore();
+  }
+}
+
+/** Três faixas em pé: entram alternando de baixo e de cima, e cada foto anda no sentido contrário da vizinha. */
+function cenaTiras(ctx: Ctx, rec: Recursos, itens: ItemRetro[], duracao: number, t: number) {
+  ctx.fillStyle = COR.navyEscuro;
+  ctx.fillRect(0, 0, L, A);
+  const w = (L - TIRAS.vao * 4) / 3;
+  const sobra = A * TIRAS.sobra;
+  const anda = progresso(t, 0, duracao + 1);
+  itens.slice(0, 3).forEach((f, k) => {
+    const sobe = k % 2 === 0;
+    const p = progresso(t, k * 0.16, 0.9, CURVA.macia);
+    if (p <= 0) return;
+    const x = TIRAS.vao + k * (w + TIRAS.vao);
+    ctx.save();
+    ctx.translate(0, entre(sobe ? 1.05 * A : -1.05 * A, 0, p));
+    retangulo(ctx, x, 0, w, A, 8);
+    ctx.clip();
+    const img = rec.imagem(f.url);
+    if (img) cobrir(ctx, img, x, sobe ? entre(0, -sobra, anda) : entre(-sobra, 0, anda), w, A + sobra);
+    ctx.restore();
+  });
+  const v = ctx.createRadialGradient(L / 2, A / 2, A * 0.45, L / 2, A / 2, Math.hypot(L, A) / 2);
+  v.addColorStop(0, "rgba(7,29,64,0)");
+  v.addColorStop(1, "rgba(7,29,64,.5)");
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, L, A);
+}
+
+/** "2026 em números": os totais contando de zero, um depois do outro. */
+function cenaNumeros(ctx: Ctx, rec: Recursos, titulo: string, numeros: NumeroDaRetro[], fotos: ItemRetro[], duracao: number, t: number) {
+  radial(ctx, 20, 10, "#164a8f", COR.navyEscuro, 0.7);
+  if (fotos.length) {
+    const p = progresso(t, 0, duracao + 1);
+    ctx.save();
+    ctx.translate(0, entre(0, -0.02 * (A + 80), p));
+    ctx.translate(L / 2, A / 2);
+    const z = entre(1.04, 1.1, p);
+    ctx.scale(z, z);
+    ctx.translate(-L / 2, -A / 2);
+    // Grade 6 × 4 um pouco maior que a tela (inset -40), bem apagada.
+    const gap = 10;
+    const cw = (L + 80 - gap * 5) / 6;
+    const ch = (A + 80 - gap * 3) / 4;
+    ctx.globalAlpha = 0.13;
+    fotos.slice(0, 24).forEach((f, k) => fotoArredondada(ctx, rec.imagem(f.url), -40 + (k % 6) * (cw + gap), -40 + Math.floor(k / 6) * (ch + gap), cw, ch, 8));
+    ctx.restore();
+  }
+  const g = ctx.createLinearGradient(0, 0, 0, A);
+  g.addColorStop(0, "rgba(7,29,64,.35)");
+  g.addColorStop(1, "rgba(7,29,64,.8)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, L, A);
+  const pt = progresso(t, 0.15, 0.8, CURVA.macia);
+  ctx.save();
+  ctx.globalAlpha = pt;
+  ctx.translate(0, entre(40, 0, pt));
+  barra(ctx, 140, 110, 120, 10);
+  ctx.font = fonte(900, 84);
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText(titulo, 140, 110 + 36);
+  ctx.restore();
+  const lugares = lugaresDosNumeros(numeros.length);
+  const tam = tamanhoDoNumero(numeros.length);
+  numeros.forEach((n, k) => {
+    const { x, y } = lugares[k];
+    const entrada = ENTRADA_NUMERO(k);
+    const p = progresso(t, entrada, 0.7, CURVA.macia);
+    if (p <= 0) return;
+    const conta = Math.min(1, Math.max(0, (t - entrada) / SEGUNDOS_CONTANDO));
+    ctx.save();
+    ctx.globalAlpha = p;
+    ctx.translate(0, entre(40, 0, p));
+    ctx.fillStyle = k % 2 ? COR.lima : COR.laranja;
+    retangulo(ctx, x, y, 54, 7, 3.5);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.font = fonte(900, tam);
+    ctx.fillText(textoDoNumero(n, contagem(n.valor, conta)), x - 3, y + 7 + 18);
+    ctx.font = fonte(700, 38);
+    ctx.fillStyle = "rgba(255,255,255,.78)";
+    ctx.fillText(n.rotulo, x, y + 7 + 18 + tam * 0.95 + 12);
+    ctx.restore();
+  });
+  logo(ctx, rec);
 }
 
 function mosaicoDeFundo(ctx: Ctx, rec: Recursos, fotos: ItemRetro[], colunas: number, linhasDaGrade: number, gap: number, raio: number, opacidade: number, zoom = 1) {
@@ -524,7 +775,7 @@ function encerramento(ctx: Ctx, rec: Recursos, textos: Textos, t: number) {
 /** Título no canto, legenda do mês ou a frase da foto (por cima da cena). */
 function sobreposicoes(ctx: Ctx, trecho: Extract<Trecho, { tipo: "cena" }>, titulo: string, t: number) {
   const c = trecho.cena;
-  if (c.tipo === "capitulo") return;
+  if (c.tipo === "capitulo" || c.tipo === "numeros") return;
   if (titulo) {
     ctx.save();
     sombra(ctx, "rgba(0,0,0,.5)", 12, 2);
@@ -606,8 +857,57 @@ export function desenharTrecho(ctx: Ctx, rec: Recursos, textos: Textos, trecho: 
     else if (c.tipo === "grade") cenaGrade(ctx, rec, c.itens, c.duracao, t);
     else if (c.tipo === "faixa") cenaFaixa(ctx, rec, c.itens, c.duracao, t);
     else if (c.tipo === "video") cenaVideo(ctx, rec, c.item, t);
-    else if (c.tipo === "capitulo") cenaCapitulo(ctx, rec, c.titulo, c.texto, c.fotos, t);
+    else if (c.tipo === "capitulo") cenaCapitulo(ctx, rec, c.titulo, c.texto, c.fotos, t, c);
+    else if (c.tipo === "diagonal") cenaDiagonal(ctx, rec, c.itens, t);
+    else if (c.tipo === "pilha") cenaPilha(ctx, rec, c.itens, c.duracao, t);
+    else if (c.tipo === "tiras") cenaTiras(ctx, rec, c.itens, c.duracao, t);
+    else if (c.tipo === "numeros") cenaNumeros(ctx, rec, c.titulo, c.numeros, c.fotos, c.duracao, t);
     sobreposicoes(ctx, trecho, textos.titulo, t);
+  }
+  ctx.restore();
+}
+
+/** A cena nova por cima da anterior, conforme a transição (as mesmas do telão). */
+function entrarPorCima(ctx: Ctx, nova: CanvasImageSource, tipo: ReturnType<typeof transicaoDoTrecho>, m: number) {
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // A camada tem o tamanho do vídeo; o contexto principal pode estar em escala (720p).
+  const largura = ctx.canvas.width;
+  const altura = ctx.canvas.height;
+  const desenhar = () => ctx.drawImage(nova, 0, 0, largura, altura);
+  if (tipo === "cortina") {
+    ctx.beginPath();
+    ctx.rect(0, 0, largura * CURVA.cortina(m), altura);
+    ctx.clip();
+    desenhar();
+  } else if (tipo === "circulo") {
+    ctx.beginPath();
+    ctx.arc(largura / 2, altura / 2, 0.8 * Math.sqrt((largura * largura + altura * altura) / 2) * CURVA.circulo(m), 0, Math.PI * 2);
+    ctx.clip();
+    desenhar();
+  } else if (tipo === "deslizar") {
+    ctx.translate(largura * (1 - CURVA.desliza(m)), 0);
+    desenhar();
+  } else if (tipo === "zoom") {
+    const p = CURVA.macia(m);
+    const z = entre(1.18, 1, p);
+    ctx.globalAlpha = p;
+    ctx.translate(largura / 2, altura / 2);
+    ctx.scale(z, z);
+    ctx.translate(-largura / 2, -altura / 2);
+    desenhar();
+  } else if (tipo === "clarao") {
+    const segundos = m * SEGUNDOS_TRANSICAO.clarao;
+    ctx.globalAlpha = CURVA.ease(Math.min(1, segundos / 0.3));
+    desenhar();
+    // Clarão branco: sobe até 90% no primeiro quarto e some.
+    const pico = m < 0.25 ? m / 0.25 : 1 - CURVA.easeOut((m - 0.25) / 0.75);
+    ctx.globalAlpha = 0.9 * pico;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, largura, altura);
+  } else {
+    ctx.globalAlpha = CURVA.ease(m);
+    desenhar();
   }
   ctx.restore();
 }
@@ -621,14 +921,32 @@ export function desenharQuadro(ctx: Ctx, camada: Ctx, rec: Recursos, textos: Tex
   const { atual, anterior, mistura } = trechoNoTempo(linha, t);
   ctx.globalAlpha = 1;
   if (anterior && mistura < 1) {
+    const tipo = transicaoDoTrecho(atual);
+    // A que sai: parada, ou empurrada (deslizar) ou se afastando (zoom).
+    ctx.save();
+    if (tipo === "deslizar") ctx.translate(-0.35 * L * CURVA.desliza(mistura), 0);
+    if (tipo === "zoom") {
+      // Fundo preto na tela toda antes de encolher (o quadro anterior não fica nas bordas).
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, L, A);
+      const z = entre(1, 0.9, CURVA.easeIn(mistura));
+      ctx.translate(L / 2, A / 2);
+      ctx.scale(z, z);
+      ctx.translate(-L / 2, -A / 2);
+      ctx.globalAlpha = entre(1, 0.3, CURVA.easeIn(mistura));
+    }
     desenharTrecho(ctx, rec, textos, anterior, t - anterior.inicio);
+    ctx.restore();
+    if (tipo === "deslizar") {
+      ctx.save();
+      ctx.globalAlpha = 0.45 * CURVA.desliza(mistura);
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, L, A);
+      ctx.restore();
+    }
     camada.clearRect(0, 0, L, A);
     desenharTrecho(camada, rec, textos, atual, t - atual.inicio);
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = CURVA.ease(mistura);
-    ctx.drawImage(camada.canvas, 0, 0);
-    ctx.restore();
+    entrarPorCima(ctx, camada.canvas, tipo, mistura);
   } else {
     desenharTrecho(ctx, rec, textos, atual, t - atual.inicio);
   }
