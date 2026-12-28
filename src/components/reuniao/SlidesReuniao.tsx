@@ -1593,6 +1593,6 @@ function ConteudoDoSlide({
     case "personalizado":
       return <Personalizado {...slide} fotos={fotos} imagens={imagens} passo={passo} />;
     case "retrospectiva":
-      return <SlideRetrospectiva livreId={slide.livreId} titulo={slide.titulo} subtitulo={slide.subtitulo} opcoes={slide.opcoes} organizacao={slide.organizacao} aoVivo={aoVivo} familia={familia} />;
+      return <SlideRetrospectiva livreId={slide.livreId} titulo={slide.titulo} subtitulo={slide.subtitulo} opcoes={slide.opcoes} organizacao={slide.organizacao} numeros={slide.numeros} aoVivo={aoVivo} familia={familia} />;
   }
 }

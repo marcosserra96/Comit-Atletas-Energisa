@@ -33,6 +33,22 @@ export interface OpcoesRetro {
   ajustarMusica: boolean;
   /** Montagens com várias fotos (colagem, grade, filme, trio); desligado, uma ou duas por vez. */
   montagens: boolean;
+  /** Cena "em números" antes do encerramento: do ano até a reunião, do período da reunião ou nenhuma. */
+  numeros: "ano" | "reuniao" | "nao";
+}
+
+/** Os totais do portal para a cena de números (só somas, sem nomes). */
+export interface NumerosDaRetro {
+  /** "2026 em números", "3º Trimestre em números". */
+  titulo: string;
+  itens: NumeroDaRetro[];
+}
+
+export interface NumeroDaRetro {
+  rotulo: string;
+  valor: number;
+  /** Casas decimais ao mostrar (km pode ter 1). */
+  casas?: number;
 }
 
 /**
@@ -46,14 +62,18 @@ export interface OrganizacaoRetro {
   frases?: Record<string, string>;
 }
 
-export const OPCOES_PADRAO: OpcoesRetro = { segundos: 5, repetir: false, embaralhar: false, legendas: true, ajustarMusica: false, montagens: true };
+export const OPCOES_PADRAO: OpcoesRetro = { segundos: 5, repetir: false, embaralhar: false, legendas: true, ajustarMusica: false, montagens: true, numeros: "ano" };
 
 /** Cenas que mostram fotos (o tempo delas se ajusta à música). */
-export const CENAS_DE_FOTO = ["foto", "dupla", "mosaico", "colagem", "grade", "faixa"] as const;
+export const CENAS_DE_FOTO = ["foto", "dupla", "mosaico", "colagem", "grade", "faixa", "diagonal", "pilha", "tiras"] as const;
 const ehCenaDeFoto = (c: Cena): c is Extract<Cena, { tipo: (typeof CENAS_DE_FOTO)[number] }> => (CENAS_DE_FOTO as readonly string[]).includes(c.tipo);
 
 export type Cena =
-  | { tipo: "capitulo"; titulo: string; texto: string | null; quantidade: number; fotos: ItemRetro[]; duracao: number }
+  /**
+   * mes/ano: o mês do evento (pela data do meio das fotos), para a régua do
+   * ano; mesDe: onde a régua estava no capítulo anterior do mesmo ano.
+   */
+  | { tipo: "capitulo"; titulo: string; texto: string | null; quantidade: number; fotos: ItemRetro[]; duracao: number; mes: number | null; ano: number | null; mesDe: number | null }
   /** `frase`: o que o comitê escreveu para esta foto. */
   | { tipo: "foto"; item: ItemRetro; legenda: string | null; frase: string | null; duracao: number }
   | { tipo: "dupla"; itens: [ItemRetro, ItemRetro]; legenda: string | null; duracao: number }
@@ -64,8 +84,55 @@ export type Cena =
   | { tipo: "grade"; itens: ItemRetro[]; legenda: string | null; duracao: number }
   /** Tira de filme passando de lado (4 a 6). */
   | { tipo: "faixa"; itens: ItemRetro[]; legenda: string | null; duracao: number }
+  /** Duas fotos cortadas na diagonal, cada uma entrando do seu lado. */
+  | { tipo: "diagonal"; itens: [ItemRetro, ItemRetro]; legenda: string | null; duracao: number }
+  /** Pilha de fotos impressas: a de cima voa e mostra a de baixo. */
+  | { tipo: "pilha"; itens: ItemRetro[]; legenda: string | null; duracao: number }
+  /** Três faixas em pé, cada uma deslizando num sentido. */
+  | { tipo: "tiras"; itens: ItemRetro[]; legenda: string | null; duracao: number }
   | { tipo: "video"; item: ItemRetro; legenda: string | null; frase: string | null; duracao: number }
+  | { tipo: "numeros"; titulo: string; numeros: NumeroDaRetro[]; fotos: ItemRetro[]; duracao: number }
   | { tipo: "encerramento"; total: number; duracao: number };
+
+export const SEGUNDOS_NUMEROS = 7.5;
+
+/**
+ * Como cada cena entra por cima da anterior. A mesma escolha no telão e no
+ * vídeo: capítulo abre com cortina, números com um círculo, estrela com
+ * clarão; as fotos alternam esmaecer, zoom e deslizar para o ritmo não cansar.
+ */
+export type Transicao = "esmaecer" | "cortina" | "circulo" | "deslizar" | "zoom" | "clarao";
+
+export const SEGUNDOS_TRANSICAO: Record<Transicao, number> = { esmaecer: 0.9, cortina: 0.9, circulo: 1, deslizar: 0.85, zoom: 0.8, clarao: 0.7 };
+
+const GIRO_DAS_FOTOS: Transicao[] = ["esmaecer", "zoom", "esmaecer", "deslizar", "esmaecer", "cortina"];
+const GIRO_DAS_MONTAGENS: Transicao[] = ["deslizar", "zoom", "cortina", "esmaecer"];
+
+export function transicaoDa(cena: Cena, indice: number): Transicao {
+  switch (cena.tipo) {
+    case "capitulo":
+      return "cortina";
+    case "numeros":
+      return "circulo";
+    case "encerramento":
+    case "video":
+      return "esmaecer";
+    case "foto":
+      return cena.item.favorita ? "clarao" : GIRO_DAS_FOTOS[indice % GIRO_DAS_FOTOS.length];
+    case "dupla":
+      return GIRO_DAS_FOTOS[indice % GIRO_DAS_FOTOS.length];
+    default:
+      return GIRO_DAS_MONTAGENS[indice % GIRO_DAS_MONTAGENS.length];
+  }
+}
+
+/** Mês (0 a 11) e ano da data do meio das fotos, no fuso de Brasília. */
+export function mesDoCapitulo(fotos: readonly ItemRetro[]): { mes: number; ano: number } | null {
+  const datas = fotos.map((f) => f.data).filter((d) => d > 0).sort((a, b) => a - b);
+  if (!datas.length) return null;
+  const d = new Date(datas[Math.floor(datas.length / 2)] - 3 * 3600 * 1000);
+  return { mes: d.getUTCMonth(), ano: d.getUTCFullYear() };
+}
 
 export const SEGUNDOS_ABERTURA = 4;
 export const SEGUNDOS_CAPITULO = 3.5;
@@ -158,12 +225,25 @@ function embaralharLista<T>(lista: readonly T[], semente: number) {
  * colagem, uma grade, um trio ou uma tira de filme. Sem fotos suficientes
  * seguidas (mesmo capítulo, sem vídeo nem estrela no meio), vira foto sozinha.
  */
-const RITMO = ["foto", "colagem", "foto", "foto", "grade", "foto", "mosaico", "foto", "faixa", "foto"] as const;
-const QUANTAS: Record<"colagem" | "grade" | "mosaico" | "faixa", { min: number; max: number }> = {
+const RITMO = ["foto", "colagem", "foto", "diagonal", "foto", "grade", "foto", "pilha", "foto", "mosaico", "foto", "tiras", "foto", "faixa"] as const;
+type Montagem = Exclude<(typeof RITMO)[number], "foto">;
+const QUANTAS: Record<Montagem, { min: number; max: number }> = {
   colagem: { min: 4, max: 5 },
   grade: { min: 6, max: 9 },
   mosaico: { min: 3, max: 3 },
   faixa: { min: 4, max: 6 },
+  diagonal: { min: 2, max: 2 },
+  pilha: { min: 3, max: 4 },
+  tiras: { min: 3, max: 3 },
+};
+const DURACAO_DA_MONTAGEM: Record<Montagem, (s: number, n: number) => number> = {
+  colagem: (s, n) => s + 0.9 * n,
+  grade: (s, n) => s + 0.5 * n,
+  faixa: (s) => s * 2,
+  mosaico: (s) => s * 1.6,
+  diagonal: (s) => s * 1.3,
+  pilha: (s, n) => Math.max(s * 1.4, 1.6 * n + 1),
+  tiras: (s) => s * 1.5,
 };
 
 /**
@@ -171,7 +251,13 @@ const QUANTAS: Record<"colagem" | "grade" | "mosaico" | "faixa", { min: number; 
  * mais tempo e sempre sozinhas. Com música e "ajustar", o tempo das fotos
  * (não dos vídeos) é esticado ou encolhido para acabar junto com ela.
  */
-export function montarCenas(todos: readonly ItemRetro[], opcoes: OpcoesRetro, duracaoMusica?: number | null, organizacao?: OrganizacaoRetro): { cenas: Cena[]; total: number } {
+export function montarCenas(
+  todos: readonly ItemRetro[],
+  opcoes: OpcoesRetro,
+  duracaoMusica?: number | null,
+  organizacao?: OrganizacaoRetro,
+  numeros?: NumerosDaRetro | null,
+): { cenas: Cena[]; total: number } {
   const ordenados = ordenarItens(
     todos.filter((i) => !i.oculta),
     organizacao?.capitulos?.map((c) => c.nome),
@@ -192,6 +278,8 @@ export function montarCenas(todos: readonly ItemRetro[], opcoes: OpcoesRetro, du
   const cenas: Cena[] = [];
   let mesAnterior = "";
   let passo = 0;
+  // Régua do ano dos capítulos: onde ela parou no capítulo anterior.
+  let reguaAnterior: { mes: number; ano: number } | null = null;
   const legendaDe = (i: ItemRetro) => {
     if (!opcoes.legendas || opcoes.embaralhar) return null;
     const mes = rotuloDoMes(i.data);
@@ -209,6 +297,10 @@ export function montarCenas(todos: readonly ItemRetro[], opcoes: OpcoesRetro, du
       const fotosDoCapitulo = itens.filter((x) => x.capitulo === i.capitulo);
       const org = doCapitulo.get(i.capitulo);
       const texto = org?.texto?.trim() || null;
+      // Com "embaralhar" a ordem não é a do tempo: a régua não faria sentido.
+      const quando = opcoes.embaralhar ? null : mesDoCapitulo(fotosDoCapitulo.filter((x) => x.tipo === "foto"));
+      const mesDe = quando && reguaAnterior && reguaAnterior.ano === quando.ano && reguaAnterior.mes <= quando.mes ? reguaAnterior.mes : null;
+      if (quando) reguaAnterior = quando;
       cenas.push({
         tipo: "capitulo",
         titulo: org?.titulo?.trim() || tituloDoCapitulo(i.capitulo),
@@ -217,6 +309,9 @@ export function montarCenas(todos: readonly ItemRetro[], opcoes: OpcoesRetro, du
         fotos: fotosDoCapitulo.filter((x) => x.tipo === "foto").slice(0, 3),
         // Com frase, o cartão do evento fica um pouco mais para dar tempo de ler.
         duracao: texto ? SEGUNDOS_CAPITULO + 1.5 : SEGUNDOS_CAPITULO,
+        mes: quando?.mes ?? null,
+        ano: quando?.ano ?? null,
+        mesDe,
       });
       mesAnterior = "";
     }
@@ -235,10 +330,14 @@ export function montarCenas(todos: readonly ItemRetro[], opcoes: OpcoesRetro, du
       while (n < max && livre(itens[k + n], i.capitulo)) n++;
       // Grade: 6 ou 9 (fecha as linhas de 3).
       if (vez === "grade") n = n >= 9 ? 9 : n >= 6 ? 6 : 0;
+      // Diagonal corta as fotos ao meio: só com fotos deitadas.
+      if (vez === "diagonal" && itens.slice(k, k + n).some((x) => x.retrato)) n = 0;
       if (n >= min) {
         const grupo = itens.slice(k, k + n);
-        const duracao = vez === "colagem" ? s + 0.9 * n : vez === "grade" ? s + 0.5 * n : vez === "faixa" ? s * 2 : s * 1.6;
-        cenas.push({ tipo: vez, itens: grupo, legenda: legendaDe(i), duracao: Math.round(duracao * 10) / 10 });
+        const duracao = Math.round(DURACAO_DA_MONTAGEM[vez](s, n) * 10) / 10;
+        const legenda = legendaDe(i);
+        if (vez === "diagonal") cenas.push({ tipo: "diagonal", itens: [grupo[0], grupo[1]], legenda, duracao });
+        else cenas.push({ tipo: vez, itens: grupo, legenda, duracao });
         k += n;
         continue;
       }
@@ -255,11 +354,13 @@ export function montarCenas(todos: readonly ItemRetro[], opcoes: OpcoesRetro, du
     cenas.push({ tipo: "foto", item: i, legenda: legendaDe(i), frase, duracao: i.favorita || frase ? s * 1.6 : s });
     k += 1;
   }
+  const cenaDeNumeros = numeros && opcoes.numeros !== "nao" && itens.length > 0 ? montarCenaDeNumeros(numeros, itens, cenas) : null;
+  if (cenaDeNumeros) cenas.push(cenaDeNumeros);
   if (!opcoes.repetir && itens.length > 0) cenas.push({ tipo: "encerramento", total: itens.length, duracao: 0 });
 
   // Ajuste à música: só as cenas de foto mudam (vídeo tem o tempo dele).
   if (opcoes.ajustarMusica && duracaoMusica && duracaoMusica > 0) {
-    const fixo = SEGUNDOS_ABERTURA + cenas.reduce((t, c) => t + (c.tipo === "video" || c.tipo === "capitulo" ? c.duracao : 0), 0);
+    const fixo = SEGUNDOS_ABERTURA + cenas.reduce((t, c) => t + (c.tipo === "video" || c.tipo === "capitulo" || c.tipo === "numeros" ? c.duracao : 0), 0);
     const variavel = cenas.reduce((t, c) => t + (ehCenaDeFoto(c) ? c.duracao : 0), 0);
     if (variavel > 0) {
       const fator = Math.max(0.4, (duracaoMusica - fixo) / variavel);
@@ -270,6 +371,28 @@ export function montarCenas(todos: readonly ItemRetro[], opcoes: OpcoesRetro, du
   }
   const total = SEGUNDOS_ABERTURA + cenas.reduce((t, c) => t + c.duracao, 0);
   return { cenas, total };
+}
+
+/**
+ * Os números do portal mais os da própria retrospectiva: quantos eventos
+ * (capítulos) e quantos momentos (fotos e vídeos). Zeros ficam de fora; no
+ * máximo 6, na ordem de importância.
+ */
+function montarCenaDeNumeros(numeros: NumerosDaRetro, itens: readonly ItemRetro[], cenas: readonly Cena[]): Extract<Cena, { tipo: "numeros" }> | null {
+  const capitulos = cenas.filter((c) => c.tipo === "capitulo").length;
+  const lista: NumeroDaRetro[] = [
+    ...numeros.itens,
+    ...(capitulos >= 2 ? [{ rotulo: capitulos === 1 ? "evento" : "eventos", valor: capitulos }] : []),
+    { rotulo: itens.length === 1 ? "momento registrado" : "momentos registrados", valor: itens.length },
+  ].filter((n) => Number.isFinite(n.valor) && n.valor > 0);
+  if (lista.length < 2) return null;
+  return { tipo: "numeros", titulo: numeros.titulo, numeros: lista.slice(0, 6), fotos: itens.filter((i) => i.tipo === "foto").slice(0, 24), duracao: SEGUNDOS_NUMEROS };
+}
+
+/** Valor de 0 até o final, freando no fim (os contadores da cena de números). */
+export function contagem(valor: number, p: number) {
+  const q = Math.min(1, Math.max(0, p));
+  return valor * (1 - Math.pow(1 - q, 3));
 }
 
 /** "3 min 20 s", "45 s". */

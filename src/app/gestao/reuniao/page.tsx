@@ -21,6 +21,7 @@ import { ConfirmActionModal } from "@/components/ui/ConfirmActionModal";
 import { SlideReuniao } from "@/components/reuniao/SlidesReuniao";
 import { Apresentador, SlideAjustado, SlideEscalado, gerarPdfDosSlides, type AcaoDoSlide } from "@/components/reuniao/Apresentador";
 import { EditorDoSlide, GaleriaDeSlides, useAcoesDoRoteiro } from "@/components/reuniao/EditorRoteiro";
+import { NumerosDasRetrospectivas } from "@/components/reuniao/numerosDaRetro";
 import { BotaoDaFaixa, FaixaDeOpcoes, GrupoDaFaixa, SeparadorDaFaixa } from "@/components/reuniao/FaixaDeOpcoes";
 import { GradeDeSlides, PainelDeSlides, QuemEsta, type SecaoDoPainel } from "@/components/reuniao/PainelDeSlides";
 import { ehOrdemNatural, moverNaLista, secoesNaOrdem, trechosDaOrdem } from "@/lib/ordemDosSlides";
@@ -93,6 +94,7 @@ import {
   type CamadaDoSlide,
   type SlideLivre,
   type SlideDef,
+  opcoesDaRetrospectiva,
 } from "@/lib/reuniaoResultados";
 import { AssistenteNovaReuniao } from "@/components/reuniao/AssistenteNovaReuniao";
 import { MenuDeContexto, type ItemDoMenu, type MenuAberto } from "@/components/reuniao/MenuDeContexto";
@@ -623,7 +625,9 @@ export default function ReuniaoResultadosPage() {
     const ligados = new Set(rascunho.secoes.filter((x) => x.ativo).map((x) => x.id));
     const pedeAno =
       rascunho.secoes.some((x) => x.ativo && x.periodo === "ano") ||
-      rascunho.livres.some((l) => l.layout === "personalizado" && ligados.has(l.id) && usaNumerosDoAno(l.elementos ?? []));
+      rascunho.livres.some((l) => l.layout === "personalizado" && ligados.has(l.id) && usaNumerosDoAno(l.elementos ?? [])) ||
+      // Retrospectiva com "o ano em números".
+      rascunho.livres.some((l) => l.layout === "retrospectiva" && ligados.has(l.id) && opcoesDaRetrospectiva(l).numeros === "ano");
     const blocoAno = (() => {
       if (!pedeAno) return null;
       const pAno = periodoDoAnoAte(dados.calendario!.trimestres, periodo.fim);
@@ -689,6 +693,11 @@ export default function ReuniaoResultadosPage() {
     return { slides, novos, corrida, bicicleta, comFoto, itensDestaque, desafiosDoPeriodo, premios };
   }, [dados, rascunho, evento, hojeReal, desafios, diasTreino, analiseNoSlide]);
 
+  // Totais da cena "em números" de cada retrospectiva (o editor usa na prévia e no vídeo).
+  const numerosDasRetros = useMemo(
+    () => Object.fromEntries((calculo?.slides ?? []).flatMap((sl) => (sl.tipo === "retrospectiva" ? [[sl.livreId, sl.numeros ?? null]] : []))),
+    [calculo?.slides],
+  );
   const presentes = usePresentesNaReuniao(evento?.id ?? null);
   // Sorteio: quem concorre e como (configurado nas opções do slide de sorteio).
   const configSorteio = useMemo(() => validarConfigSorteio(rascunho?.secoes.find((s) => s.tipo === "sorteio")?.sorteio), [rascunho?.secoes]);
@@ -2680,6 +2689,7 @@ export default function ReuniaoResultadosPage() {
                 // Com um elemento selecionado, o painel é dele (como o "Formatar" do PowerPoint).
                 <PropriedadesDoElemento acoes={ferramentas} atletas={dados.atletas ?? null} />
               ) : (
+              <NumerosDasRetrospectivas.Provider value={numerosDasRetros}>
               <EditorDoSlide
                 key={secaoAtual.id}
                 secao={secaoAtual}
@@ -2694,6 +2704,7 @@ export default function ReuniaoResultadosPage() {
                     : undefined
                 }
               />
+              </NumerosDasRetrospectivas.Provider>
               )}
               {!ferramentas.sel && !(modoDoPainel !== "auto" && editavel) && !(modoDoPainel === "ideias" && livrePersonalizado) && calculo && ["novos", "aniversariantes", "destaques", "premiacao", "premio"].includes(secaoAtual.tipo) ? (
                 <div className="mt-4">
